@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
 import { Address, toNano } from '@ton/core';
 import type { Express, Request, Response } from 'express';
-import { getApp as getAdminApp } from 'firebase-admin/app';
-import { getFirestore as getAdminFs } from 'firebase-admin/firestore';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { TonClient } from '../chain/tonClient.ts';
 import { createProofPayload, verifyTonProof, type TonProofInput } from '../chain/tonProof.ts';
@@ -57,14 +55,29 @@ function depositAddress(): Address {
 
 const tonClient = () => new TonClient({ apiKey: process.env.TONCENTER_API_KEY || undefined });
 
+/** Same bootstrap admin as firestore.rules and the web app (AuthBridgeContext). */
+const BOOTSTRAPPED_ADMIN_EMAIL = 'hamayoon.sepehr@gmail.com';
+
 export async function requireAdmin(req: Request, deps: SecureRouteDeps): Promise<DecodedIdToken> {
   const user = await requireUser(req, deps);
   if (user.admin === true) return user;
-  const adminEmails = (process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+  const adminEmails = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  adminEmails.push(BOOTSTRAPPED_ADMIN_EMAIL);
   if (user.email && user.email_verified && adminEmails.includes(user.email.toLowerCase())) return user;
-  deps.getAdminFirestoreDb();
-  const snap = await getAdminFs(getAdminApp()).doc(`admins/${user.uid}`).get().catch(() => null);
+  // admins/{uid} lives in the app's (named) Firestore database, not necessarily "(default)"
+  const snap = await deps
+    .getAdminFirestoreDb()
+    .doc(`admins/${user.uid}`)
+    .get()
+    .catch((err: unknown) => {
+      console.error('[admin] could not read admins doc', err);
+      return null;
+    });
   if (snap?.exists) return user;
+  console.warn('[admin] denied', JSON.stringify({ uid: user.uid, email: user.email ?? null, provider: user.firebase?.sign_in_provider }));
   throw new WithdrawalError(403, 'Admin only');
 }
 
