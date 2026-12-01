@@ -8,6 +8,7 @@ import {
   Coins,
   Briefcase,
   SlidersHorizontal,
+  BarChart3,
 } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
@@ -37,6 +38,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'swap', label: labels.nav.swap, mobileLabel: labels.nav.swap, icon: ArrowLeftRight },
+    { id: 'spot', label: labels.nav.spot, mobileLabel: labels.nav.spot, icon: BarChart3 },
     { id: 'futures', label: labels.nav.futures, mobileLabel: labels.nav.futures, icon: CandlestickChart },
     {
       id: 'pools',
@@ -138,7 +140,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
       <nav
         aria-label="Mobile Navigation"
         className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-slate-800 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid ${
-          navItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'
+          navItems.length >= 7 ? 'grid-cols-7' : navItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'
         } gap-0.5`}
       >
         {navItems.map((item) => {

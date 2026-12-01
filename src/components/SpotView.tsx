@@ -1,0 +1,533 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshCw, X } from 'lucide-react';
+import { useAuthBridge } from '../context/AuthBridgeContext';
+import { authedGet, authedPost } from '../firebase';
+import { formatUnits, parseUnits, toInput } from '../lib/units';
+
+interface Ticker {
+  last: string | null;
+  open24h: string | null;
+  high24h: string | null;
+  low24h: string | null;
+  volumeQuote24h: string;
+  bestBid: string | null;
+  bestAsk: string | null;
+}
+interface Market {
+  symbol: string;
+  base: string;
+  quote: string;
+  baseDecimals: number;
+  quoteDecimals: number;
+  priceTick: string;
+  qtyStep: string;
+  minOrder: string;
+  minNotional: string;
+  makerFeeBps: number;
+  takerFeeBps: number;
+  status: string;
+  ticker: Ticker | null;
+}
+interface Level {
+  price: string;
+  base: string;
+  orders: number;
+}
+interface PublicTrade {
+  id: string;
+  price: string;
+  base_amount: string;
+  taker_side: 'buy' | 'sell';
+  created_at: string;
+}
+interface Order {
+  id: string;
+  market: string;
+  side: 'buy' | 'sell';
+  type: 'limit' | 'market';
+  price: string | null;
+  quantity: string | null;
+  quoteAmount: string | null;
+  filled: string;
+  filledQuote: string;
+  status: string;
+  cancelReason: string | null;
+  createdAt: string;
+}
+
+const POLL_MS = 3000;
+
+function changePct(t: Ticker | null): number | null {
+  if (!t?.last || !t.open24h) return null;
+  const o = Number(t.open24h);
+  return o > 0 ? ((Number(t.last) - o) / o) * 100 : null;
+}
+
+/** Decimal places implied by a step in smallest units, e.g. tick 100 with 6 decimals -> 4. */
+function stepDecimals(step: string, decimals: number): number {
+  let s = BigInt(step);
+  let zeros = 0;
+  while (s % 10n === 0n && s > 0n) {
+    s /= 10n;
+    zeros++;
+  }
+  return Math.max(0, decimals - zeros);
+}
+
+export function SpotView() {
+  const { language, user, setAuthModalOpen } = useAuthBridge();
+  const fa = language === 'fa';
+  const L = (f: string, e: string) => (fa ? f : e);
+
+  const [markets, setMarkets] = useState<Market[]>([]);
+  const [symbol, setSymbol] = useState('');
+  const [book, setBook] = useState<{ bids: Level[]; asks: Level[] }>({ bids: [], asks: [] });
+  const [trades, setTrades] = useState<PublicTrade[]>([]);
+  const [balances, setBalances] = useState<Record<string, bigint>>({});
+  const [openOrders, setOpenOrders] = useState<Order[]>([]);
+  const [history, setHistory] = useState<Order[]>([]);
+  const [tab, setTab] = useState<'open' | 'history'>('open');
+  const [loadError, setLoadError] = useState('');
+
+  const [side, setSide] = useState<'buy' | 'sell'>('buy');
+  const [type, setType] = useState<'limit' | 'market'>('limit');
+  const [price, setPrice] = useState('');
+  const [qty, setQty] = useState('');
+  const [quoteAmt, setQuoteAmt] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const m = useMemo(() => markets.find((x) => x.symbol === symbol) || null, [markets, symbol]);
+  const priceDp = m ? stepDecimals(m.priceTick, m.quoteDecimals) : 6;
+  const qtyDp = m ? stepDecimals(m.qtyStep, m.baseDecimals) : 4;
+  const fp = (v: string | null | undefined) => (m ? formatUnits(v, m.quoteDecimals, priceDp) : '-');
+  const fq = (v: string | null | undefined) => (m ? formatUnits(v, m.baseDecimals, qtyDp) : '-');
+  const fQuote = (v: string | null | undefined) => (m ? formatUnits(v, m.quoteDecimals, 2) : '-');
+
+  const loadMarkets = useCallback(async () => {
+    try {
+      const r = await fetch('/api/spot/markets');
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'error');
+      setMarkets(d.markets || []);
+      setSymbol((s) => s || d.markets?.[0]?.symbol || '');
+      setLoadError('');
+    } catch (err) {
+      setLoadError((err as Error).message);
+    }
+  }, []);
+
+  const loadMarketData = useCallback(async () => {
+    if (!symbol) return;
+    const q = encodeURIComponent(symbol);
+    const [b, t] = await Promise.all([
+      fetch(`/api/spot/orderbook?symbol=${q}&depth=12`).then((r) => r.json()).catch(() => null),
+      fetch(`/api/spot/trades?symbol=${q}&limit=30`).then((r) => r.json()).catch(() => null),
+    ]);
+    if (b?.bids) setBook({ bids: b.bids, asks: b.asks });
+    if (t?.trades) setTrades(t.trades);
+  }, [symbol]);
+
+  const loadMine = useCallback(async () => {
+    if (!user || !symbol) return;
+    const q = encodeURIComponent(symbol);
+    const [bal, open, hist] = await Promise.all([
+      authedGet<{ balances: Array<{ asset: string; kind: string; sub: string; balance: string }> }>('/api/ledger/balances'),
+      authedGet<{ orders: Order[] }>(`/api/spot/orders?symbol=${q}&live=1`),
+      authedGet<{ orders: Order[] }>(`/api/spot/orders?symbol=${q}&limit=50`),
+    ]).catch(() => [null, null, null] as const);
+    if (bal?.ok) {
+      const map: Record<string, bigint> = {};
+      for (const b of bal.data.balances) if (b.kind === 'available' && !b.sub) map[b.asset] = BigInt(b.balance);
+      setBalances(map);
+    }
+    if (open?.ok) setOpenOrders(open.data.orders);
+    if (hist?.ok) setHistory(hist.data.orders.filter((o) => o.status === 'filled' || o.status === 'cancelled'));
+  }, [user, symbol]);
+
+  useEffect(() => {
+    void loadMarkets();
+    const id = setInterval(loadMarkets, 15000);
+    return () => clearInterval(id);
+  }, [loadMarkets]);
+
+  useEffect(() => {
+    void loadMarketData();
+    void loadMine();
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadMarketData();
+        void loadMine();
+      }
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, [loadMarketData, loadMine]);
+
+  useEffect(() => {
+    setPrice('');
+    setQty('');
+    setQuoteAmt('');
+    setMsg(null);
+  }, [symbol]);
+
+  // Fill the price field from the market the first time.
+  useEffect(() => {
+    if (!m || price) return;
+    const ref = side === 'buy' ? m.ticker?.bestAsk || m.ticker?.last : m.ticker?.bestBid || m.ticker?.last;
+    if (ref) setPrice(toInput(BigInt(ref), m.quoteDecimals));
+  }, [m, side, price]);
+
+  const baseBal = m ? balances[m.base] || 0n : 0n;
+  const quoteBal = m ? balances[m.quote] || 0n : 0n;
+  const priceUnits = m ? parseUnits(price, m.quoteDecimals) : null;
+  const qtyUnits = m ? parseUnits(qty, m.baseDecimals) : null;
+  const total = m && priceUnits && qtyUnits ? (priceUnits * qtyUnits) / 10n ** BigInt(m.baseDecimals) : null;
+
+  const setPercent = (pct: number) => {
+    if (!m) return;
+    const step = BigInt(m.qtyStep);
+    if (type === 'market' && side === 'buy') {
+      setQuoteAmt(toInput((quoteBal * BigInt(pct)) / 100n, m.quoteDecimals));
+      return;
+    }
+    let base: bigint;
+    if (side === 'sell') base = (baseBal * BigInt(pct)) / 100n;
+    else {
+      if (!priceUnits) return;
+      base = ((quoteBal * BigInt(pct)) / 100n) * 10n ** BigInt(m.baseDecimals) / priceUnits;
+    }
+    base -= base % step;
+    setQty(toInput(base, m.baseDecimals));
+  };
+
+  const submit = async () => {
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (!m) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const body: Record<string, string> = { symbol: m.symbol, side, type, clientOrderId: crypto.randomUUID().replace(/-/g, '') };
+      if (type === 'limit') {
+        body.price = price.trim();
+        body.quantity = qty.trim();
+      } else if (side === 'buy') body.quoteAmount = quoteAmt.trim();
+      else body.quantity = qty.trim();
+      const r = await authedPost<{ order: Order; trades: unknown[] }>('/api/spot/orders', body);
+      if (!r.ok) throw new Error(r.data.error || 'Order failed');
+      const o = r.data.order;
+      const filled = BigInt(o.filled) > 0n;
+      setMsg({
+        ok: true,
+        text:
+          o.status === 'filled'
+            ? L(`سفارش کامل انجام شد: ${fq(o.filled)} ${m.base}`, `Filled: ${fq(o.filled)} ${m.base}`)
+            : o.status === 'cancelled'
+              ? filled
+                ? L(`بخشی انجام شد: ${fq(o.filled)} ${m.base}`, `Partly filled: ${fq(o.filled)} ${m.base}`)
+                : L('سفارشی برای معامله در این قیمت نبود', 'No liquidity at this price')
+              : L('سفارش در دفتر ثبت شد', 'Order placed on the book'),
+      });
+      setQty('');
+      setQuoteAmt('');
+      void loadMine();
+      void loadMarketData();
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancel = async (id: string) => {
+    const r = await authedPost(`/api/spot/orders/${id}/cancel`, {});
+    if (!r.ok) setMsg({ ok: false, text: r.data.error || 'Cancel failed' });
+    void loadMine();
+    void loadMarketData();
+  };
+
+  if (loadError && !markets.length) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-10 text-center text-sm text-slate-400">
+        {L('بازار اسپات هنوز فعال نشده است.', 'Spot trading is not available yet.')} ({loadError})
+      </div>
+    );
+  }
+
+  const maxAsk = book.asks.reduce((x, l) => (BigInt(l.base) > x ? BigInt(l.base) : x), 1n);
+  const maxBid = book.bids.reduce((x, l) => (BigInt(l.base) > x ? BigInt(l.base) : x), 1n);
+  const depthPct = (v: string, max: bigint) => Number((BigInt(v) * 100n) / max);
+  const pct = changePct(m?.ticker || null);
+
+  return (
+    <div className="max-w-6xl mx-auto px-3 lg:px-6 py-4 pb-24 md:pb-10 space-y-3">
+      {/* market selector */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {markets.map((x) => {
+          const c = changePct(x.ticker);
+          return (
+            <button
+              key={x.symbol}
+              onClick={() => setSymbol(x.symbol)}
+              className={`shrink-0 rounded-xl border px-3 py-2 text-start ${
+                x.symbol === symbol ? 'border-sky-500 bg-sky-500/10' : 'border-slate-800 bg-[#111827]'
+              }`}
+            >
+              <div className="text-sm font-semibold text-white" dir="ltr">{x.symbol}</div>
+              <div className="text-xs text-slate-400" dir="ltr">
+                {x.ticker?.last ? formatUnits(x.ticker.last, x.quoteDecimals, stepDecimals(x.priceTick, x.quoteDecimals)) : '-'}
+                {c !== null && <span className={c >= 0 ? 'text-emerald-400 ms-1' : 'text-rose-400 ms-1'}>{c.toFixed(2)}%</span>}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {m && (
+        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 rounded-xl border border-slate-800 bg-[#111827] px-4 py-3" dir="ltr">
+          <div>
+            <span className="text-lg font-bold text-white">{m.symbol}</span>
+            {m.status !== 'active' && <span className="ms-2 text-xs text-amber-400">{L('فقط لغو', 'cancel only')}</span>}
+          </div>
+          <div className={`text-lg font-semibold ${pct !== null && pct < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+            {fp(m.ticker?.last)}
+          </div>
+          <Stat k={L('تغییر ۲۴س', '24h')} v={pct === null ? '-' : `${pct.toFixed(2)}%`} />
+          <Stat k={L('بیشترین', 'High')} v={fp(m.ticker?.high24h)} />
+          <Stat k={L('کمترین', 'Low')} v={fp(m.ticker?.low24h)} />
+          <Stat k={`${L('حجم', 'Vol')} ${m.quote}`} v={fQuote(m.ticker?.volumeQuote24h)} />
+        </div>
+      )}
+
+      <div className="grid gap-3 md:grid-cols-[1fr_1fr] lg:grid-cols-[300px_1fr_300px]">
+        {/* order book */}
+        <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs" dir="ltr">
+          <div className="mb-2 flex justify-between text-slate-500">
+            <span>{L('قیمت', 'Price')} ({m?.quote})</span>
+            <span>{L('مقدار', 'Amount')} ({m?.base})</span>
+          </div>
+          <div className="space-y-px">
+            {[...book.asks].reverse().map((l) => (
+              <button
+                key={`a${l.price}`}
+                onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
+                className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
+              >
+                <span className="absolute inset-y-0 right-0 bg-rose-500/10" style={{ width: `${depthPct(l.base, maxAsk)}%` }} />
+                <span className="relative text-rose-400">{fp(l.price)}</span>
+                <span className="relative text-slate-300">{fq(l.base)}</span>
+              </button>
+            ))}
+            {!book.asks.length && <div className="py-2 text-center text-slate-600">{L('فروشنده‌ای نیست', 'No asks')}</div>}
+          </div>
+          <div className="my-2 border-y border-slate-800 py-1.5 text-center text-sm font-semibold text-white">
+            {fp(m?.ticker?.last)}
+          </div>
+          <div className="space-y-px">
+            {book.bids.map((l) => (
+              <button
+                key={`b${l.price}`}
+                onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
+                className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
+              >
+                <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${depthPct(l.base, maxBid)}%` }} />
+                <span className="relative text-emerald-400">{fp(l.price)}</span>
+                <span className="relative text-slate-300">{fq(l.base)}</span>
+              </button>
+            ))}
+            {!book.bids.length && <div className="py-2 text-center text-slate-600">{L('خریداری نیست', 'No bids')}</div>}
+          </div>
+        </div>
+
+        {/* order form */}
+        <div className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-3 lg:order-none order-first md:order-none">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-900 p-1">
+            {(['buy', 'sell'] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => setSide(s)}
+                className={`rounded-md py-2 text-sm font-semibold ${
+                  side === s ? (s === 'buy' ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white') : 'text-slate-400'
+                }`}
+              >
+                {s === 'buy' ? L('خرید', 'Buy') : L('فروش', 'Sell')} {m?.base}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-4 text-sm">
+            {(['limit', 'market'] as const).map((tp) => (
+              <button key={tp} onClick={() => setType(tp)} className={type === tp ? 'text-sky-400 font-semibold' : 'text-slate-400'}>
+                {tp === 'limit' ? L('محدود (Limit)', 'Limit') : L('بازار (Market)', 'Market')}
+              </button>
+            ))}
+          </div>
+
+          {type === 'limit' && (
+            <Field label={`${L('قیمت', 'Price')} (${m?.quote})`} value={price} onChange={setPrice} />
+          )}
+          {type === 'market' && side === 'buy' ? (
+            <Field label={`${L('مبلغ', 'Amount')} (${m?.quote})`} value={quoteAmt} onChange={setQuoteAmt} />
+          ) : (
+            <Field label={`${L('مقدار', 'Amount')} (${m?.base})`} value={qty} onChange={setQty} />
+          )}
+
+          <div className="grid grid-cols-4 gap-1">
+            {[25, 50, 75, 100].map((p) => (
+              <button key={p} onClick={() => setPercent(p)} className="rounded-md bg-slate-800 py-1 text-xs text-slate-300 hover:bg-slate-700">
+                {p}%
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-1 text-xs text-slate-400" dir="ltr">
+            <div className="flex justify-between">
+              <span>{L('موجودی', 'Available')}</span>
+              <span>
+                {side === 'buy'
+                  ? `${m ? formatUnits(quoteBal, m.quoteDecimals, 4) : '-'} ${m?.quote}`
+                  : `${m ? formatUnits(baseBal, m.baseDecimals, qtyDp) : '-'} ${m?.base}`}
+              </span>
+            </div>
+            {type === 'limit' && (
+              <div className="flex justify-between">
+                <span>{L('جمع', 'Total')}</span>
+                <span>{total !== null && m ? `${formatUnits(total, m.quoteDecimals, 4)} ${m.quote}` : '-'}</span>
+              </div>
+            )}
+            {m && (
+              <div className="flex justify-between">
+                <span>{L('کارمزد', 'Fee')}</span>
+                <span>maker {m.makerFeeBps / 100}% / taker {m.takerFeeBps / 100}%</span>
+              </div>
+            )}
+          </div>
+
+          <button
+            disabled={busy || !m || m.status !== 'active'}
+            onClick={submit}
+            className={`w-full rounded-lg py-3 text-sm font-semibold text-white disabled:opacity-50 ${
+              side === 'buy' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-rose-500 hover:bg-rose-600'
+            }`}
+          >
+            {!user
+              ? L('ورود برای معامله', 'Sign in to trade')
+              : busy
+                ? '...'
+                : `${side === 'buy' ? L('خرید', 'Buy') : L('فروش', 'Sell')} ${m?.base || ''}`}
+          </button>
+          {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
+          {m && (
+            <div className="text-[11px] text-slate-500" dir="ltr">
+              min {fq(m.minOrder)} {m.base} · min value {formatUnits(m.minNotional, m.quoteDecimals)} {m.quote}
+            </div>
+          )}
+        </div>
+
+        {/* recent trades */}
+        <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs md:col-span-2 lg:col-span-1" dir="ltr">
+          <div className="mb-2 flex justify-between text-slate-500">
+            <span>{L('قیمت', 'Price')}</span>
+            <span>{L('مقدار', 'Amount')}</span>
+            <span>{L('زمان', 'Time')}</span>
+          </div>
+          <div className="max-h-[420px] space-y-px overflow-y-auto">
+            {trades.map((t) => (
+              <div key={t.id} className="flex justify-between px-1 py-0.5">
+                <span className={t.taker_side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}>{fp(t.price)}</span>
+                <span className="text-slate-300">{fq(t.base_amount)}</span>
+                <span className="text-slate-500">{new Date(t.created_at).toLocaleTimeString()}</span>
+              </div>
+            ))}
+            {!trades.length && <div className="py-4 text-center text-slate-600">{L('هنوز معامله‌ای نیست', 'No trades yet')}</div>}
+          </div>
+        </div>
+      </div>
+
+      {/* my orders */}
+      <div className="rounded-xl border border-slate-800 bg-[#111827] p-3">
+        <div className="mb-2 flex items-center gap-4 text-sm">
+          <button onClick={() => setTab('open')} className={tab === 'open' ? 'text-white font-semibold' : 'text-slate-400'}>
+            {L('سفارش‌های باز', 'Open orders')} ({openOrders.length})
+          </button>
+          <button onClick={() => setTab('history')} className={tab === 'history' ? 'text-white font-semibold' : 'text-slate-400'}>
+            {L('تاریخچه', 'History')}
+          </button>
+          <button onClick={() => void loadMine()} className="ms-auto text-slate-500 hover:text-slate-300" aria-label="refresh">
+            <RefreshCw className="h-4 w-4" />
+          </button>
+        </div>
+        {!user ? (
+          <div className="py-4 text-center text-xs text-slate-500">{L('برای دیدن سفارش‌ها وارد شوید', 'Sign in to see your orders')}</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs" dir="ltr">
+              <thead className="text-slate-500">
+                <tr className="text-left">
+                  <th className="py-1 pr-2">{L('نوع', 'Side')}</th>
+                  <th className="pr-2">{L('قیمت', 'Price')}</th>
+                  <th className="pr-2">{L('مقدار', 'Amount')}</th>
+                  <th className="pr-2">{L('انجام‌شده', 'Filled')}</th>
+                  <th className="pr-2">{L('وضعیت', 'Status')}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {(tab === 'open' ? openOrders : history).map((o) => (
+                  <tr key={o.id} className="border-t border-slate-800/70 text-slate-300">
+                    <td className={`py-1.5 pr-2 ${o.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {o.side} {o.type}
+                    </td>
+                    <td className="pr-2">{o.price ? fp(o.price) : 'market'}</td>
+                    <td className="pr-2">{o.quantity ? fq(o.quantity) : `${fQuote(o.quoteAmount)} ${m?.quote}`}</td>
+                    <td className="pr-2">{fq(o.filled)}</td>
+                    <td className="pr-2">
+                      {o.status}
+                      {o.cancelReason && o.cancelReason !== 'user' ? ` (${o.cancelReason})` : ''}
+                    </td>
+                    <td className="text-right">
+                      {tab === 'open' && (
+                        <button onClick={() => void cancel(o.id)} className="text-slate-400 hover:text-rose-400" aria-label="cancel">
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!(tab === 'open' ? openOrders : history).length && (
+              <div className="py-4 text-center text-xs text-slate-600">{L('چیزی نیست', 'Nothing here')}</div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="text-xs">
+      <span className="text-slate-500">{k} </span>
+      <span className="text-slate-200">{v}</span>
+    </div>
+  );
+}
+
+function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs text-slate-400">{label}</span>
+      <input
+        dir="ltr"
+        inputMode="decimal"
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ''))}
+        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-sky-500"
+        placeholder="0"
+      />
+    </label>
+  );
+}

@@ -5,6 +5,7 @@ export const copy = {
     brand: 'Sepex One',
     nav: {
       swap: 'سواپ',
+      spot: 'اسپات',
       futures: 'فیوچرز',
       pools: 'استخر نقدینگی',
       staking: 'استیکینگ',
@@ -128,6 +129,7 @@ export const copy = {
     brand: 'Sepex One',
     nav: {
       swap: 'Swap',
+      spot: 'Spot',
       futures: 'Futures',
       pools: 'Pools',
       staking: 'Staking',

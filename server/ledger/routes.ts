@@ -4,6 +4,7 @@ import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { getPool, isLedgerConfigured } from './db.ts';
 import { getUserBalances, reconcile } from './ledger.ts';
 import { runMigrations } from './migrate.ts';
+import { spotHealth } from '../spot/engine.ts';
 
 function secretMatches(expected: string, provided: string): boolean {
   if (!expected || !provided) return false;
@@ -52,7 +53,8 @@ export function registerLedgerRoutes(app: Express, deps: SecureRouteDeps): void 
       return;
     }
     try {
-      const report = await reconcile();
+      const [ledger, spot] = await Promise.all([reconcile(), spotHealth()]);
+      const report = { ...ledger, ok: ledger.ok && spot.ok, spot };
       if (!report.ok) console.error('[ledger] RECONCILIATION FAILED', JSON.stringify(report));
       res.status(report.ok ? 200 : 409).json(report);
     } catch (err) {
