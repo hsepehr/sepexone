@@ -1,0 +1,290 @@
+/**
+ * Withdrawal requests and their lifecycle. Funds are locked in the ledger the moment a request
+ * is accepted and leave the ledger only when the chain confirms the payout.
+ *
+ *   pending_delay --(24h, unverified destination)--> approved | review
+ *   review --admin--> approved | rejected          approved --signer--> signing --> completed | failed
+ *   failed --admin--> approved (retry) | rejected (refund) | completed (paid manually)
+ */
+import crypto from 'node:crypto';
+import { Address } from '@ton/core';
+import type pg from 'pg';
+import { LedgerError, postTransactionInClient, toLedgerError, userAccount, SYSTEM } from '../ledger/ledger.ts';
+import { getPool } from '../ledger/db.ts';
+import { loadAssets } from './deposits.ts';
+
+export const UNVERIFIED_DESTINATION_DELAY_HOURS = 24;
+
+export class WithdrawalError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export interface WithdrawalRow {
+  id: string;
+  public_id: string;
+  uid: string;
+  asset: string;
+  amount: string;
+  fee: string;
+  net_amount: string;
+  to_address: string;
+  to_verified: boolean;
+  status: string;
+  available_at: Date;
+  seqno: string | null;
+  valid_until: string | null;
+  signed_boc: string | null;
+  ext_msg_hash: string | null;
+  tx_hash: string | null;
+  error: string | null;
+  created_at: Date;
+}
+
+/** "12.5" -> 12500000 for 6 decimals. Rejects more decimals than the asset has. */
+export function parseAmount(human: string, decimals: number): bigint {
+  const s = String(human).trim();
+  if (!/^\d{1,30}(\.\d{1,18})?$/.test(s)) throw new WithdrawalError(400, 'Invalid amount');
+  const [int, frac = ''] = s.split('.');
+  if (frac.length > decimals) throw new WithdrawalError(400, `Too many decimals (max ${decimals})`);
+  return BigInt(int) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, '0') || '0');
+}
+
+async function withTx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function addEvent(c: pg.PoolClient, id: string, from: string | null, to: string, actor: string, note?: string) {
+  await c.query(
+    'INSERT INTO withdrawal_events (withdrawal_id, from_status, to_status, actor, note) VALUES ($1, $2, $3, $4, $5)',
+    [id, from, to, actor, note || null],
+  );
+}
+
+export interface RequestWithdrawalInput {
+  uid: string;
+  asset: string;
+  amount: string; // human units, gross (fee included)
+  toAddress: string;
+}
+
+export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.Pool = getPool()): Promise<WithdrawalRow> {
+  let dest: Address;
+  try {
+    dest = Address.parse(input.toAddress.trim());
+  } catch {
+    throw new WithdrawalError(400, 'Invalid TON address');
+  }
+  if (dest.workChain !== 0) throw new WithdrawalError(400, 'Only basechain (workchain 0) addresses are supported');
+  const destRaw = dest.toRawString();
+
+  try {
+    return await withTx(pool, async (c) => {
+      // Serialise all withdrawal requests of one user (daily cap must not be raced).
+      await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`wd:${input.uid}`]);
+
+      const asset = (await loadAssets(c)).find((a) => a.code === input.asset);
+      if (!asset || !asset.withdrawals_enabled) throw new WithdrawalError(400, `Withdrawals of ${input.asset} are not enabled`);
+      const amount = parseAmount(input.amount, asset.decimals);
+      const fee = BigInt(asset.withdrawal_fee);
+      if (amount < BigInt(asset.min_withdrawal)) throw new WithdrawalError(400, 'Amount is below the minimum withdrawal');
+      if (amount <= fee) throw new WithdrawalError(400, 'Amount must be larger than the network fee');
+
+      const blocked = await c.query('SELECT 1 FROM blocked_addresses WHERE address = $1', [destRaw]);
+      if (blocked.rowCount) throw new WithdrawalError(400, 'Withdrawals to this address are not allowed');
+      const hot = (process.env.HOT_WALLET_ADDRESS || '').trim();
+      const depositAddr = (process.env.DEPOSIT_TON_ADDRESS || '').trim();
+      for (const own of [hot, depositAddr]) {
+        if (own && Address.parse(own).equals(dest)) throw new WithdrawalError(400, 'Cannot withdraw to an exchange address');
+      }
+
+      const used = await c.query<{ total: string }>(
+        `SELECT coalesce(sum(amount), 0)::text AS total FROM withdrawals
+          WHERE uid = $1 AND asset = $2 AND created_at > now() - interval '24 hours'
+            AND status NOT IN ('cancelled', 'rejected')`,
+        [input.uid, asset.code],
+      );
+      if (BigInt(used.rows[0].total) + amount > BigInt(asset.daily_withdrawal_cap)) {
+        throw new WithdrawalError(400, 'Daily withdrawal limit reached for this asset');
+      }
+
+      const verified = await c.query('SELECT 1 FROM wallet_links WHERE uid = $1 AND chain = $2 AND address = $3', [
+        input.uid,
+        'TON',
+        destRaw,
+      ]);
+      const toVerified = Boolean(verified.rowCount);
+      const needsReview = amount > BigInt(asset.auto_approve_max);
+      const status = !toVerified ? 'pending_delay' : needsReview ? 'review' : 'approved';
+      const availableAt = toVerified ? new Date() : new Date(Date.now() + UNVERIFIED_DESTINATION_DELAY_HOURS * 3600_000);
+
+      const publicId = `W${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const row = await c.query<WithdrawalRow>(
+        `INSERT INTO withdrawals (public_id, uid, asset, amount, fee, net_amount, to_address, to_verified, status, available_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+        [publicId, input.uid, asset.code, amount.toString(), fee.toString(), (amount - fee).toString(), destRaw, toVerified, status, availableAt],
+      );
+      const w = row.rows[0];
+      await addEvent(c, w.id, null, status, input.uid);
+      await postTransactionInClient(c, {
+        idempotencyKey: `wd_lock:${publicId}`,
+        type: 'withdrawal_request',
+        createdBy: input.uid,
+        reference: { withdrawal: publicId },
+        legs: [
+          { account: userAccount(input.uid, asset.code), amount: -amount },
+          { account: userAccount(input.uid, asset.code, 'locked', 'withdrawal'), amount },
+        ],
+      });
+      return w;
+    });
+  } catch (err) {
+    if (err instanceof WithdrawalError) throw err;
+    const le = toLedgerError(err);
+    if (le.code === 'insufficient_funds') throw new WithdrawalError(400, 'Insufficient balance');
+    throw le;
+  }
+}
+
+async function refundInTx(c: pg.PoolClient, w: WithdrawalRow, reason: string, actor: string) {
+  await postTransactionInClient(c, {
+    idempotencyKey: `wd_refund:${w.public_id}`,
+    type: 'withdrawal_cancel',
+    createdBy: actor,
+    reference: { withdrawal: w.public_id, reason },
+    legs: [
+      { account: userAccount(w.uid, w.asset, 'locked', 'withdrawal'), amount: -BigInt(w.amount) },
+      { account: userAccount(w.uid, w.asset), amount: BigInt(w.amount) },
+    ],
+  });
+}
+
+async function lockRow(c: pg.PoolClient, where: string, params: unknown[]): Promise<WithdrawalRow | null> {
+  const r = await c.query<WithdrawalRow>(`SELECT * FROM withdrawals WHERE ${where} FOR UPDATE`, params);
+  return r.rows[0] || null;
+}
+
+export async function cancelWithdrawal(uid: string, publicId: string, pool: pg.Pool = getPool()): Promise<void> {
+  await withTx(pool, async (c) => {
+    const w = await lockRow(c, 'public_id = $1 AND uid = $2', [publicId, uid]);
+    if (!w) throw new WithdrawalError(404, 'Withdrawal not found');
+    if (!['pending_delay', 'review'].includes(w.status)) throw new WithdrawalError(409, 'This withdrawal can no longer be cancelled');
+    await c.query(`UPDATE withdrawals SET status = 'cancelled' WHERE id = $1`, [w.id]);
+    await addEvent(c, w.id, w.status, 'cancelled', uid);
+    await refundInTx(c, w, 'cancelled by user', uid);
+  });
+}
+
+export async function adminDecide(
+  publicId: string,
+  action: 'approve' | 'reject' | 'mark_paid',
+  adminUid: string,
+  note: string,
+  pool: pg.Pool = getPool(),
+  txHash?: string,
+): Promise<void> {
+  await withTx(pool, async (c) => {
+    const w = await lockRow(c, 'public_id = $1', [publicId]);
+    if (!w) throw new WithdrawalError(404, 'Withdrawal not found');
+    if (action === 'approve') {
+      if (!['review', 'failed', 'pending_delay'].includes(w.status)) throw new WithdrawalError(409, `Cannot approve from ${w.status}`);
+      await c.query(`UPDATE withdrawals SET status = 'approved', reviewed_by = $2, error = NULL, signed_boc = NULL,
+                       ext_msg_hash = NULL, seqno = NULL, valid_until = NULL WHERE id = $1`, [w.id, adminUid]);
+      await addEvent(c, w.id, w.status, 'approved', adminUid, note);
+    } else if (action === 'reject') {
+      if (!['review', 'failed', 'pending_delay', 'approved'].includes(w.status)) {
+        throw new WithdrawalError(409, `Cannot reject from ${w.status}`);
+      }
+      await c.query(`UPDATE withdrawals SET status = 'rejected', reviewed_by = $2 WHERE id = $1`, [w.id, adminUid]);
+      await addEvent(c, w.id, w.status, 'rejected', adminUid, note);
+      await refundInTx(c, w, note || 'rejected by admin', adminUid);
+    } else {
+      if (w.status !== 'failed') throw new WithdrawalError(409, 'Only a failed withdrawal can be marked as paid');
+      if (!txHash) throw new WithdrawalError(400, 'txHash is required');
+      await completeInTx(c, w, txHash, adminUid);
+    }
+  });
+}
+
+/** Moves pending_delay withdrawals whose delay has passed to approved (or review if large). */
+export async function promoteDelayed(pool: pg.Pool = getPool()): Promise<number> {
+  return withTx(pool, async (c) => {
+    const due = await c.query<WithdrawalRow & { auto_approve_max: string }>(
+      `SELECT w.*, a.auto_approve_max::text FROM withdrawals w JOIN assets a ON a.code = w.asset
+        WHERE w.status = 'pending_delay' AND w.available_at <= now() FOR UPDATE OF w SKIP LOCKED`,
+    );
+    for (const w of due.rows) {
+      const next = BigInt(w.amount) > BigInt(w.auto_approve_max) ? 'review' : 'approved';
+      await c.query('UPDATE withdrawals SET status = $2 WHERE id = $1', [w.id, next]);
+      await addEvent(c, w.id, 'pending_delay', next, 'system', 'security delay passed');
+    }
+    return due.rowCount || 0;
+  });
+}
+
+/* ---------------- used by the signer ---------------- */
+
+export async function completeInTx(c: pg.PoolClient, w: WithdrawalRow, txHash: string, actor: string) {
+  await c.query(`UPDATE withdrawals SET status = 'completed', tx_hash = $2, error = NULL WHERE id = $1`, [w.id, txHash]);
+  await addEvent(c, w.id, w.status, 'completed', actor, txHash);
+  const legs = [
+    { account: userAccount(w.uid, w.asset, 'locked', 'withdrawal'), amount: -BigInt(w.amount) },
+    { account: SYSTEM.withdrawals(w.asset), amount: BigInt(w.net_amount) },
+  ];
+  if (BigInt(w.fee) > 0n) legs.push({ account: SYSTEM.fees(w.asset), amount: BigInt(w.fee) });
+  await postTransactionInClient(c, {
+    idempotencyKey: `wd_done:${w.public_id}`,
+    type: 'withdrawal_complete',
+    createdBy: actor,
+    reference: { withdrawal: w.public_id, txHash },
+    legs,
+  });
+}
+
+export async function completeWithdrawal(id: string, txHash: string, pool: pg.Pool = getPool()) {
+  await withTx(pool, async (c) => {
+    const w = await lockRow(c, 'id = $1', [id]);
+    if (!w || w.status !== 'signing') throw new LedgerError('bad_state', 'Withdrawal is not in signing state');
+    await completeInTx(c, w, txHash, 'signer');
+  });
+}
+
+/** Funds stay LOCKED: an admin must decide (retry, refund or mark paid). Never auto-refund. */
+export async function failWithdrawal(id: string, reason: string, pool: pg.Pool = getPool()) {
+  await withTx(pool, async (c) => {
+    const w = await lockRow(c, 'id = $1', [id]);
+    if (!w || w.status !== 'signing') return;
+    await c.query(`UPDATE withdrawals SET status = 'failed', error = $2 WHERE id = $1`, [w.id, reason.slice(0, 500)]);
+    await addEvent(c, w.id, 'signing', 'failed', 'signer', reason.slice(0, 500));
+  });
+}
+
+export function publicView(w: WithdrawalRow) {
+  return {
+    id: w.public_id,
+    asset: w.asset,
+    amount: w.amount,
+    fee: w.fee,
+    netAmount: w.net_amount,
+    toAddress: Address.parseRaw(w.to_address).toString({ bounceable: false, urlSafe: true }),
+    toVerified: w.to_verified,
+    status: w.status,
+    availableAt: w.available_at,
+    txHash: w.tx_hash,
+    createdAt: w.created_at,
+  };
+}

@@ -10,6 +10,7 @@ import { cert, getApp as getAdminApp, getApps as getAdminApps, initializeApp as 
 import { FieldValue, getFirestore as getAdminFirestore, type Firestore as AdminFirestore } from 'firebase-admin/firestore';
 import { registerSecureRoutes } from './server/secureRoutes.ts';
 import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
+import { registerPaymentRoutes } from './server/payments/routes.ts';
 
 dotenv.config();
 
@@ -337,6 +338,7 @@ async function createApp() {
   // Auth (Telegram) and value-moving staking routes live in server/secureRoutes.ts
   registerSecureRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerLedgerRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerPaymentRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();
 
   // Real TON + ALL Jetton Wallet Balances via Toncenter v2/v3 + TonAPI + STON.fi asset enrichment

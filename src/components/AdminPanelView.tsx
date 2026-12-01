@@ -6,6 +6,7 @@ import { useAuthBridge } from '../context/AuthBridgeContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { t } from '../i18n/translations';
 import type { StakingPlan, StakingWithdrawal } from '../types/exchange';
+import { AdminWithdrawalsPanel } from './AdminWithdrawalsPanel';
 
 const DEFAULT_PAISA_MASTER = 'EQAu7zBy4Th0fZ5qe8jRZhFn0bh_XV1CFEdUQqEhUfwKy9LY';
 
@@ -763,6 +764,8 @@ export function AdminPanelView() {
         <h1 className="text-xl font-semibold text-white">{labels.title}</h1>
         <p className="text-xs text-slate-400 mt-1">{labels.subtitle}</p>
       </div>
+
+      <AdminWithdrawalsPanel fa={language === 'fa'} />
 
       <div className="flex flex-wrap gap-1 p-1 bg-[#111827] border border-slate-800 rounded-lg w-fit">
         {(
