@@ -196,7 +196,7 @@ describe('trading with the pool', () => {
     const r = await order(u, { side: 'buy', type: 'market', baseQty: 1_000n * PAISA });
     assert.equal(r.order.filled_base, (100n * PAISA).toString());
     assert.equal(r.order.status, 'cancelled');
-    assert.equal(r.order.cancel_reason, 'pool_limit');
+    assert.equal(r.order.cancel_reason, 'pool_empty');
     assert.equal(await getBalance(ammAccount(M, 'PAISA'), db), 0n);
     await movePoolInventory(M, 'PAISA', '1999000', 'fund', ADMIN, db);
     await rejects(movePoolInventory(M, 'PAISA', '999999999', 'withdraw', ADMIN, db), 400, /does not hold/);

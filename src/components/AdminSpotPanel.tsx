@@ -122,6 +122,23 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
     );
   };
 
+  const editMarketLimits = (mk: MarketRow & { maxOrder?: string }) => {
+    const plain = (v: string, d: number) => formatUnits(v, d).replace(/,/g, '');
+    const minOrder = window.prompt(`${L('حداقل مقدار سفارش', 'Min order')} (${mk.base})`, plain(mk.minOrder, mk.baseDecimals));
+    if (minOrder === null) return;
+    const minNotional = window.prompt(`${L('حداقل ارزش سفارش', 'Min order value')} (${mk.quote})`, plain(mk.minNotional, mk.quoteDecimals));
+    if (minNotional === null) return;
+    const maxOrder = window.prompt(
+      `${L('حداکثر مقدار سفارش (0 = بدون سقف)', 'Max order (0 = no limit)')} (${mk.base})`,
+      plain(mk.maxOrder || '0', mk.baseDecimals),
+    );
+    if (maxOrder === null) return;
+    void run(
+      () => authedPatch('/api/admin/spot/markets', { symbol: mk.symbol, minOrder, minNotional, maxOrder }),
+      L('محدودیت‌های بازار ذخیره شد', 'Market limits saved'),
+    );
+  };
+
   const editLimits = (a: AssetRow) => {
     const f = (k: keyof AssetRow, label: string) => window.prompt(`${label} (${a.code})`, formatUnits(String(a[k]), a.decimals).replace(/,/g, ''));
     const min_deposit = f('min_deposit', L('حداقل واریز', 'Min deposit'));
@@ -215,7 +232,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
               <th className="py-1 pr-2">Market</th>
               <th className="pr-2">Tick</th>
               <th className="pr-2">Lot</th>
-              <th className="pr-2">Min</th>
+              <th className="pr-2">Min (qty · value)</th>
               <th className="pr-2">Fees</th>
               <th className="pr-2">Status</th>
             </tr>
@@ -226,7 +243,11 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
                 <td className="py-1.5 pr-2 font-semibold text-white">{mk.symbol}</td>
                 <td className="pr-2">{formatUnits(mk.priceTick, mk.quoteDecimals)}</td>
                 <td className="pr-2">{formatUnits(mk.qtyStep, mk.baseDecimals)}</td>
-                <td className="pr-2">{formatUnits(mk.minOrder, mk.baseDecimals)}</td>
+                <td className="pr-2">
+                  <button className="text-sky-400 hover:underline" onClick={() => editMarketLimits(mk)}>
+                    {formatUnits(mk.minOrder, mk.baseDecimals)} · {formatUnits(mk.minNotional, mk.quoteDecimals)} {mk.quote}
+                  </button>
+                </td>
                 <td className="pr-2">
                   <button className="text-sky-400 hover:underline" onClick={() => editFees(mk)}>
                     {mk.makerFeeBps}/{mk.takerFeeBps} bps
