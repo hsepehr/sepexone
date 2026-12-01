@@ -102,3 +102,19 @@ daily `/api/cron/ledger-reconcile` job now also checks that locked balances equa
 hold and that no order book is crossed (it answers 409 if anything is off).
 
 Tests: `TEST_DATABASE_URL=... npm run test:spot` (or `npm run test:server` for everything).
+
+## 10. Virtual liquidity pool (AMM)
+
+Migration `004_virtual_amm.sql` adds a constant-product pool (x · y = k, like STON.fi) to any spot
+market. Takers always get the better of the order book and the pool; buying raises the pool price,
+selling lowers it.
+
+1. Deposit the tokens the pool should be able to hand out into **your own** exchange account (normal
+   deposit), e.g. PAISA and some USDT.
+2. Admin panel → "Virtual pool": choose the market, set the virtual reserves (PAISA/USDT is seeded with
+   x = 10,000,000 PAISA and y = 10,000 USDT, price 0.001). The ratio is the price; the size is the depth.
+3. "Fund pool from my balance" moves real tokens into the pool's inventory. The pool can never give out
+   more than this inventory, and it pays sellers at most the daily cap in USDT per UTC day.
+4. Enable the pool, then make sure the market itself is `active`.
+
+`GET /api/spot/preview` shows what an order would get before it is sent (the Spot screen uses it).

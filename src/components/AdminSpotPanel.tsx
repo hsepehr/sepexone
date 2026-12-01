@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPatch, authedPost } from '../firebase';
-import { formatUnits } from '../lib/units';
+import { formatUnits, parseUnits } from '../lib/units';
 
 interface AssetRow {
   code: string;
@@ -29,6 +29,23 @@ interface MarketRow {
   makerFeeBps: number;
   takerFeeBps: number;
   status: 'active' | 'cancel_only' | 'halted';
+}
+
+interface PoolInfo {
+  symbol: string;
+  base: string;
+  quote: string;
+  baseDecimals: number;
+  quoteDecimals: number;
+  exists: boolean;
+  enabled: boolean;
+  baseReserve: string | null;
+  quoteReserve: string | null;
+  price: string | null;
+  dailySellCap: string;
+  paidToday: string;
+  inventoryBase: string;
+  inventoryQuote: string;
 }
 
 const input = 'w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-sky-500';
@@ -132,6 +149,8 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
         </p>
       </div>
       {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
+
+      {markets.length > 0 && <PoolPanel fa={fa} markets={markets} />}
 
       {/* assets */}
       <div className="overflow-x-auto">
@@ -256,6 +275,170 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Virtual pool (x * y = k) for one market: price, depth, daily cap and real inventory. */
+function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
+  const L = (f: string, e: string) => (fa ? f : e);
+  const [symbol, setSymbol] = useState('PAISA/USDT');
+  const [info, setInfo] = useState<PoolInfo | null>(null);
+  const [form, setForm] = useState({ baseReserve: '', quoteReserve: '', dailySellCap: '' });
+  const [move, setMove] = useState({ asset: '', amount: '' });
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const r = await authedGet<PoolInfo>(`/api/admin/spot/pool?symbol=${encodeURIComponent(symbol)}`);
+    if (!r.ok) {
+      setMsg({ ok: false, text: r.data.error || 'Could not load pool' });
+      return;
+    }
+    setInfo(r.data);
+    setForm({
+      baseReserve: r.data.baseReserve ? formatUnits(r.data.baseReserve, r.data.baseDecimals).replace(/,/g, '') : '',
+      quoteReserve: r.data.quoteReserve ? formatUnits(r.data.quoteReserve, r.data.quoteDecimals).replace(/,/g, '') : '',
+      dailySellCap: formatUnits(r.data.dailySellCap, r.data.quoteDecimals).replace(/,/g, ''),
+    });
+    setMove((mv) => ({ ...mv, asset: mv.asset || r.data.base }));
+  }, [symbol]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const run = async (fn: () => Promise<{ ok: boolean; data: { error?: string } }>, okText: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fn();
+      setMsg(r.ok ? { ok: true, text: okText } : { ok: false, text: r.data.error || 'Failed' });
+      if (r.ok) await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // price the form would set: quote / base
+  const newPrice = (() => {
+    if (!info) return null;
+    const x = parseUnits(form.baseReserve, info.baseDecimals);
+    const y = parseUnits(form.quoteReserve, info.quoteDecimals);
+    if (!x || !y) return null;
+    return (y * 10n ** BigInt(info.baseDecimals)) / x;
+  })();
+
+  return (
+    <div className="space-y-3 rounded-lg border border-sky-900/60 bg-sky-950/20 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="text-xs font-semibold text-slate-200">{L('استخر مجازی (AMM مثل STON.fi)', 'Virtual pool (AMM, STON.fi style)')}</div>
+        <select className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-xs" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
+          {markets.map((mk) => (
+            <option key={mk.symbol} value={mk.symbol}>
+              {mk.symbol}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="text-[11px] text-slate-400">
+        {L(
+          'قیمت = ذخیره USDT ÷ ذخیره توکن. هرچه ذخیره‌ها بزرگ‌تر باشند، قیمت با هر معامله کمتر تغییر می‌کند. خرید قیمت را بالا و فروش آن را پایین می‌برد. ذخیره‌ها مجازی‌اند؛ توکنی که به کاربران داده می‌شود از «موجودی واقعی» استخر است که خودتان از حساب صرافی خود به آن واریز می‌کنید.',
+          'Price = quote reserve ÷ base reserve. Bigger reserves mean each trade moves the price less. Buying raises the price, selling lowers it. Reserves are virtual; what users receive comes from the pool\'s real inventory, which you fund from your own exchange balance.',
+        )}
+      </p>
+      {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
+      {info && (
+        <>
+          <div className="grid gap-2 text-xs sm:grid-cols-4" dir="ltr">
+            <Info k={L('قیمت فعلی', 'Price now')} v={info.price ? `${formatUnits(info.price, info.quoteDecimals)} ${info.quote}` : '-'} />
+            <Info k={L('وضعیت', 'Status')} v={info.enabled ? L('فعال', 'enabled') : L('خاموش', 'disabled')} />
+            <Info k={`${L('موجودی واقعی', 'Real inventory')} ${info.base}`} v={formatUnits(info.inventoryBase, info.baseDecimals, 2)} />
+            <Info k={`${L('موجودی واقعی', 'Real inventory')} ${info.quote}`} v={formatUnits(info.inventoryQuote, info.quoteDecimals, 2)} />
+            <Info k={L('پرداخت امروز به فروشنده‌ها', 'Paid to sellers today')} v={`${formatUnits(info.paidToday, info.quoteDecimals, 2)} / ${formatUnits(info.dailySellCap, info.quoteDecimals, 2)} ${info.quote}`} />
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <label className="block">
+              <span className="mb-0.5 block text-[11px] text-slate-500">{L('ذخیره مجازی', 'Virtual reserve')} {info.base} (x)</span>
+              <input dir="ltr" className={input} value={form.baseReserve} onChange={(e) => setForm({ ...form, baseReserve: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block text-[11px] text-slate-500">{L('ذخیره مجازی', 'Virtual reserve')} {info.quote} (y)</span>
+              <input dir="ltr" className={input} value={form.quoteReserve} onChange={(e) => setForm({ ...form, quoteReserve: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block text-[11px] text-slate-500">{L('سقف پرداخت روزانه به فروشنده‌ها', 'Daily payout cap to sellers')} ({info.quote})</span>
+              <input dir="ltr" className={input} value={form.dailySellCap} onChange={(e) => setForm({ ...form, dailySellCap: e.target.value })} />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400" dir="ltr">
+              {L('قیمت جدید', 'New price')}: {newPrice !== null ? `${formatUnits(newPrice, info.quoteDecimals)} ${info.quote}` : '-'}
+            </span>
+            <button
+              className={btn}
+              disabled={busy}
+              onClick={() =>
+                void run(() => authedPatch('/api/admin/spot/pool', { symbol, ...form }), L('استخر ذخیره شد', 'Pool saved'))
+              }
+            >
+              {L('ذخیره', 'Save')}
+            </button>
+            <button
+              className={btn}
+              disabled={busy || !info.exists}
+              onClick={() =>
+                void run(
+                  () => authedPatch('/api/admin/spot/pool', { symbol, enabled: !info.enabled }),
+                  info.enabled ? L('استخر خاموش شد', 'Pool disabled') : L('استخر فعال شد', 'Pool enabled'),
+                )
+              }
+            >
+              {info.enabled ? L('خاموش کردن استخر', 'Disable pool') : L('فعال کردن استخر', 'Enable pool')}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2 border-t border-slate-800 pt-3 text-xs">
+            <select className="rounded border border-slate-700 bg-slate-900 px-1 py-1" value={move.asset} onChange={(e) => setMove({ ...move, asset: e.target.value })}>
+              <option value={info.base}>{info.base}</option>
+              <option value={info.quote}>{info.quote}</option>
+            </select>
+            <input dir="ltr" className={`${input} w-36`} placeholder={L('مقدار', 'Amount')} value={move.amount} onChange={(e) => setMove({ ...move, amount: e.target.value })} />
+            <button
+              className={btn}
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => authedPost('/api/admin/spot/pool/inventory', { symbol, asset: move.asset, amount: move.amount, direction: 'fund' }),
+                  L('به موجودی استخر واریز شد', 'Moved into the pool'),
+                )
+              }
+            >
+              {L('واریز از حساب من به استخر', 'Fund pool from my balance')}
+            </button>
+            <button
+              className="rounded-md border border-slate-600 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => authedPost('/api/admin/spot/pool/inventory', { symbol, asset: move.asset, amount: move.amount, direction: 'withdraw' }),
+                  L('از استخر به حساب شما برگشت', 'Moved back to your balance'),
+                )
+              }
+            >
+              {L('برداشت از استخر به حساب من', 'Withdraw to my balance')}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Info({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="rounded-md bg-slate-900/70 px-2 py-1.5">
+      <div className="text-[10px] text-slate-500">{k}</div>
+      <div className="text-slate-200">{v}</div>
     </div>
   );
 }

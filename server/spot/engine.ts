@@ -22,6 +22,20 @@ import {
   type AccountRef,
   type OwnerType,
 } from '../ledger/ledger.ts';
+import {
+  addPayout,
+  ammAccount,
+  baseForBudget,
+  baseToPrice,
+  costToBuy,
+  inventory,
+  loadPool,
+  payoutRoomToday,
+  proceedsOfSell,
+  saveReserves,
+  spotPrice,
+  type Pool,
+} from './amm.ts';
 
 export class SpotError extends Error {
   status: number;
@@ -194,7 +208,7 @@ async function withMarketTx<T>(pool: pg.Pool, symbol: string, fn: (c: pg.PoolCli
 /* validation                                                                                  */
 /* ------------------------------------------------------------------------------------------ */
 
-function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: string; lockAmount: bigint; tif: Tif } {
+function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: string; lockAmount: bigint | null; tif: Tif } {
   if (input.side !== 'buy' && input.side !== 'sell') throw new SpotError(400, 'side must be buy or sell');
   if (input.type !== 'limit' && input.type !== 'market') throw new SpotError(400, 'type must be limit or market');
   if (input.clientOrderId !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(input.clientOrderId)) {
@@ -228,13 +242,18 @@ function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: strin
 
   if (input.price !== undefined) throw new SpotError(400, 'Market orders do not take a price');
   if (input.side === 'buy') {
-    if (input.quoteBudget === undefined || input.baseQty !== undefined) {
-      throw new SpotError(400, 'Market buys take the quote amount to spend');
+    if ((input.quoteBudget === undefined) === (input.baseQty === undefined)) {
+      throw new SpotError(400, 'Market buys take either a quantity or a quote amount to spend');
     }
-    if (input.quoteBudget <= 0n || input.quoteBudget < BigInt(m.min_notional)) {
+    if (input.baseQty !== undefined) {
+      checkQty(input.baseQty);
+      // locked once the price band is known
+      return { lockAsset: m.quote_asset, lockAmount: null, tif };
+    }
+    if (input.quoteBudget! <= 0n || input.quoteBudget! < BigInt(m.min_notional)) {
       throw new SpotError(400, 'Order value is below the minimum');
     }
-    return { lockAsset: m.quote_asset, lockAmount: input.quoteBudget, tif };
+    return { lockAsset: m.quote_asset, lockAmount: input.quoteBudget!, tif };
   }
   if (input.baseQty === undefined || input.quoteBudget !== undefined) throw new SpotError(400, 'Market sells take a quantity');
   checkQty(input.baseQty);
@@ -340,22 +359,83 @@ async function fill(
      buyerFee.toString(), sellerFee.toString(), txId],
   );
 
-  const update = async (o: OrderRow, fee: bigint) => {
-    const used = o.side === 'buy' ? quote : base;
-    const filledBase = BigInt(o.filled_base) + base;
-    const done = o.base_qty !== null && filledBase === BigInt(o.base_qty);
-    const r = await c.query<OrderRow>(
-      `UPDATE orders SET filled_base = filled_base + $2, filled_quote = filled_quote + $3, fee_paid = fee_paid + $4,
-              locked_remaining = locked_remaining - $5, status = $6
-        WHERE id = $1 RETURNING ${ORDER_COLS}`,
-      [o.id, base.toString(), quote.toString(), fee.toString(), used.toString(), done ? o.status : 'partially_filled'],
-    );
-    const row = r.rows[0];
-    return done ? finish(c, row, 'filled', null, actor) : row;
-  };
   const makerFee = maker === buyer ? buyerFee : sellerFee;
   const takerFee = taker === buyer ? buyerFee : sellerFee;
-  return { maker: await update(maker, makerFee), taker: await update(taker, takerFee), trade: tr.rows[0] };
+  return {
+    maker: await applyFill(c, maker, base, quote, makerFee, actor),
+    taker: await applyFill(c, taker, base, quote, takerFee, actor),
+    trade: tr.rows[0],
+  };
+}
+
+/** Adds one fill to an order and finishes it when its quantity is complete. */
+async function applyFill(c: pg.PoolClient, o: OrderRow, base: bigint, quote: bigint, fee: bigint, actor: string) {
+  const used = o.side === 'buy' ? quote : base;
+  const filledBase = BigInt(o.filled_base) + base;
+  const done = o.base_qty !== null && filledBase === BigInt(o.base_qty);
+  const r = await c.query<OrderRow>(
+    `UPDATE orders SET filled_base = filled_base + $2, filled_quote = filled_quote + $3, fee_paid = fee_paid + $4,
+            locked_remaining = locked_remaining - $5, status = $6
+      WHERE id = $1 RETURNING ${ORDER_COLS}`,
+    [o.id, base.toString(), quote.toString(), fee.toString(), used.toString(), done ? o.status : 'partially_filled'],
+  );
+  const row = r.rows[0];
+  return done ? finish(c, row, 'filled', null, actor) : row;
+}
+
+/** One fill between the incoming taker and the virtual pool. */
+async function ammFill(
+  c: pg.PoolClient,
+  m: MarketRow,
+  pool: Pool,
+  taker: OrderRow,
+  base: bigint,
+  quote: bigint,
+  actor: string,
+): Promise<{ taker: OrderRow; trade: TradeRow }> {
+  const owner = ownerOf(taker);
+  const fee = ((taker.side === 'buy' ? base : quote) * BigInt(m.taker_fee_bps)) / 10000n;
+  const legs =
+    taker.side === 'buy'
+      ? [
+          { account: locked(owner, m.quote_asset), amount: -quote },
+          { account: ammAccount(m.symbol, m.quote_asset), amount: quote },
+          { account: ammAccount(m.symbol, m.base_asset), amount: -base },
+          { account: available(owner, m.base_asset), amount: base - fee },
+          { account: SYSTEM.fees(m.base_asset), amount: fee },
+        ]
+      : [
+          { account: locked(owner, m.base_asset), amount: -base },
+          { account: ammAccount(m.symbol, m.base_asset), amount: base },
+          { account: ammAccount(m.symbol, m.quote_asset), amount: -quote },
+          { account: available(owner, m.quote_asset), amount: quote - fee },
+          { account: SYSTEM.fees(m.quote_asset), amount: fee },
+        ];
+  const price = (quote * pow10(m.base_decimals)) / base;
+  const txId = await postTransactionInClient(c, {
+    idempotencyKey: `spot:amm:${taker.id}:${taker.filled_base}:${taker.filled_quote}`,
+    type: 'trade',
+    createdBy: actor,
+    reference: { market: m.symbol, maker: 'amm', taker: taker.public_id, price: price.toString() },
+    legs: legs.filter((l) => l.amount !== 0n),
+  });
+  const tr = await c.query<TradeRow>(
+    `INSERT INTO trades (market, price, base_amount, quote_amount, taker_side, maker_order_id, maker_kind, taker_order_id,
+                         buyer_fee, seller_fee, ledger_tx_id)
+     VALUES ($1, $2, $3, $4, $5, NULL, 'amm', $6, $7, $8, $9) RETURNING ${TRADE_COLS}`,
+    [m.symbol, (price > 0n ? price : 1n).toString(), base.toString(), quote.toString(), taker.side, taker.id,
+     (taker.side === 'buy' ? fee : 0n).toString(), (taker.side === 'sell' ? fee : 0n).toString(), txId],
+  );
+  if (taker.side === 'buy') {
+    pool.x -= base;
+    pool.y += quote;
+  } else {
+    pool.x += base;
+    pool.y -= quote;
+    await addPayout(c, m.symbol, quote);
+  }
+  await saveReserves(c, pool);
+  return { taker: await applyFill(c, taker, base, quote, fee, actor), trade: tr.rows[0] };
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -363,124 +443,288 @@ async function fill(
 /* ------------------------------------------------------------------------------------------ */
 
 export async function placeOrder(input: PlaceOrderInput, pool: pg.Pool = getPool()): Promise<PlaceOrderResult> {
-  const actor = `${input.owner.type}:${input.owner.id}`;
   if (input.clientOrderId) {
     const existing = await findByClientId(pool, input.owner, input.clientOrderId);
     if (existing) return { order: existing, trades: await tradesOfOrder(pool, existing.id), duplicate: true };
   }
+  return withMarketTx(pool, input.market, (c) => execute(c, input, false));
+}
 
-  return withMarketTx(pool, input.market, async (c) => {
+export interface OrderPreview {
+  /** base the order would get (buy) or give (sell) right now */
+  base: string;
+  /** quote it would pay (buy) or receive (sell), before fees */
+  quote: string;
+  fee: string;
+  feeAsset: string;
+  /** average price of the fills, quote units per whole base */
+  avgPrice: string | null;
+  /** price before the order (best of book and pool) */
+  priceBefore: string | null;
+  /** pool price after the order (null if no pool) */
+  poolPriceAfter: string | null;
+  /** (avg - before) / before in basis points, signed */
+  impactBps: number | null;
+  /** true when the whole quantity / budget would fill */
+  complete: boolean;
+  stopReason: string | null;
+}
+
+/**
+ * Dry run: matches the order exactly like placeOrder would, inside a transaction that is always
+ * rolled back. Uses a synthetic, funded owner, so the caller's own balance does not matter.
+ */
+export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clientOrderId'>, pool: pg.Pool = getPool()): Promise<OrderPreview> {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await lockMarket(c, input.market);
     const m = await getMarket(input.market, c);
     if (!m) throw new SpotError(404, 'Unknown market');
-    const { lockAsset, lockAmount, tif } = validateOrder(m, input);
-
-    if (input.clientOrderId) {
-      const existing = await findByClientId(c, input.owner, input.clientOrderId);
-      if (existing) return { order: existing, trades: await tradesOfOrder(c, existing.id), duplicate: true };
+    const owner: Owner = { type: 'system', id: 'preview' };
+    const big = 10n ** 40n;
+    for (const asset of [m.base_asset, m.quote_asset]) {
+      await postTransactionInClient(c, {
+        idempotencyKey: `preview:${asset}:${Date.now()}:${Math.random().toString(36).slice(2)}`,
+        type: 'test',
+        createdBy: 'preview',
+        legs: [
+          { account: SYSTEM.deposits(asset), amount: -big },
+          { account: available(owner, asset), amount: big },
+        ],
+      });
     }
+    const tif = input.type === 'limit' ? 'IOC' : input.tif;
+    const before = await referencePrice(c, m, input.side);
+    const r = await execute(c, { ...input, tif, owner }, true);
+    const o = r.order;
+    const base = BigInt(o.filled_base);
+    const quote = BigInt(o.filled_quote);
+    const avg = base > 0n ? (quote * pow10(m.base_decimals)) / base : null;
+    const after = await loadPool(c, m.symbol);
+    const impact = avg !== null && before ? Number(((avg - before) * 10000n) / before) : null;
+    return {
+      base: base.toString(),
+      quote: quote.toString(),
+      fee: o.fee_paid,
+      feeAsset: input.side === 'buy' ? m.base_asset : m.quote_asset,
+      avgPrice: avg?.toString() ?? null,
+      priceBefore: before?.toString() ?? null,
+      poolPriceAfter: after?.enabled ? spotPrice(after, m.base_decimals).toString() : null,
+      impactBps: impact,
+      complete: o.status === 'filled',
+      stopReason: o.status === 'filled' ? null : o.cancel_reason,
+    };
+  } catch (err) {
+    if (err instanceof SpotError) throw err;
+    const le = err instanceof LedgerError ? err : toLedgerError(err);
+    if (le.code === 'insufficient_funds') throw new SpotError(409, 'Not enough liquidity');
+    throw err;
+  } finally {
+    await c.query('ROLLBACK').catch(() => {});
+    c.release();
+  }
+}
 
+/** Best price a taker on `side` would get right now: lowest of book ask / pool (buy), highest for sell. */
+async function referencePrice(c: pg.PoolClient, m: MarketRow, side: Side): Promise<bigint | null> {
+  const book = await bestOpposite(c, m.symbol, side, null);
+  const pool = await loadPool(c, m.symbol);
+  const candidates: bigint[] = [];
+  if (book) candidates.push(BigInt(book.price!));
+  if (pool?.enabled) candidates.push(spotPrice(pool, m.base_decimals));
+  if (!candidates.length) return null;
+  return candidates.reduce((a, b) => (side === 'buy' ? (b < a ? b : a) : b > a ? b : a));
+}
+
+async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolean): Promise<PlaceOrderResult> {
+  const actor = `${input.owner.type}:${input.owner.id}`;
+  const m = await getMarket(input.market, c);
+  if (!m) throw new SpotError(404, 'Unknown market');
+  const v = validateOrder(m, input);
+  const tif = v.tif;
+  let lockAmount = v.lockAmount;
+
+  if (!preview && input.clientOrderId) {
+    const existing = await findByClientId(c, input.owner, input.clientOrderId);
+    if (existing) return { order: existing, trades: await tradesOfOrder(c, existing.id), duplicate: true };
+  }
+
+  if (!preview) {
     const open = await c.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM orders
         WHERE owner_type = $1 AND owner_id = $2 AND market = $3 AND status IN ('open', 'partially_filled')`,
       [input.owner.type, input.owner.id, m.symbol],
     );
     if (open.rows[0].n >= m.max_open_orders) throw new SpotError(429, 'Too many open orders in this market');
+  }
 
-    if (tif === 'POST_ONLY') {
-      const cross = await bestOpposite(c, m.symbol, input.side, input.price!);
-      if (cross) throw new SpotError(409, 'Post-only order would trade immediately');
-    }
+  const pool = await loadPool(c, m.symbol, true);
+  const amm = pool?.enabled ? pool : null;
+  const isBuy = input.side === 'buy';
+  const step = BigInt(m.qty_step);
 
-    const ins = await c.query<OrderRow>(
-      `INSERT INTO orders (owner_type, owner_id, client_order_id, market, side, type, tif, price, base_qty, quote_budget,
-                           locked_asset, locked_total, locked_remaining)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12) RETURNING ${ORDER_COLS}`,
-      [
-        input.owner.type,
-        input.owner.id,
-        input.clientOrderId ?? null,
-        m.symbol,
-        input.side,
-        input.type,
-        tif,
-        input.price?.toString() ?? null,
-        input.baseQty?.toString() ?? null,
-        input.quoteBudget?.toString() ?? null,
-        lockAsset,
-        lockAmount.toString(),
-      ],
-    );
-    let taker = ins.rows[0];
-    await postTransactionInClient(c, {
-      idempotencyKey: `spot:lock:${taker.id}`,
-      type: 'order_lock',
-      createdBy: actor,
-      reference: { order: taker.public_id, market: m.symbol },
-      legs: [
-        { account: available(input.owner, lockAsset), amount: -lockAmount },
-        { account: locked(input.owner, lockAsset), amount: lockAmount },
-      ],
-    });
+  // limit price for matching: the order's own price, or the price band around the best price for market orders
+  let limit: bigint | null = input.type === 'limit' ? input.price! : null;
+  if (input.type === 'market') {
+    const ref = await referencePrice(c, m, input.side);
+    if (ref === null) throw new SpotError(409, 'No liquidity in this market yet');
+    const band = (ref * MARKET_ORDER_BAND_BPS) / 10000n;
+    limit = isBuy ? ref + band : ref - band > 0n ? ref - band : 1n;
+    if (lockAmount === null) lockAmount = ceilDiv(limit * input.baseQty!, pow10(m.base_decimals));
+  }
 
-    const trades: TradeRow[] = [];
-    const step = BigInt(m.qty_step);
-    let limit: bigint | null = input.type === 'limit' ? input.price! : null;
-    let endReason: 'done' | 'no_liquidity' | 'self_trade_prevention' | 'budget' | 'band' = 'no_liquidity';
+  if (tif === 'POST_ONLY') {
+    const cross = await bestOpposite(c, m.symbol, input.side, input.price!);
+    const ammPrice = amm ? spotPrice(amm, m.base_decimals) : null;
+    const crossesPool = ammPrice !== null && (isBuy ? input.price! >= ammPrice : input.price! <= ammPrice);
+    if (cross || crossesPool) throw new SpotError(409, 'Post-only order would trade immediately');
+  }
 
-    for (let i = 0; i < MAX_FILLS_PER_ORDER; i++) {
-      if (taker.status === 'filled') {
-        endReason = 'done';
-        break;
-      }
-      const maker = await bestOpposite(c, m.symbol, input.side, limit);
-      if (!maker) {
-        // a market order that stopped while liquidity remains beyond its price band
-        const beyond = input.type === 'market' && trades.length ? await bestOpposite(c, m.symbol, input.side, null) : null;
-        endReason = beyond ? 'band' : 'no_liquidity';
-        break;
-      }
-      if (maker.owner_type === taker.owner_type && maker.owner_id === taker.owner_id) {
-        endReason = 'self_trade_prevention';
-        break;
-      }
-      const makerPrice = BigInt(maker.price!);
-      if (input.type === 'market' && limit === null) {
-        // price band around the first price this market order hits
-        const band = (makerPrice * MARKET_ORDER_BAND_BPS) / 10000n;
-        limit = input.side === 'buy' ? makerPrice + band : makerPrice - band > 0n ? makerPrice - band : 1n;
-      }
-      const makerLeft = BigInt(maker.base_qty!) - BigInt(maker.filled_base);
-      let takerLeft: bigint;
-      if (taker.base_qty !== null) {
-        takerLeft = BigInt(taker.base_qty) - BigInt(taker.filled_base);
-      } else {
-        // market buy by quote budget: how much base the remaining budget buys at this price
-        const affordable = (BigInt(taker.locked_remaining) * pow10(m.base_decimals)) / makerPrice;
-        takerLeft = affordable - (affordable % step);
-      }
-      const base = min(makerLeft, takerLeft);
-      if (base <= 0n || quoteOf(makerPrice, base, m.base_decimals) <= 0n) {
-        endReason = 'budget';
-        break;
-      }
-      const r = await fill(c, m, maker, taker, base, actor);
-      taker = r.taker;
-      trades.push(r.trade);
-    }
-
-    if (taker.status !== 'filled') {
-      const isLive = taker.status === 'open' || taker.status === 'partially_filled';
-      if (isLive && endReason === 'budget') {
-        taker = await finish(c, taker, 'filled', null, actor);
-      } else if (isLive && (tif === 'IOC' || endReason === 'self_trade_prevention')) {
-        const reason =
-          endReason === 'self_trade_prevention' ? endReason : input.type === 'market' ? endReason : 'ioc';
-        taker = await finish(c, taker, 'cancelled', reason, actor);
-      }
-      // GTC / POST_ONLY with remaining quantity rests on the book with its funds still locked.
-    }
-    return { order: taker, trades, duplicate: false };
+  const ins = await c.query<OrderRow>(
+    `INSERT INTO orders (owner_type, owner_id, client_order_id, market, side, type, tif, price, base_qty, quote_budget,
+                         locked_asset, locked_total, locked_remaining)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12) RETURNING ${ORDER_COLS}`,
+    [
+      input.owner.type,
+      input.owner.id,
+      preview ? null : (input.clientOrderId ?? null),
+      m.symbol,
+      input.side,
+      input.type,
+      tif,
+      input.price?.toString() ?? null,
+      input.baseQty?.toString() ?? null,
+      input.quoteBudget?.toString() ?? null,
+      v.lockAsset,
+      lockAmount!.toString(),
+    ],
+  );
+  let taker = ins.rows[0];
+  await postTransactionInClient(c, {
+    idempotencyKey: `spot:lock:${taker.id}`,
+    type: 'order_lock',
+    createdBy: actor,
+    reference: { order: taker.public_id, market: m.symbol },
+    legs: [
+      { account: available(input.owner, v.lockAsset), amount: -lockAmount! },
+      { account: locked(input.owner, v.lockAsset), amount: lockAmount! },
+    ],
   });
+
+  const trades: TradeRow[] = [];
+  let endReason: 'done' | 'no_liquidity' | 'self_trade_prevention' | 'budget' | 'band' | 'pool_limit' = 'no_liquidity';
+  const better = (a: bigint, b: bigint) => (isBuy ? a <= b : a >= b); // a is at least as good as b for the taker
+
+  for (let i = 0; i < MAX_FILLS_PER_ORDER; i++) {
+    if (taker.status === 'filled') {
+      endReason = 'done';
+      break;
+    }
+    const book = await bestOpposite(c, m.symbol, input.side, limit);
+    const bookPrice = book ? BigInt(book.price!) : null;
+    const ammPrice = amm ? spotPrice(amm, m.base_decimals) : null;
+    const ammUsable = ammPrice !== null && (limit === null || (isBuy ? ammPrice < limit : ammPrice > limit));
+
+    if (ammUsable && (bookPrice === null || !better(bookPrice, ammPrice!))) {
+      // trade with the pool until its price reaches the next book order or the limit
+      let target = limit!;
+      if (bookPrice !== null) target = isBuy ? (bookPrice < target ? bookPrice : target) : bookPrice > target ? bookPrice : target;
+      let b = baseToPrice(amm!, target, m.base_decimals, input.side);
+      const rem =
+        taker.base_qty !== null
+          ? BigInt(taker.base_qty) - BigInt(taker.filled_base)
+          : baseForBudget(amm!, BigInt(taker.locked_remaining));
+      let limitedByRem = false;
+      if (rem < b) {
+        b = rem;
+        limitedByRem = true;
+      }
+      const inv = await inventory(c, m.symbol, m.base_asset, m.quote_asset);
+      let poolLimited = false;
+      if (isBuy) {
+        if (b > inv.base) {
+          b = inv.base;
+          poolLimited = true;
+        }
+      } else {
+        const room = await payoutRoomToday(c, amm!);
+        const maxQuote = room < inv.quote ? room : inv.quote;
+        if (proceedsOfSell(amm!, b) > maxQuote) {
+          b = maxQuote < amm!.y ? (maxQuote * amm!.x) / (amm!.y - maxQuote) : b;
+          poolLimited = true;
+        }
+      }
+      b -= b % step;
+      let q = 0n;
+      while (b > 0n) {
+        q = isBuy ? costToBuy(amm!, b) : proceedsOfSell(amm!, b);
+        const affordable = isBuy ? q <= BigInt(taker.locked_remaining) : true;
+        if (affordable && q > 0n) break;
+        b -= step;
+      }
+      if (b > 0n && q > 0n) {
+        const r = await ammFill(c, m, amm!, taker, b, q, actor);
+        taker = r.taker;
+        trades.push(r.trade);
+        continue;
+      }
+      if (!book) {
+        // pool exhausted (inventory / daily cap), budget used up, or the price reached the limit
+        endReason = poolLimited ? 'pool_limit' : limitedByRem && taker.base_qty === null ? 'budget' : 'no_liquidity';
+        break;
+      }
+      // the pool cannot fill even one lot before reaching the book: take the book order instead
+    }
+
+    if (!book) {
+      endReason = 'no_liquidity';
+      break;
+    }
+    if (book.owner_type === taker.owner_type && book.owner_id === taker.owner_id) {
+      endReason = 'self_trade_prevention';
+      break;
+    }
+    const makerLeft = BigInt(book.base_qty!) - BigInt(book.filled_base);
+    let takerLeft: bigint;
+    if (taker.base_qty !== null) {
+      takerLeft = BigInt(taker.base_qty) - BigInt(taker.filled_base);
+    } else {
+      const affordable = (BigInt(taker.locked_remaining) * pow10(m.base_decimals)) / bookPrice!;
+      takerLeft = affordable - (affordable % step);
+    }
+    const base = min(makerLeft, takerLeft);
+    if (base <= 0n || quoteOf(bookPrice!, base, m.base_decimals) <= 0n) {
+      endReason = 'budget';
+      break;
+    }
+    const r = await fill(c, m, book, taker, base, actor);
+    taker = r.taker;
+    trades.push(r.trade);
+  }
+
+  if (input.type === 'market' && endReason === 'no_liquidity' && trades.length) {
+    // stopped at the band while liquidity remains beyond it?
+    const beyond = (await bestOpposite(c, m.symbol, input.side, null)) || amm;
+    if (beyond) endReason = 'band';
+  }
+
+  if (taker.status !== 'filled') {
+    const isLive = taker.status === 'open' || taker.status === 'partially_filled';
+    if (isLive && endReason === 'budget') {
+      taker = await finish(c, taker, 'filled', null, actor);
+    } else if (isLive && (tif === 'IOC' || endReason === 'self_trade_prevention')) {
+      const reason =
+        endReason === 'self_trade_prevention' || endReason === 'pool_limit'
+          ? endReason
+          : input.type === 'market'
+            ? endReason
+            : 'ioc';
+      taker = await finish(c, taker, 'cancelled', reason, actor);
+    }
+    // GTC / POST_ONLY with remaining quantity rests on the book with its funds still locked.
+  }
+  return { order: taker, trades, duplicate: false };
 }
 
 export async function cancelOrder(

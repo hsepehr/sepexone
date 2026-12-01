@@ -3,10 +3,13 @@
  * assets_history / markets_history by database triggers with the admin's uid.
  * New assets and markets start switched off (deposits/withdrawals disabled, market halted).
  */
+import crypto from 'node:crypto';
 import { Address } from '@ton/core';
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
+import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
+import { ammAccount, inventory, loadPool, spotPrice } from './amm.ts';
 import { cancelAllInMarket, SpotError } from './engine.ts';
 
 const CODE_RE = /^[A-Z0-9]{2,16}$/;
@@ -210,4 +213,132 @@ export async function updateMarket(symbol: string, patch: Record<string, unknown
   let cancelled = 0;
   if (patch.status === 'halted') cancelled = await cancelAllInMarket(symbol, `admin:${adminUid}`, pool);
   return { symbol, cancelled };
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* virtual pool (AMM)                                                                          */
+/* ------------------------------------------------------------------------------------------ */
+
+async function marketAssets(db: pg.Pool | pg.PoolClient, symbol: string) {
+  const r = await db.query<{ base: string; quote: string; bd: number; qd: number }>(
+    `SELECT m.base_asset AS base, m.quote_asset AS quote, b.decimals AS bd, q.decimals AS qd
+       FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset
+      WHERE m.symbol = $1`,
+    [symbol],
+  );
+  if (!r.rowCount) throw new SpotError(404, 'Unknown market');
+  return r.rows[0];
+}
+
+export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
+  const a = await marketAssets(pool, symbol);
+  const p = await loadPool(pool, symbol);
+  const inv = await inventory(pool, symbol, a.base, a.quote);
+  const paid = await pool.query<{ paid: string }>(
+    `SELECT quote_paid::text AS paid FROM amm_daily_payout WHERE market = $1 AND day = (now() AT TIME ZONE 'UTC')::date`,
+    [symbol],
+  );
+  return {
+    symbol,
+    base: a.base,
+    quote: a.quote,
+    baseDecimals: a.bd,
+    quoteDecimals: a.qd,
+    exists: !!p,
+    enabled: p?.enabled ?? false,
+    baseReserve: p?.x.toString() ?? null,
+    quoteReserve: p?.y.toString() ?? null,
+    price: p ? spotPrice(p, a.bd).toString() : null,
+    dailySellCap: p?.dailySellCapQuote.toString() ?? '0',
+    paidToday: paid.rows[0]?.paid ?? '0',
+    inventoryBase: inv.base.toString(),
+    inventoryQuote: inv.quote.toString(),
+  };
+}
+
+/**
+ * Create or change a market's virtual pool. Reserves are in whole tokens; their ratio sets the price
+ * (price = quoteReserve / baseReserve) and their size sets the depth (bigger = price moves less).
+ */
+export async function setPool(
+  symbol: string,
+  patch: { enabled?: boolean; baseReserve?: string; quoteReserve?: string; dailySellCap?: string },
+  adminUid: string,
+  pool: pg.Pool = getPool(),
+) {
+  const a = await marketAssets(pool, symbol);
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(727274100, hashtext($1))', [symbol]);
+    const cur = await loadPool(c, symbol, true);
+    const x = patch.baseReserve !== undefined ? units(patch.baseReserve, a.bd, 'baseReserve') : cur?.x;
+    const y = patch.quoteReserve !== undefined ? units(patch.quoteReserve, a.qd, 'quoteReserve') : cur?.y;
+    if (!x || !y || x <= 0n || y <= 0n) throw new SpotError(400, 'Both reserves must be positive');
+    if (spotPrice({ x, y }, a.bd) <= 0n) throw new SpotError(400, 'Price would round to 0; raise the quote reserve');
+    const cap = patch.dailySellCap !== undefined ? units(patch.dailySellCap, a.qd, 'dailySellCap') : (cur?.dailySellCapQuote ?? 0n);
+    if (patch.enabled !== undefined && typeof patch.enabled !== 'boolean') throw new SpotError(400, 'enabled must be true or false');
+    const enabled = patch.enabled ?? cur?.enabled ?? false;
+    await c.query(
+      `INSERT INTO amm_pools (market, enabled, base_reserve, quote_reserve, daily_sell_cap_quote, updated_by, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now())
+       ON CONFLICT (market) DO UPDATE SET enabled = EXCLUDED.enabled, base_reserve = EXCLUDED.base_reserve,
+         quote_reserve = EXCLUDED.quote_reserve, daily_sell_cap_quote = EXCLUDED.daily_sell_cap_quote,
+         updated_by = EXCLUDED.updated_by, updated_at = now()`,
+      [symbol, enabled, x.toString(), y.toString(), cap.toString(), adminUid],
+    );
+    await c.query('COMMIT');
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    c.release();
+  }
+  return getPoolAdmin(symbol, pool);
+}
+
+/**
+ * Move real tokens between the admin's own exchange balance and the pool's inventory.
+ * direction 'fund': admin -> pool; 'withdraw': pool -> admin.
+ */
+export async function movePoolInventory(
+  symbol: string,
+  asset: string,
+  amountHuman: string,
+  direction: 'fund' | 'withdraw',
+  adminUid: string,
+  pool: pg.Pool = getPool(),
+) {
+  const a = await marketAssets(pool, symbol);
+  if (asset !== a.base && asset !== a.quote) throw new SpotError(400, 'Asset is not part of this market');
+  const amount = units(amountHuman, asset === a.base ? a.bd : a.qd, 'amount');
+  if (amount <= 0n) throw new SpotError(400, 'Amount must be positive');
+  if (direction !== 'fund' && direction !== 'withdraw') throw new SpotError(400, 'Invalid direction');
+  const sign = direction === 'fund' ? 1n : -1n;
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(727274100, hashtext($1))', [symbol]);
+    await postTransactionInClient(c, {
+      idempotencyKey: `amm:${direction}:${symbol}:${crypto.randomUUID()}`,
+      type: 'admin_adjustment',
+      createdBy: `admin:${adminUid}`,
+      reference: { market: symbol, direction, admin: adminUid },
+      legs: [
+        { account: userAccount(adminUid, asset), amount: -sign * amount },
+        { account: ammAccount(symbol, asset), amount: sign * amount },
+      ],
+    });
+    await c.query('COMMIT');
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    const le = toLedgerError(err);
+    if (le.code === 'insufficient_funds') {
+      throw new SpotError(400, direction === 'fund' ? 'Your exchange balance is too low' : 'The pool does not hold that much');
+    }
+    throw err;
+  } finally {
+    c.release();
+  }
+  return getPoolAdmin(symbol, pool);
 }

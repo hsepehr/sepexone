@@ -26,7 +26,22 @@ interface Market {
   makerFeeBps: number;
   takerFeeBps: number;
   status: string;
+  /** pool price if the market has a virtual pool, else last trade / best price */
+  price: string | null;
+  pool: boolean;
   ticker: Ticker | null;
+}
+interface Preview {
+  base: string;
+  quote: string;
+  fee: string;
+  feeAsset: string;
+  avgPrice: string | null;
+  priceBefore: string | null;
+  poolPriceAfter: string | null;
+  impactBps: number | null;
+  complete: boolean;
+  stopReason: string | null;
 }
 interface Level {
   price: string;
@@ -93,7 +108,7 @@ export function SpotView() {
   const [type, setType] = useState<'limit' | 'market'>('limit');
   const [price, setPrice] = useState('');
   const [qty, setQty] = useState('');
-  const [quoteAmt, setQuoteAmt] = useState('');
+  const [preview, setPreview] = useState<{ data: Preview | null; error: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -166,14 +181,14 @@ export function SpotView() {
   useEffect(() => {
     setPrice('');
     setQty('');
-    setQuoteAmt('');
+    setPreview(null);
     setMsg(null);
   }, [symbol]);
 
   // Fill the price field from the market the first time.
   useEffect(() => {
     if (!m || price) return;
-    const ref = side === 'buy' ? m.ticker?.bestAsk || m.ticker?.last : m.ticker?.bestBid || m.ticker?.last;
+    const ref = m.price || (side === 'buy' ? m.ticker?.bestAsk : m.ticker?.bestBid);
     if (ref) setPrice(toInput(BigInt(ref), m.quoteDecimals));
   }, [m, side, price]);
 
@@ -183,18 +198,47 @@ export function SpotView() {
   const qtyUnits = m ? parseUnits(qty, m.baseDecimals) : null;
   const total = m && priceUnits && qtyUnits ? (priceUnits * qtyUnits) / 10n ** BigInt(m.baseDecimals) : null;
 
+  const reasonText = (r: string | null) =>
+    r === 'band'
+      ? L('قیمت بیش از ۱۰٪ حرکت می‌کرد؛ باقی لغو شد', 'Price would move more than 10%; the rest was cancelled')
+      : r === 'pool_limit'
+        ? L('سقف استخر برای امروز پر شده است', "The pool's limit for today is reached")
+        : r === 'self_trade_prevention'
+          ? L('با سفارش خودتان معامله نمی‌شود', 'Would trade with your own order')
+          : r === 'ioc'
+            ? L('باقی لغو شد', 'The rest was cancelled')
+            : L('نقدینگی در این قیمت نبود', 'No liquidity at this price');
+
+  // Live estimate: what this order would get right now (server dry run, nothing is executed).
+  useEffect(() => {
+    if (!m || !qty || (type === 'limit' && !price)) {
+      setPreview(null);
+      return;
+    }
+    const id = setTimeout(async () => {
+      const q = new URLSearchParams({ symbol: m.symbol, side, type, quantity: qty.trim() });
+      if (type === 'limit') q.set('price', price.trim());
+      try {
+        const r = await fetch(`/api/spot/preview?${q}`);
+        const d = await r.json();
+        setPreview(r.ok ? { data: d.preview, error: '' } : { data: null, error: d.error || 'error' });
+      } catch {
+        setPreview(null);
+      }
+    }, 350);
+    return () => clearTimeout(id);
+  }, [m?.symbol, side, type, qty, price, m]);
+
   const setPercent = (pct: number) => {
     if (!m) return;
     const step = BigInt(m.qtyStep);
-    if (type === 'market' && side === 'buy') {
-      setQuoteAmt(toInput((quoteBal * BigInt(pct)) / 100n, m.quoteDecimals));
-      return;
-    }
     let base: bigint;
     if (side === 'sell') base = (baseBal * BigInt(pct)) / 100n;
     else {
-      if (!priceUnits) return;
-      base = ((quoteBal * BigInt(pct)) / 100n) * 10n ** BigInt(m.baseDecimals) / priceUnits;
+      // market buys: size against the current price with a 12% margin for the price band and fee
+      const ref = type === 'limit' ? priceUnits : m.price ? (BigInt(m.price) * 112n) / 100n : null;
+      if (!ref) return;
+      base = (((quoteBal * BigInt(pct)) / 100n) * 10n ** BigInt(m.baseDecimals)) / ref;
     }
     base -= base % step;
     setQty(toInput(base, m.baseDecimals));
@@ -213,25 +257,28 @@ export function SpotView() {
       if (type === 'limit') {
         body.price = price.trim();
         body.quantity = qty.trim();
-      } else if (side === 'buy') body.quoteAmount = quoteAmt.trim();
-      else body.quantity = qty.trim();
+      } else body.quantity = qty.trim();
       const r = await authedPost<{ order: Order; trades: unknown[] }>('/api/spot/orders', body);
       if (!r.ok) throw new Error(r.data.error || 'Order failed');
       const o = r.data.order;
       const filled = BigInt(o.filled) > 0n;
+      const avg = filled ? (BigInt(o.filledQuote) * 10n ** BigInt(m.baseDecimals)) / BigInt(o.filled) : null;
+      const done = `${fq(o.filled)} ${m.base} ${L('به قیمت میانگین', 'at avg')} ${avg !== null ? fp(avg.toString()) : '-'} ${m.quote}`;
       setMsg({
         ok: true,
         text:
           o.status === 'filled'
-            ? L(`سفارش کامل انجام شد: ${fq(o.filled)} ${m.base}`, `Filled: ${fq(o.filled)} ${m.base}`)
+            ? L(`انجام شد: ${done}`, `Filled: ${done}`)
             : o.status === 'cancelled'
               ? filled
-                ? L(`بخشی انجام شد: ${fq(o.filled)} ${m.base}`, `Partly filled: ${fq(o.filled)} ${m.base}`)
-                : L('سفارشی برای معامله در این قیمت نبود', 'No liquidity at this price')
-              : L('سفارش در دفتر ثبت شد', 'Order placed on the book'),
+                ? `${L('بخشی انجام شد', 'Partly filled')}: ${done} (${reasonText(o.cancelReason)})`
+                : reasonText(o.cancelReason)
+              : filled
+                ? `${L('بخشی انجام شد و باقی در دفتر سفارش ماند', 'Partly filled, the rest is on the book')}: ${done}`
+                : L('سفارش در دفتر ثبت شد', 'Order placed on the book'),
       });
       setQty('');
-      setQuoteAmt('');
+      setPreview(null);
       void loadMine();
       void loadMarketData();
     } catch (err) {
@@ -277,7 +324,7 @@ export function SpotView() {
             >
               <div className="text-sm font-semibold text-white" dir="ltr">{x.symbol}</div>
               <div className="text-xs text-slate-400" dir="ltr">
-                {x.ticker?.last ? formatUnits(x.ticker.last, x.quoteDecimals, stepDecimals(x.priceTick, x.quoteDecimals)) : '-'}
+                {x.price ? formatUnits(x.price, x.quoteDecimals, stepDecimals(x.priceTick, x.quoteDecimals)) : '-'}
                 {c !== null && <span className={c >= 0 ? 'text-emerald-400 ms-1' : 'text-rose-400 ms-1'}>{c.toFixed(2)}%</span>}
               </div>
             </button>
@@ -292,8 +339,13 @@ export function SpotView() {
             {m.status !== 'active' && <span className="ms-2 text-xs text-amber-400">{L('فقط لغو', 'cancel only')}</span>}
           </div>
           <div className={`text-lg font-semibold ${pct !== null && pct < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-            {fp(m.ticker?.last)}
+            {fp(m.price)}
           </div>
+          {m.pool && (
+            <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-300">
+              {L('استخر نقدینگی فعال', 'Liquidity pool')}
+            </span>
+          )}
           <Stat k={L('تغییر ۲۴س', '24h')} v={pct === null ? '-' : `${pct.toFixed(2)}%`} />
           <Stat k={L('بیشترین', 'High')} v={fp(m.ticker?.high24h)} />
           <Stat k={L('کمترین', 'Low')} v={fp(m.ticker?.low24h)} />
@@ -323,7 +375,7 @@ export function SpotView() {
             {!book.asks.length && <div className="py-2 text-center text-slate-600">{L('فروشنده‌ای نیست', 'No asks')}</div>}
           </div>
           <div className="my-2 border-y border-slate-800 py-1.5 text-center text-sm font-semibold text-white">
-            {fp(m?.ticker?.last)}
+            {fp(m?.price)}
           </div>
           <div className="space-y-px">
             {book.bids.map((l) => (
@@ -367,11 +419,7 @@ export function SpotView() {
           {type === 'limit' && (
             <Field label={`${L('قیمت', 'Price')} (${m?.quote})`} value={price} onChange={setPrice} />
           )}
-          {type === 'market' && side === 'buy' ? (
-            <Field label={`${L('مبلغ', 'Amount')} (${m?.quote})`} value={quoteAmt} onChange={setQuoteAmt} />
-          ) : (
-            <Field label={`${L('مقدار', 'Amount')} (${m?.base})`} value={qty} onChange={setQty} />
-          )}
+          <Field label={`${L('مقدار', 'Amount')} (${m?.base})`} value={qty} onChange={setQty} />
 
           <div className="grid grid-cols-4 gap-1">
             {[25, 50, 75, 100].map((p) => (
@@ -396,6 +444,39 @@ export function SpotView() {
                 <span>{total !== null && m ? `${formatUnits(total, m.quoteDecimals, 4)} ${m.quote}` : '-'}</span>
               </div>
             )}
+            {m && preview?.data && BigInt(preview.data.base) > 0n && (
+              <div className="space-y-1 rounded-lg bg-slate-900/70 p-2 text-slate-300">
+                <div className="flex justify-between">
+                  <span>{type === 'limit' ? L('انجام فوری', 'Fills now') : side === 'buy' ? L('پرداخت تقریبی', 'You pay ≈') : L('دریافت تقریبی', 'You get ≈')}</span>
+                  <span className="font-semibold text-white">
+                    {type === 'limit' ? `${fq(preview.data.base)} ${m.base} · ` : ''}
+                    {formatUnits(preview.data.quote, m.quoteDecimals, 4)} {m.quote}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{L('قیمت میانگین', 'Avg price')}</span>
+                  <span>{fp(preview.data.avgPrice)}</span>
+                </div>
+                {preview.data.impactBps !== null && (
+                  <div className="flex justify-between">
+                    <span>{L('اثر روی قیمت', 'Price impact')}</span>
+                    <span className={Math.abs(preview.data.impactBps) >= 300 ? 'text-amber-400' : ''}>
+                      {(preview.data.impactBps / 100).toFixed(2)}%
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span>{L('کارمزد', 'Fee')}</span>
+                  <span>
+                    {formatUnits(preview.data.fee, preview.data.feeAsset === m.base ? m.baseDecimals : m.quoteDecimals, 6)} {preview.data.feeAsset}
+                  </span>
+                </div>
+                {!preview.data.complete && type === 'market' && (
+                  <div className="text-amber-400">{L('فقط بخشی انجام می‌شود', 'Only part would fill')}: {reasonText(preview.data.stopReason)}</div>
+                )}
+              </div>
+            )}
+            {preview?.error && <div className="text-amber-400">{preview.error}</div>}
             {m && (
               <div className="flex justify-between">
                 <span>{L('کارمزد', 'Fee')}</span>
