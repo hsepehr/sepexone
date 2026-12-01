@@ -118,3 +118,15 @@ selling lowers it.
 4. Enable the pool, then make sure the market itself is `active`.
 
 `GET /api/spot/preview` shows what an order would get before it is sent (the Spot screen uses it).
+
+## 11. Where settings live (so a deploy never loses them)
+
+- **Public web settings** (`VITE_*`) are in `.env.production` in the repo. Vite reads them during
+  `npm run build`, so every `gcloud run deploy --source .` includes them. Only public values belong there.
+- **Server settings and secrets** are on the Cloud Run service (Variables & Secrets / Secret Manager).
+  `gcloud run deploy --source .` keeps them. Never put them in a `.env` file: `.env*` is git-ignored, so
+  a deploy from GitHub would not have them. (Deploys from AI Studio used a `.env` file; that is why
+  switching to GitHub deploys looked like the variables had been deleted.)
+- Use `--update-env-vars` / `--update-secrets` to change them, never `--set-env-vars` (that replaces the
+  whole list). A variable that is a secret reference (e.g. `DATABASE_URL`) can only be changed with
+  `--update-secrets`.
