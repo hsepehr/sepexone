@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Sepex One — Multi-Chain DeFi Exchange & Orderly Futures</title>
+    <meta
+      name="description"
+      content="Multi-chain DeFi exchange, custom Jetton & EVM token listing, STON.fi liquidity pools, staking, and Orderly Network perpetual futures."
+    />
+    <meta property="og:title" content="Sepex One — Multi-Chain DeFi Exchange & Orderly Futures" />
+    <meta
+      property="og:description"
+      content="Trade TON Jettons & EVM tokens, create liquidity pools on STON.fi, stake, and trade perpetual futures on Orderly Network."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        var desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+        if (desc && desc.get && !desc.set && desc.configurable) {
+          Object.defineProperty(window, 'fetch', {
+            get: desc.get,
+            set: function () {},
+            configurable: true,
+            enumerable: desc.enumerable
+          });
+        }
+      } catch (e) {}
+    </script>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  </head>
+  <body class="bg-[#0B0F19] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

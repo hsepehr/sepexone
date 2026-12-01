@@ -1,0 +1,757 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Unified exchange user profile linking Web2 auth, TON Connect, Reown EVM wallet, and Orderly account.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "evmAddress": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tonAddress": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "orderlyAccountId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "telegramId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "authProviders": {
+          "type": "array",
+          "description": "Bounded list of linked auth methods (max 5)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator membership document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "ListedToken": {
+      "title": "ListedToken",
+      "description": "Jetton or EVM token listed on Sepex One by administrators.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "chain": {
+          "type": "string",
+          "enum": ["TON", "EVM"]
+        },
+        "chainId": {
+          "type": "number"
+        },
+        "contractAddress": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "decimals": {
+          "type": "number"
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "isCustomLiquidity": {
+          "type": "boolean"
+        },
+        "poolAddress": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "feeBps": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "listedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "symbol",
+        "name",
+        "chain",
+        "chainId",
+        "contractAddress",
+        "decimals",
+        "verified",
+        "isActive",
+        "listedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomPool": {
+      "title": "CustomPool",
+      "description": "Self-created or curated liquidity pool metadata tracked in Sepex One.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chain": {
+          "type": "string",
+          "enum": ["TON", "EVM"]
+        },
+        "dexProtocol": {
+          "type": "string",
+          "enum": ["STONFI", "OMNISTON", "UNISWAP_V3"]
+        },
+        "poolAddress": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "token0Symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "token0Address": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "token1Symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "token1Address": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "feeBps": {
+          "type": "number"
+        },
+        "aprEstimate": {
+          "type": "number"
+        },
+        "initialTvlUsd": {
+          "type": "number"
+        },
+        "farmingEnabled": {
+          "type": "boolean"
+        },
+        "txHash": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "chain",
+        "dexProtocol",
+        "poolAddress",
+        "token0Symbol",
+        "token0Address",
+        "token1Symbol",
+        "token1Address",
+        "feeBps",
+        "aprEstimate",
+        "farmingEnabled",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StakingPool": {
+      "title": "StakingPool",
+      "description": "On-chain liquid staking or Jetton farming vault configuration.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "assetSymbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "rewardSymbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "chain": {
+          "type": "string",
+          "enum": ["TON", "EVM"]
+        },
+        "protocolName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "contractAddress": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "apyPercent": {
+          "type": "number"
+        },
+        "lockDays": {
+          "type": "number"
+        },
+        "minStake": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "assetSymbol",
+        "rewardSymbol",
+        "chain",
+        "protocolName",
+        "contractAddress",
+        "apyPercent",
+        "lockDays",
+        "minStake",
+        "isActive",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TxHistoryItem": {
+      "title": "TxHistoryItem",
+      "description": "User transaction audit record across Swap, Futures Deposit/Withdraw, Pool LP, and Staking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "SWAP",
+            "FUTURES_DEPOSIT",
+            "FUTURES_WITHDRAW",
+            "ADD_LP",
+            "CREATE_POOL",
+            "STAKE",
+            "UNSTAKE"
+          ]
+        },
+        "chain": {
+          "type": "string",
+          "enum": ["TON", "EVM", "ORDERLY"]
+        },
+        "assetIn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "assetOut": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "amountIn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "amountOut": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "txHash": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "confirmed", "failed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "type",
+        "chain",
+        "assetIn",
+        "amountIn",
+        "txHash",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StakingConfig": {
+      "title": "StakingConfig",
+      "description": "Global PAISA Profit-Share Vault configuration and JVault on-chain pool settings.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dailyEmissionPaisa": { "type": "number" },
+        "treasuryAddress": { "type": "string", "maxLength": 128 },
+        "jvaultPoolAddress": { "type": "string", "maxLength": 128 },
+        "paisaMasterAddress": { "type": "string", "maxLength": 128 },
+        "minWithdrawalPaisa": { "type": "number" },
+        "withdrawalFeePaisa": { "type": "number" },
+        "lastEpochDate": { "type": "string", "maxLength": 32 },
+        "lastEpochRatePercent": { "type": "number" },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "dailyEmissionPaisa",
+        "treasuryAddress",
+        "jvaultPoolAddress",
+        "paisaMasterAddress",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "StakingPlan": {
+      "title": "StakingPlan",
+      "description": "Lock period and power multiplier tier for Profit-Share Vault.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "lockDays": { "type": "number" },
+        "multiplier": { "type": "number" },
+        "minStake": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "label",
+        "lockDays",
+        "multiplier",
+        "minStake",
+        "isActive",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StakingPosition": {
+      "title": "StakingPosition",
+      "description": "User Profit-Share PAISA deposit position with lock expiry and accrued rewards.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "walletAddress": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "amountPaisa": { "type": "number" },
+        "multiplier": { "type": "number" },
+        "effectivePower": { "type": "number" },
+        "lockDays": { "type": "number" },
+        "unlockAt": { "type": "string", "format": "date-time" },
+        "accruedRewardPaisa": { "type": "number" },
+        "claimedRewardPaisa": { "type": "number" },
+        "depositTxHash": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "lastEpochDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["active", "withdrawn"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "uid",
+        "walletAddress",
+        "planId",
+        "planLabel",
+        "amountPaisa",
+        "multiplier",
+        "effectivePower",
+        "lockDays",
+        "unlockAt",
+        "accruedRewardPaisa",
+        "claimedRewardPaisa",
+        "depositTxHash",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StakeLedger": {
+      "title": "StakeLedger",
+      "description": "Public non-PII aggregate ledger tracking active network effective power.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amountPaisa": { "type": "number" },
+        "effectivePower": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "withdrawn"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "planId", "amountPaisa", "effectivePower", "status", "createdAt", "updatedAt"]
+    },
+    "StakingEpoch": {
+      "title": "StakingEpoch",
+      "description": "Immutable daily variable profit-share distribution record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "epochDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "dailyEmissionPaisa": { "type": "number" },
+        "networkEffectivePower": { "type": "number" },
+        "dailyRatePercent": { "type": "number" },
+        "positionsCredited": { "type": "number" },
+        "executedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "epochDate",
+        "dailyEmissionPaisa",
+        "networkEffectivePower",
+        "dailyRatePercent",
+        "positionsCredited",
+        "executedBy",
+        "createdAt"
+      ]
+    },
+    "StakingWithdrawal": {
+      "title": "StakingWithdrawal",
+      "description": "User withdrawal or unstake request settled manually by admin from cold wallet.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "positionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "walletAddress": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["reward", "principal"] },
+        "grossAmountPaisa": { "type": "number" },
+        "feePaisa": { "type": "number" },
+        "amountPaisa": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "paid", "rejected"] },
+        "payoutTxHash": { "type": "string", "maxLength": 160 },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "processedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "uid",
+        "positionId",
+        "walletAddress",
+        "kind",
+        "grossAmountPaisa",
+        "feePaisa",
+        "amountPaisa",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StakingRewardLog": {
+      "title": "StakingRewardLog",
+      "description": "Per-user daily variable PAISA profit credit log for Portfolio internal reward balance history.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "positionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "epochDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "amountPaisa": { "type": "number" },
+        "effectivePower": { "type": "number" },
+        "dailyRatePercent": { "type": "number" },
+        "source": { "type": "string", "enum": ["cron", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "uid",
+        "positionId",
+        "epochDate",
+        "amountPaisa",
+        "effectivePower",
+        "dailyRatePercent",
+        "source",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User identity bridge documents strictly readable and writable by owner or admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin membership table."
+    },
+    "/listed_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/ListedToken" },
+      "description": "Admin-curated Jetton and EVM token listings."
+    },
+    "/custom_pools/{poolId}": {
+      "schema": { "$ref": "#/entities/CustomPool" },
+      "description": "Curated and self-created liquidity pools on STON.fi and EVM DEX."
+    },
+    "/staking_pools/{poolId}": {
+      "schema": { "$ref": "#/entities/StakingPool" },
+      "description": "On-chain liquid staking and Jetton farming pool definitions."
+    },
+    "/tx_history/{txId}": {
+      "schema": { "$ref": "#/entities/TxHistoryItem" },
+      "description": "User-scoped transaction history across Spot, Futures, LP, and Staking."
+    },
+    "/staking_config/{configId}": {
+      "schema": { "$ref": "#/entities/StakingConfig" },
+      "description": "Publicly readable Profit-Share Vault configuration writable only by admins."
+    },
+    "/staking_plans/{planId}": {
+      "schema": { "$ref": "#/entities/StakingPlan" },
+      "description": "Lock period tiers and effective-power multipliers configurable by admins."
+    },
+    "/staking_positions/{positionId}": {
+      "schema": { "$ref": "#/entities/StakingPosition" },
+      "description": "Owner- and admin-scoped PAISA staking positions."
+    },
+    "/stake_ledger/{positionId}": {
+      "schema": { "$ref": "#/entities/StakeLedger" },
+      "description": "Public non-PII active effective-power ledger synced atomically with staking_positions."
+    },
+    "/staking_epochs/{epochId}": {
+      "schema": { "$ref": "#/entities/StakingEpoch" },
+      "description": "Immutable daily variable profit-share distribution logs."
+    },
+    "/staking_withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/StakingWithdrawal" },
+      "description": "Profit and principal withdrawal requests processed by admins from cold wallet."
+    },
+    "/staking_reward_logs/{logId}": {
+      "schema": { "$ref": "#/entities/StakingRewardLog" },
+      "description": "Per-user daily internal PAISA profit credit logs."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Sepex One",
+  "description": "Multi-chain DeFi exchange, Jetton and EVM token listing, STON.fi liquidity pools, and Orderly Network perpetual futures terminal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

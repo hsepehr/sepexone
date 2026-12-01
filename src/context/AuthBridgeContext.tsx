@@ -1,0 +1,713 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { useAccount } from 'wagmi';
+import { useTonAddress } from '@tonconnect/ui-react';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  testFirestoreConnection,
+} from '../firebase';
+import type {
+  CustomPool,
+  EvmBalanceItem,
+  JettonBalanceItem,
+  Language,
+  ListedToken,
+  OrderlyHoldingItem,
+  OrderlyOrderItem,
+  OrderlyPositionItem,
+  StakingConfig,
+  StakingEpoch,
+  StakingPlan,
+  StakingPool,
+  StakingPosition,
+  StakingRewardLog,
+  StakingWithdrawal,
+  StakeLedgerItem,
+  TonBalanceInfo,
+  TxHistoryItem,
+  TxType,
+  UserProfile,
+} from '../types/exchange';
+import {
+  clearStoredOrderlySession,
+  discoverOrderlyAccounts,
+  fetchOrderlyHoldings,
+  fetchOrderlyOpenOrders,
+  fetchOrderlyPositions,
+  getStoredBrokerId,
+  hasStoredOrderlySecret,
+  setStoredBrokerId,
+} from '../utils/orderlyClient';
+
+const BOOTSTRAPPED_ADMIN_EMAIL = 'hamayoon.sepehr@gmail.com';
+
+interface TelegramUser {
+  id: number;
+  username?: string;
+  first_name?: string;
+  last_name?: string;
+}
+
+interface AuthBridgeContextValue {
+  language: Language;
+  setLanguage: (lang: Language) => void;
+  user: User | null;
+  authReady: boolean;
+  profile: UserProfile | null;
+  isAdmin: boolean;
+  evmAddress: string;
+  tonAddress: string;
+  orderlyAccountId: string;
+  orderlyKeyPublic: string;
+  hasOrderlySecret: boolean;
+  orderlyKeyValid: boolean;
+  orderlyStatusError: string;
+  activeOrderlyBroker: string;
+  discoveredBrokers: Array<{ brokerId: string; accountId: string }>;
+  setOrderlySession: (accountId: string, publicKey: string, brokerId?: string) => void;
+  telegramUser: TelegramUser | null;
+  telegramInitData: string;
+  signInWithGoogle: () => Promise<void>;
+  verifyTelegramSession: () => Promise<{ ok: boolean; message: string }>;
+  signOutUser: () => Promise<void>;
+  syncWalletsToProfile: () => Promise<void>;
+  tonBalance: TonBalanceInfo | null;
+  jettonBalances: JettonBalanceItem[];
+  evmBalances: EvmBalanceItem[];
+  orderlyHoldings: OrderlyHoldingItem[];
+  orderlyPositions: OrderlyPositionItem[];
+  orderlyOrders: OrderlyOrderItem[];
+  orderlyUsdcBalance: number;
+  balancesLoading: boolean;
+  refreshBalances: () => Promise<void>;
+  listedTokens: ListedToken[];
+  customPools: CustomPool[];
+  stakingPools: StakingPool[];
+  stakingConfig: StakingConfig | null;
+  stakingPlans: StakingPlan[];
+  stakeLedger: StakeLedgerItem[];
+  stakingEpochs: StakingEpoch[];
+  stakingPositions: StakingPosition[];
+  stakingWithdrawals: StakingWithdrawal[];
+  stakingRewardLogs: StakingRewardLog[];
+  txHistory: TxHistoryItem[];
+  dataLoading: boolean;
+  logTransaction: (params: {
+    type: TxType;
+    chain: 'TON' | 'EVM' | 'ORDERLY';
+    assetIn: string;
+    assetOut?: string;
+    amountIn: string;
+    amountOut?: string;
+    txHash: string;
+    status?: 'pending' | 'confirmed' | 'failed';
+  }) => Promise<void>;
+  authModalOpen: boolean;
+  setAuthModalOpen: (open: boolean) => void;
+}
+
+const AuthBridgeContext = createContext<AuthBridgeContextValue | null>(null);
+
+export function AuthBridgeProvider({ children }: { children: React.ReactNode }) {
+  const [language, setLanguageState] = useState<Language>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('sepex_lang');
+      if (saved === 'en' || saved === 'fa') return saved;
+    }
+    return 'en';
+  });
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  const [orderlyAccountId, setOrderlyAccountId] = useState<string>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('sepex_orderly_account_id') || '' : '',
+  );
+  const [orderlyKeyPublic, setOrderlyKeyPublic] = useState<string>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('sepex_orderly_public_key') || '' : '',
+  );
+  const [activeOrderlyBroker, setActiveOrderlyBroker] = useState<string>(() => getStoredBrokerId());
+  const [orderlyKeyValid, setOrderlyKeyValid] = useState<boolean>(false);
+  const [orderlyStatusError, setOrderlyStatusError] = useState<string>('');
+  const [discoveredBrokers, setDiscoveredBrokers] = useState<Array<{ brokerId: string; accountId: string }>>([]);
+
+  const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(null);
+  const [telegramInitData, setTelegramInitData] = useState('');
+
+  // Live Multi-Chain Wallet Balances State
+  const [tonBalance, setTonBalance] = useState<TonBalanceInfo | null>(null);
+  const [jettonBalances, setJettonBalances] = useState<JettonBalanceItem[]>([]);
+  const [evmBalances, setEvmBalances] = useState<EvmBalanceItem[]>([]);
+  const [orderlyHoldings, setOrderlyHoldings] = useState<OrderlyHoldingItem[]>([]);
+  const [orderlyPositions, setOrderlyPositions] = useState<OrderlyPositionItem[]>([]);
+  const [orderlyOrders, setOrderlyOrders] = useState<OrderlyOrderItem[]>([]);
+  const [balancesLoading, setBalancesLoading] = useState(false);
+
+  const [listedTokens, setListedTokens] = useState<ListedToken[]>([]);
+  const [customPools, setCustomPools] = useState<CustomPool[]>([]);
+  const [stakingPools, setStakingPools] = useState<StakingPool[]>([]);
+  const [stakingConfig, setStakingConfig] = useState<StakingConfig | null>(null);
+  const [stakingPlans, setStakingPlans] = useState<StakingPlan[]>([]);
+  const [stakeLedger, setStakeLedger] = useState<StakeLedgerItem[]>([]);
+  const [stakingEpochs, setStakingEpochs] = useState<StakingEpoch[]>([]);
+  const [stakingPositions, setStakingPositions] = useState<StakingPosition[]>([]);
+  const [stakingWithdrawals, setStakingWithdrawals] = useState<StakingWithdrawal[]>([]);
+  const [stakingRewardLogs, setStakingRewardLogs] = useState<StakingRewardLog[]>([]);
+  const [txHistory, setTxHistory] = useState<TxHistoryItem[]>([]);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  const { address: wagmiAddress } = useAccount();
+  const tonConnectAddress = useTonAddress();
+
+  const evmAddress = wagmiAddress || profile?.evmAddress || '';
+  const tonAddress = tonConnectAddress || profile?.tonAddress || '';
+
+  const setLanguage = useCallback((lang: Language) => {
+    setLanguageState(lang);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('sepex_lang', lang);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language;
+      document.documentElement.dir = language === 'fa' ? 'rtl' : 'ltr';
+    }
+  }, [language]);
+
+  useEffect(() => {
+    testFirestoreConnection();
+
+    const tg = (window as unknown as {
+      Telegram?: {
+        WebApp?: {
+          ready?: () => void;
+          expand?: () => void;
+          initData?: string;
+          initDataUnsafe?: { user?: TelegramUser };
+        };
+      };
+    }).Telegram?.WebApp;
+
+    if (tg) {
+      tg.ready?.();
+      tg.expand?.();
+      if (tg.initData) {
+        setTelegramInitData(tg.initData);
+      }
+      if (tg.initDataUnsafe?.user) {
+        setTelegramUser(tg.initDataUnsafe.user);
+      }
+    }
+  }, []);
+
+  const refreshBalances = useCallback(async () => {
+    setBalancesLoading(true);
+    try {
+      const tasks: Promise<void>[] = [];
+
+      if (tonAddress) {
+        tasks.push(
+          fetch(`/api/balances/ton/${encodeURIComponent(tonAddress)}`)
+            .then((r) => r.json())
+            .then((d: { ton?: TonBalanceInfo; jettons?: JettonBalanceItem[] }) => {
+              if (d.ton) setTonBalance(d.ton);
+              if (Array.isArray(d.jettons)) setJettonBalances(d.jettons);
+            })
+            .catch(() => {}),
+        );
+      } else {
+        setTonBalance(null);
+        setJettonBalances([]);
+      }
+
+      if (evmAddress) {
+        const extraParam = listedTokens
+          .filter((tok) => tok.chain === 'EVM' && tok.isActive && /^0x[a-fA-F0-9]{40}$/.test(tok.contractAddress))
+          .slice(0, 15)
+          .map((tok) => `${tok.chainId || 56}:${tok.contractAddress}:${tok.symbol}:${tok.decimals}`)
+          .join(',');
+        const evmUrl = extraParam
+          ? `/api/balances/evm/${encodeURIComponent(evmAddress)}?extra=${encodeURIComponent(extraParam)}`
+          : `/api/balances/evm/${encodeURIComponent(evmAddress)}`;
+        tasks.push(
+          fetch(evmUrl)
+            .then((r) => r.json())
+            .then((d: { balances?: EvmBalanceItem[] }) => {
+              if (Array.isArray(d.balances)) setEvmBalances(d.balances);
+            })
+            .catch(() => {}),
+        );
+      } else {
+        setEvmBalances([]);
+      }
+
+      if (orderlyAccountId && orderlyKeyPublic) {
+        tasks.push(
+          Promise.all([
+            fetchOrderlyHoldings(orderlyAccountId, orderlyKeyPublic),
+            fetchOrderlyPositions(orderlyAccountId, orderlyKeyPublic),
+            fetchOrderlyOpenOrders(orderlyAccountId, orderlyKeyPublic),
+          ])
+            .then(([holdingsRes, positions, orders]) => {
+              setOrderlyHoldings(holdingsRes.holdings);
+              setOrderlyKeyValid(holdingsRes.authValid);
+              setOrderlyStatusError(holdingsRes.errorMessage || '');
+              setOrderlyPositions(positions);
+              setOrderlyOrders(orders);
+            })
+            .catch(() => {
+              setOrderlyKeyValid(false);
+            }),
+        );
+      } else {
+        setOrderlyHoldings([]);
+        setOrderlyPositions([]);
+        setOrderlyOrders([]);
+        setOrderlyKeyValid(false);
+        setOrderlyStatusError('');
+      }
+
+      await Promise.all(tasks);
+    } finally {
+      setBalancesLoading(false);
+    }
+  }, [evmAddress, listedTokens, orderlyAccountId, orderlyKeyPublic, tonAddress]);
+
+  // Discover existing registered Orderly broker accounts for connected EVM wallet
+  useEffect(() => {
+    if (!evmAddress) {
+      setDiscoveredBrokers([]);
+      return;
+    }
+    let cancelled = false;
+    discoverOrderlyAccounts(evmAddress)
+      .then((list) => {
+        if (!cancelled) {
+          setDiscoveredBrokers(list);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [evmAddress]);
+
+  // Auto-refresh live balances whenever wallets or Orderly session connect/update
+  useEffect(() => {
+    refreshBalances();
+    const timer = setInterval(refreshBalances, 20000);
+    return () => clearInterval(timer);
+  }, [refreshBalances]);
+
+  // Firebase Auth listener & User Profile creation/sync
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+
+      if (!firebaseUser) {
+        setProfile(null);
+        setIsAdmin(false);
+        setTxHistory([]);
+        return;
+      }
+
+      const userPath = `users/${firebaseUser.uid}`;
+      try {
+        const userRef = doc(db, 'users', firebaseUser.uid);
+        const snap = await getDoc(userRef);
+
+        if (!snap.exists()) {
+          const initialProviders = firebaseUser.providerData.map((p) => p.providerId).slice(0, 5);
+          const newProfile: Record<string, unknown> = {
+            uid: firebaseUser.uid,
+            displayName: (firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Trader').slice(0, 80),
+            role: 'user',
+            authProviders: initialProviders,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (wagmiAddress) newProfile.evmAddress = wagmiAddress;
+          if (tonConnectAddress) newProfile.tonAddress = tonConnectAddress;
+          if (telegramUser?.id) newProfile.telegramId = String(telegramUser.id);
+
+          await setDoc(userRef, newProfile);
+          setProfile({
+            uid: firebaseUser.uid,
+            displayName: String(newProfile.displayName),
+            role: 'user',
+            evmAddress: wagmiAddress || undefined,
+            tonAddress: tonConnectAddress || undefined,
+            telegramId: telegramUser?.id ? String(telegramUser.id) : undefined,
+            authProviders: initialProviders,
+          });
+        } else {
+          const data = snap.data() as UserProfile;
+          setProfile(data);
+          if (data.orderlyAccountId && !orderlyAccountId) {
+            setOrderlyAccountId(data.orderlyAccountId);
+          }
+        }
+
+        const isBootstrappedAdmin =
+          firebaseUser.email === BOOTSTRAPPED_ADMIN_EMAIL && firebaseUser.emailVerified;
+        if (isBootstrappedAdmin) {
+          setIsAdmin(true);
+        } else {
+          try {
+            const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
+            setIsAdmin(adminSnap.exists());
+          } catch {
+            setIsAdmin(false);
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, userPath);
+      }
+    });
+
+    return () => unsub();
+  }, [tonConnectAddress, wagmiAddress, telegramUser, orderlyAccountId]);
+
+  useEffect(() => {
+    setDataLoading(true);
+    const unsubTokens = onSnapshot(
+      collection(db, 'listed_tokens'),
+      (snap) => {
+        setListedTokens(snap.docs.map((d) => d.data() as ListedToken));
+        setDataLoading(false);
+      },
+      (err) => {
+        setDataLoading(false);
+        handleFirestoreError(err, OperationType.LIST, 'listed_tokens');
+      },
+    );
+
+    const unsubPools = onSnapshot(
+      collection(db, 'custom_pools'),
+      (snap) => {
+        setCustomPools(snap.docs.map((d) => d.data() as CustomPool));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'custom_pools'),
+    );
+
+    const unsubStaking = onSnapshot(
+      collection(db, 'staking_pools'),
+      (snap) => {
+        setStakingPools(snap.docs.map((d) => d.data() as StakingPool));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'staking_pools'),
+    );
+
+    const unsubStakingConfig = onSnapshot(
+      doc(db, 'staking_config', 'main'),
+      (snap) => {
+        setStakingConfig(snap.exists() ? (snap.data() as StakingConfig) : null);
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, 'staking_config/main'),
+    );
+
+    const unsubStakingPlans = onSnapshot(
+      collection(db, 'staking_plans'),
+      (snap) => {
+        const items = snap.docs
+          .map((d) => d.data() as StakingPlan)
+          .sort((a, b) => a.lockDays - b.lockDays);
+        setStakingPlans(items);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'staking_plans'),
+    );
+
+    const unsubStakeLedger = onSnapshot(
+      collection(db, 'stake_ledger'),
+      (snap) => {
+        setStakeLedger(snap.docs.map((d) => d.data() as StakeLedgerItem));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'stake_ledger'),
+    );
+
+    const unsubEpochs = onSnapshot(
+      collection(db, 'staking_epochs'),
+      (snap) => {
+        const epochs = snap.docs
+          .map((d) => d.data() as StakingEpoch)
+          .sort((a, b) => b.epochDate.localeCompare(a.epochDate));
+        setStakingEpochs(epochs);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'staking_epochs'),
+    );
+
+    return () => {
+      unsubTokens();
+      unsubPools();
+      unsubStaking();
+      unsubStakingConfig();
+      unsubStakingPlans();
+      unsubStakeLedger();
+      unsubEpochs();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !user) {
+      setTxHistory([]);
+      setStakingPositions([]);
+      setStakingWithdrawals([]);
+      setStakingRewardLogs([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'tx_history'),
+      where('uid', '==', user.uid),
+      orderBy('createdAt', 'desc'),
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setTxHistory(snap.docs.map((d) => d.data() as TxHistoryItem));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'tx_history'),
+    );
+
+    const posQuery = isAdmin
+      ? collection(db, 'staking_positions')
+      : query(collection(db, 'staking_positions'), where('uid', '==', user.uid));
+    const unsubPositions = onSnapshot(
+      posQuery,
+      (snap) => {
+        setStakingPositions(snap.docs.map((d) => d.data() as StakingPosition));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'staking_positions'),
+    );
+
+    const wQuery = isAdmin
+      ? collection(db, 'staking_withdrawals')
+      : query(collection(db, 'staking_withdrawals'), where('uid', '==', user.uid));
+    const unsubWithdrawals = onSnapshot(
+      wQuery,
+      (snap) => {
+        setStakingWithdrawals(snap.docs.map((d) => d.data() as StakingWithdrawal));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'staking_withdrawals'),
+    );
+
+    const rlQuery = isAdmin
+      ? collection(db, 'staking_reward_logs')
+      : query(collection(db, 'staking_reward_logs'), where('uid', '==', user.uid));
+    const unsubRewardLogs = onSnapshot(
+      rlQuery,
+      (snap) => {
+        const logs = snap.docs
+          .map((d) => d.data() as StakingRewardLog)
+          .sort((a, b) => b.epochDate.localeCompare(a.epochDate));
+        setStakingRewardLogs(logs);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'staking_reward_logs'),
+    );
+
+    return () => {
+      unsub();
+      unsubPositions();
+      unsubWithdrawals();
+      unsubRewardLogs();
+    };
+  }, [authReady, isAdmin, user]);
+
+  const setOrderlySession = useCallback((accountId: string, publicKey: string, brokerId?: string) => {
+    setOrderlyAccountId(accountId);
+    setOrderlyKeyPublic(publicKey);
+    if (brokerId) {
+      setStoredBrokerId(brokerId);
+      setActiveOrderlyBroker(brokerId);
+    }
+    setOrderlyKeyValid(true);
+    setOrderlyStatusError('');
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('sepex_orderly_account_id', accountId);
+      localStorage.setItem('sepex_orderly_public_key', publicKey);
+    }
+  }, []);
+
+  const syncWalletsToProfile = useCallback(async () => {
+    if (!user) return;
+    const path = `users/${user.uid}`;
+    try {
+      const updates: Record<string, unknown> = {
+        updatedAt: serverTimestamp(),
+      };
+      if (wagmiAddress) updates.evmAddress = wagmiAddress;
+      if (tonConnectAddress) updates.tonAddress = tonConnectAddress;
+      if (orderlyAccountId) updates.orderlyAccountId = orderlyAccountId;
+      if (telegramUser?.id) updates.telegramId = String(telegramUser.id);
+      await updateDoc(doc(db, 'users', user.uid), updates);
+      setProfile((prev) => (prev ? { ...prev, ...updates } : prev));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }, [orderlyAccountId, telegramUser, tonConnectAddress, user, wagmiAddress]);
+
+  const signInWithGoogle = useCallback(async () => {
+    await signInWithPopup(auth, googleProvider);
+  }, []);
+
+  const verifyTelegramSession = useCallback(async () => {
+    if (!telegramInitData) {
+      return { ok: false, message: 'No Telegram WebApp initData detected in this browser.' };
+    }
+    const res = await fetch('/api/auth/telegram', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData: telegramInitData }),
+    });
+    const data = (await res.json()) as { verified?: boolean; error?: string; telegramUser?: TelegramUser };
+    if (!res.ok || !data.verified) {
+      return { ok: false, message: data.error || 'Telegram verification failed' };
+    }
+    if (data.telegramUser) {
+      setTelegramUser(data.telegramUser);
+    }
+    return { ok: true, message: 'Telegram session verified via HMAC.' };
+  }, [telegramInitData]);
+
+  const signOutUser = useCallback(async () => {
+    clearStoredOrderlySession();
+    setOrderlyAccountId('');
+    setOrderlyKeyPublic('');
+    await signOut(auth);
+  }, []);
+
+  const logTransaction = useCallback(
+    async (params: {
+      type: TxType;
+      chain: 'TON' | 'EVM' | 'ORDERLY';
+      assetIn: string;
+      assetOut?: string;
+      amountIn: string;
+      amountOut?: string;
+      txHash: string;
+      status?: 'pending' | 'confirmed' | 'failed';
+    }) => {
+      if (!user) return;
+      const id = `tx_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const path = `tx_history/${id}`;
+      try {
+        const payload: Record<string, unknown> = {
+          id,
+          uid: user.uid,
+          type: params.type,
+          chain: params.chain,
+          assetIn: params.assetIn.slice(0, 32),
+          amountIn: params.amountIn.slice(0, 48),
+          txHash: params.txHash.slice(0, 160),
+          status: params.status || 'confirmed',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (params.assetOut) payload.assetOut = params.assetOut.slice(0, 32);
+        if (params.amountOut) payload.amountOut = params.amountOut.slice(0, 48);
+        await setDoc(doc(db, 'tx_history', id), payload);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [user],
+  );
+
+  const orderlyUsdcBalance = orderlyHoldings.reduce((acc, h) => {
+    const avail = Math.max(0, Number(h.holding || 0) - Math.max(0, Number(h.frozen || 0)));
+    const tok = h.token.toUpperCase();
+    if (tok === 'USDC' || tok === 'USDT' || tok === 'USD1' || tok === 'USDG' || tok === 'YUSD') {
+      return acc + avail;
+    }
+    return acc;
+  }, 0);
+
+  return (
+    <AuthBridgeContext.Provider
+      value={{
+        language,
+        setLanguage,
+        user,
+        authReady,
+        profile,
+        isAdmin,
+        evmAddress,
+        tonAddress,
+        orderlyAccountId,
+        orderlyKeyPublic,
+        hasOrderlySecret: hasStoredOrderlySecret(),
+        orderlyKeyValid,
+        orderlyStatusError,
+        activeOrderlyBroker,
+        discoveredBrokers,
+        setOrderlySession,
+        telegramUser,
+        telegramInitData,
+        signInWithGoogle,
+        verifyTelegramSession,
+        signOutUser,
+        syncWalletsToProfile,
+        tonBalance,
+        jettonBalances,
+        evmBalances,
+        orderlyHoldings,
+        orderlyPositions,
+        orderlyOrders,
+        orderlyUsdcBalance,
+        balancesLoading,
+        refreshBalances,
+        listedTokens,
+        customPools,
+        stakingPools,
+        stakingConfig,
+        stakingPlans,
+        stakeLedger,
+        stakingEpochs,
+        stakingPositions,
+        stakingWithdrawals,
+        stakingRewardLogs,
+        txHistory,
+        dataLoading,
+        logTransaction,
+        authModalOpen,
+        setAuthModalOpen,
+      }}
+    >
+      {children}
+    </AuthBridgeContext.Provider>
+  );
+}
+
+export function useAuthBridge() {
+  const ctx = useContext(AuthBridgeContext);
+  if (!ctx) {
+    throw new Error('useAuthBridge must be used inside AuthBridgeProvider');
+  }
+  return ctx;
+}

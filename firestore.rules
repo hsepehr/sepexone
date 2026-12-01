@@ -1,0 +1,637 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider == 'custom'
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'hamayoon.sepehr@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'role', 'evmAddress', 'tonAddress',
+          'orderlyAccountId', 'telegramId', 'authProviders', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.role is string && data.role in ['user', 'admin']
+        && (!('evmAddress' in data) || (data.evmAddress is string && data.evmAddress.size() <= 64))
+        && (!('tonAddress' in data) || (data.tonAddress is string && data.tonAddress.size() <= 128))
+        && (!('orderlyAccountId' in data) || (data.orderlyAccountId is string && data.orderlyAccountId.size() <= 128))
+        && (!('telegramId' in data) || (data.telegramId is string && data.telegramId.size() <= 64))
+        && (!('authProviders' in data) || (
+          data.authProviders is list &&
+          data.authProviders.size() <= 5 &&
+          (data.authProviders.size() == 0 || data.authProviders[0] is string)
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidListedToken(data) {
+      return data.keys().hasAll([
+          'id', 'symbol', 'name', 'chain', 'chainId', 'contractAddress',
+          'decimals', 'verified', 'isActive', 'listedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'symbol', 'name', 'chain', 'chainId', 'contractAddress',
+          'decimals', 'logoUrl', 'verified', 'isCustomLiquidity', 'poolAddress',
+          'feeBps', 'isActive', 'listedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 20
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 64
+        && data.chain is string && data.chain in ['TON', 'EVM']
+        && data.chainId is number
+        && data.contractAddress is string && data.contractAddress.size() >= 3 && data.contractAddress.size() <= 128
+        && data.decimals is number && data.decimals >= 0 && data.decimals <= 18
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 512))
+        && data.verified is bool
+        && (!('isCustomLiquidity' in data) || data.isCustomLiquidity is bool)
+        && (!('poolAddress' in data) || (data.poolAddress is string && data.poolAddress.size() <= 128))
+        && (!('feeBps' in data) || (data.feeBps is number && data.feeBps >= 0 && data.feeBps <= 1000))
+        && data.isActive is bool
+        && isValidId(data.listedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomPool(data) {
+      return data.keys().hasAll([
+          'id', 'chain', 'dexProtocol', 'poolAddress', 'token0Symbol', 'token0Address',
+          'token1Symbol', 'token1Address', 'feeBps', 'aprEstimate', 'farmingEnabled',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'chain', 'dexProtocol', 'poolAddress', 'token0Symbol', 'token0Address',
+          'token1Symbol', 'token1Address', 'feeBps', 'aprEstimate', 'initialTvlUsd',
+          'farmingEnabled', 'txHash', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.chain is string && data.chain in ['TON', 'EVM']
+        && data.dexProtocol is string && data.dexProtocol in ['STONFI', 'OMNISTON', 'UNISWAP_V3']
+        && data.poolAddress is string && data.poolAddress.size() >= 3 && data.poolAddress.size() <= 128
+        && data.token0Symbol is string && data.token0Symbol.size() >= 1 && data.token0Symbol.size() <= 20
+        && data.token0Address is string && data.token0Address.size() >= 3 && data.token0Address.size() <= 128
+        && data.token1Symbol is string && data.token1Symbol.size() >= 1 && data.token1Symbol.size() <= 20
+        && data.token1Address is string && data.token1Address.size() >= 3 && data.token1Address.size() <= 128
+        && data.feeBps is number && data.feeBps >= 0 && data.feeBps <= 1000
+        && data.aprEstimate is number && data.aprEstimate >= 0
+        && (!('initialTvlUsd' in data) || (data.initialTvlUsd is number && data.initialTvlUsd >= 0))
+        && data.farmingEnabled is bool
+        && (!('txHash' in data) || (data.txHash is string && data.txHash.size() <= 160))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStakingPool(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'assetSymbol', 'rewardSymbol', 'chain', 'protocolName',
+          'contractAddress', 'apyPercent', 'lockDays', 'minStake', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'assetSymbol', 'rewardSymbol', 'chain', 'protocolName',
+          'contractAddress', 'apyPercent', 'lockDays', 'minStake', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.assetSymbol is string && data.assetSymbol.size() >= 1 && data.assetSymbol.size() <= 20
+        && data.rewardSymbol is string && data.rewardSymbol.size() >= 1 && data.rewardSymbol.size() <= 20
+        && data.chain is string && data.chain in ['TON', 'EVM']
+        && data.protocolName is string && data.protocolName.size() >= 2 && data.protocolName.size() <= 48
+        && data.contractAddress is string && data.contractAddress.size() >= 3 && data.contractAddress.size() <= 128
+        && data.apyPercent is number && data.apyPercent >= 0
+        && data.lockDays is number && data.lockDays >= 0
+        && data.minStake is number && data.minStake >= 0
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTxHistory(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'type', 'chain', 'assetIn', 'amountIn', 'txHash', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'type', 'chain', 'assetIn', 'assetOut', 'amountIn', 'amountOut',
+          'txHash', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && data.type is string && data.type in [
+          'SWAP', 'FUTURES_DEPOSIT', 'FUTURES_WITHDRAW', 'ADD_LP', 'CREATE_POOL', 'STAKE', 'UNSTAKE'
+        ]
+        && data.chain is string && data.chain in ['TON', 'EVM', 'ORDERLY']
+        && data.assetIn is string && data.assetIn.size() >= 1 && data.assetIn.size() <= 32
+        && (!('assetOut' in data) || (data.assetOut is string && data.assetOut.size() <= 32))
+        && data.amountIn is string && data.amountIn.size() >= 1 && data.amountIn.size() <= 48
+        && (!('amountOut' in data) || (data.amountOut is string && data.amountOut.size() <= 48))
+        && data.txHash is string && data.txHash.size() >= 3 && data.txHash.size() <= 160
+        && data.status is string && data.status in ['pending', 'confirmed', 'failed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStakingConfig(data) {
+      return data.keys().hasAll([
+          'id', 'dailyEmissionPaisa', 'treasuryAddress', 'jvaultPoolAddress',
+          'paisaMasterAddress', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'dailyEmissionPaisa', 'treasuryAddress', 'jvaultPoolAddress',
+          'paisaMasterAddress', 'minWithdrawalPaisa', 'withdrawalFeePaisa',
+          'lastEpochDate', 'lastEpochRatePercent', 'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.dailyEmissionPaisa is number && data.dailyEmissionPaisa >= 0
+        && data.treasuryAddress is string && data.treasuryAddress.size() <= 128
+        && data.jvaultPoolAddress is string && data.jvaultPoolAddress.size() <= 128
+        && data.paisaMasterAddress is string && data.paisaMasterAddress.size() <= 128
+        && (!('minWithdrawalPaisa' in data) || (data.minWithdrawalPaisa is number && data.minWithdrawalPaisa >= 0))
+        && (!('withdrawalFeePaisa' in data) || (data.withdrawalFeePaisa is number && data.withdrawalFeePaisa >= 0))
+        && (!('lastEpochDate' in data) || (data.lastEpochDate is string && data.lastEpochDate.size() <= 32))
+        && (!('lastEpochRatePercent' in data) || (data.lastEpochRatePercent is number && data.lastEpochRatePercent >= 0))
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStakingPlan(data) {
+      return data.keys().hasAll([
+          'id', 'label', 'lockDays', 'multiplier', 'minStake', 'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'label', 'lockDays', 'multiplier', 'minStake', 'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 64
+        && data.lockDays is number && data.lockDays >= 0 && data.lockDays <= 3650
+        && data.multiplier is number && data.multiplier >= 0.1 && data.multiplier <= 10
+        && data.minStake is number && data.minStake >= 0
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStakingPosition(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'walletAddress', 'planId', 'planLabel', 'amountPaisa',
+          'multiplier', 'effectivePower', 'lockDays', 'unlockAt', 'accruedRewardPaisa',
+          'claimedRewardPaisa', 'depositTxHash', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'walletAddress', 'planId', 'planLabel', 'amountPaisa',
+          'multiplier', 'effectivePower', 'lockDays', 'unlockAt', 'accruedRewardPaisa',
+          'claimedRewardPaisa', 'depositTxHash', 'lastEpochDate', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && data.walletAddress is string && data.walletAddress.size() >= 3 && data.walletAddress.size() <= 128
+        && isValidId(data.planId)
+        && data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 64
+        && data.amountPaisa is number && data.amountPaisa > 0
+        && data.multiplier is number && data.multiplier >= 0.1 && data.multiplier <= 10
+        && data.effectivePower is number && data.effectivePower > 0 && data.effectivePower <= data.amountPaisa * 10.01
+        && data.lockDays is number && data.lockDays >= 0 && data.lockDays <= 3650
+        && data.unlockAt is timestamp
+        && data.accruedRewardPaisa is number && data.accruedRewardPaisa >= 0
+        && data.claimedRewardPaisa is number && data.claimedRewardPaisa >= 0 && data.claimedRewardPaisa <= data.accruedRewardPaisa
+        && data.depositTxHash is string && data.depositTxHash.size() >= 3 && data.depositTxHash.size() <= 160
+        && (!('lastEpochDate' in data) || (data.lastEpochDate is string && data.lastEpochDate.size() <= 32))
+        && data.status is string && data.status in ['active', 'withdrawn']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStakeLedger(data) {
+      return data.keys().hasAll(['id', 'planId', 'amountPaisa', 'effectivePower', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'planId', 'amountPaisa', 'effectivePower', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.planId)
+        && data.amountPaisa is number && data.amountPaisa > 0
+        && data.effectivePower is number && data.effectivePower > 0 && data.effectivePower <= data.amountPaisa * 10.01
+        && data.status is string && data.status in ['active', 'withdrawn']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStakingEpoch(data) {
+      return data.keys().hasAll([
+          'id', 'epochDate', 'dailyEmissionPaisa', 'networkEffectivePower',
+          'dailyRatePercent', 'positionsCredited', 'executedBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'epochDate', 'dailyEmissionPaisa', 'networkEffectivePower',
+          'dailyRatePercent', 'positionsCredited', 'executedBy', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.epochDate is string && data.epochDate.size() >= 4 && data.epochDate.size() <= 32
+        && data.dailyEmissionPaisa is number && data.dailyEmissionPaisa >= 0
+        && data.networkEffectivePower is number && data.networkEffectivePower >= 0
+        && data.dailyRatePercent is number && data.dailyRatePercent >= 0
+        && data.positionsCredited is number && data.positionsCredited >= 0
+        && isValidId(data.executedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStakingWithdrawal(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'positionId', 'walletAddress', 'kind',
+          'grossAmountPaisa', 'feePaisa', 'amountPaisa', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'positionId', 'walletAddress', 'kind',
+          'grossAmountPaisa', 'feePaisa', 'amountPaisa',
+          'status', 'payoutTxHash', 'adminNote', 'processedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && isValidId(data.positionId)
+        && data.walletAddress is string && data.walletAddress.size() >= 3 && data.walletAddress.size() <= 128
+        && data.kind is string && data.kind in ['reward', 'principal']
+        && data.grossAmountPaisa is number && data.grossAmountPaisa > 0
+        && data.feePaisa is number && data.feePaisa >= 0
+        && data.amountPaisa is number && data.amountPaisa > 0
+        && data.grossAmountPaisa >= data.feePaisa
+        && data.amountPaisa <= (data.grossAmountPaisa - data.feePaisa) + 0.0001
+        && data.amountPaisa >= (data.grossAmountPaisa - data.feePaisa) - 0.0001
+        && data.status is string && data.status in ['pending', 'paid', 'rejected']
+        && (!('payoutTxHash' in data) || (data.payoutTxHash is string && data.payoutTxHash.size() <= 160))
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 240))
+        && (!('processedBy' in data) || (data.processedBy is string && data.processedBy.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStakingRewardLog(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'positionId', 'epochDate', 'amountPaisa',
+          'effectivePower', 'dailyRatePercent', 'source', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'positionId', 'epochDate', 'amountPaisa',
+          'effectivePower', 'dailyRatePercent', 'source', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && isValidId(data.positionId)
+        && data.epochDate is string && data.epochDate.size() >= 4 && data.epochDate.size() <= 32
+        && data.amountPaisa is number && data.amountPaisa >= 0
+        && data.effectivePower is number && data.effectivePower > 0
+        && data.dailyRatePercent is number && data.dailyRatePercent >= 0
+        && data.source is string && data.source in ['cron', 'admin']
+        && data.createdAt is timestamp;
+    }
+
+    function hasValidConfigFeeAndMin(data) {
+      let cfg = get(/databases/$(database)/documents/staking_config/main).data;
+      return (
+        (('minWithdrawalPaisa' in cfg) && data.grossAmountPaisa >= cfg.minWithdrawalPaisa)
+        || (!('minWithdrawalPaisa' in cfg) && data.grossAmountPaisa >= 1500)
+      ) && (
+        (('withdrawalFeePaisa' in cfg) && data.feePaisa >= cfg.withdrawalFeePaisa)
+        || (!('withdrawalFeePaisa' in cfg) && data.feePaisa >= 150)
+      );
+    }
+
+    function canCreateWithdrawalForPosition(data) {
+      let pos = get(/databases/$(database)/documents/staking_positions/$(data.positionId)).data;
+      return pos.uid == request.auth.uid
+        && (
+          (
+            data.kind == 'reward'
+            && data.grossAmountPaisa <= (pos.accruedRewardPaisa - pos.claimedRewardPaisa)
+            && (
+              (exists(/databases/$(database)/documents/staking_config/main) && hasValidConfigFeeAndMin(data))
+              || (!exists(/databases/$(database)/documents/staking_config/main) && data.grossAmountPaisa >= 1500 && data.feePaisa >= 150)
+            )
+          )
+          || (
+            data.kind == 'principal'
+            && pos.status == 'active'
+            && data.grossAmountPaisa == pos.amountPaisa
+            && data.feePaisa == 0
+            && data.amountPaisa == pos.amountPaisa
+            && request.time >= pos.unlockAt
+          )
+        );
+    }
+
+    // --- Connection Check Document ---
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().role == 'user'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'evmAddress', 'tonAddress', 'orderlyAccountId',
+              'telegramId', 'authProviders', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    match /listed_tokens/{tokenId} {
+      allow get: if isValidId(tokenId);
+      allow list: if true;
+      allow create: if isValidId(tokenId)
+        && isAdmin()
+        && isValidListedToken(incoming())
+        && incoming().id == tokenId
+        && incoming().listedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(tokenId)
+        && isAdmin()
+        && isValidListedToken(incoming())
+        && incoming().id == existing().id
+        && incoming().listedBy == existing().listedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(tokenId) && isAdmin();
+    }
+
+    match /custom_pools/{poolId} {
+      allow get: if isValidId(poolId);
+      allow list: if true;
+      allow create: if isValidId(poolId)
+        && isAdmin()
+        && isValidCustomPool(incoming())
+        && incoming().id == poolId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(poolId)
+        && isAdmin()
+        && isValidCustomPool(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(poolId) && isAdmin();
+    }
+
+    match /staking_pools/{poolId} {
+      allow get: if isValidId(poolId);
+      allow list: if true;
+      allow create: if isValidId(poolId)
+        && isAdmin()
+        && isValidStakingPool(incoming())
+        && incoming().id == poolId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(poolId)
+        && isAdmin()
+        && isValidStakingPool(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(poolId) && isAdmin();
+    }
+
+    match /tx_history/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(txId)
+        && isVerifiedUser()
+        && isValidTxHistory(incoming())
+        && incoming().id == txId
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(txId)
+        && isVerifiedUser()
+        && isValidTxHistory(incoming())
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().uid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'amountOut', 'txHash', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(txId) && isAdmin();
+    }
+
+    match /staking_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create: if isValidId(configId)
+        && isAdmin()
+        && isValidStakingConfig(incoming())
+        && incoming().id == configId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId)
+        && isAdmin()
+        && isValidStakingConfig(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    match /staking_plans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if true;
+      allow create: if isValidId(planId)
+        && isAdmin()
+        && isValidStakingPlan(incoming())
+        && incoming().id == planId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(planId)
+        && isAdmin()
+        && isValidStakingPlan(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    match /staking_positions/{positionId} {
+      allow get: if isValidId(positionId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(positionId)
+        && isVerifiedUser()
+        && isValidStakingPosition(incoming())
+        && incoming().id == positionId
+        && incoming().uid == request.auth.uid
+        && incoming().accruedRewardPaisa == 0
+        && incoming().claimedRewardPaisa == 0
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/stake_ledger/$(positionId));
+      allow update: if isValidId(positionId)
+        && isAdmin()
+        && isValidStakingPosition(incoming())
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(positionId) && isAdmin();
+    }
+
+    match /stake_ledger/{positionId} {
+      allow get: if isValidId(positionId);
+      allow list: if true;
+      allow create: if isValidId(positionId)
+        && isVerifiedUser()
+        && isValidStakeLedger(incoming())
+        && incoming().id == positionId
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/staking_positions/$(positionId)).data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/staking_positions/$(positionId)).data.effectivePower == incoming().effectivePower;
+      allow update: if isValidId(positionId)
+        && isAdmin()
+        && isValidStakeLedger(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(positionId) && isAdmin();
+    }
+
+    match /staking_epochs/{epochId} {
+      allow get: if isValidId(epochId);
+      allow list: if true;
+      allow create: if isValidId(epochId)
+        && isAdmin()
+        && isValidStakingEpoch(incoming())
+        && incoming().id == epochId
+        && incoming().executedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(epochId) && isAdmin();
+    }
+
+    match /staking_withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(withdrawalId)
+        && isVerifiedUser()
+        && isValidStakingWithdrawal(incoming())
+        && incoming().id == withdrawalId
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && canCreateWithdrawalForPosition(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(withdrawalId)
+        && isAdmin()
+        && isValidStakingWithdrawal(incoming())
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().positionId == existing().positionId
+        && incoming().kind == existing().kind
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(withdrawalId) && isAdmin();
+    }
+
+    match /staking_reward_logs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidStakingRewardLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+  }
+}
