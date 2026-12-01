@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
+  signInWithCustomToken,
   signInWithPopup,
   signOut,
   type User,
@@ -354,7 +355,9 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
           };
           if (wagmiAddress) newProfile.evmAddress = wagmiAddress;
           if (tonConnectAddress) newProfile.tonAddress = tonConnectAddress;
-          if (telegramUser?.id) newProfile.telegramId = String(telegramUser.id);
+          // telegramId is only stored when the session itself was issued from verified Telegram initData
+          const verifiedTgId = firebaseUser.uid.startsWith('tg_') ? firebaseUser.uid.slice(3) : '';
+          if (verifiedTgId) newProfile.telegramId = verifiedTgId;
 
           await setDoc(userRef, newProfile);
           setProfile({
@@ -363,7 +366,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
             role: 'user',
             evmAddress: wagmiAddress || undefined,
             tonAddress: tonConnectAddress || undefined,
-            telegramId: telegramUser?.id ? String(telegramUser.id) : undefined,
+            telegramId: verifiedTgId || undefined,
             authProviders: initialProviders,
           });
         } else {
@@ -564,7 +567,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
       if (wagmiAddress) updates.evmAddress = wagmiAddress;
       if (tonConnectAddress) updates.tonAddress = tonConnectAddress;
       if (orderlyAccountId) updates.orderlyAccountId = orderlyAccountId;
-      if (telegramUser?.id) updates.telegramId = String(telegramUser.id);
+      if (user.uid.startsWith('tg_')) updates.telegramId = user.uid.slice(3);
       await updateDoc(doc(db, 'users', user.uid), updates);
       setProfile((prev) => (prev ? { ...prev, ...updates } : prev));
     } catch (err) {
@@ -580,20 +583,38 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     if (!telegramInitData) {
       return { ok: false, message: 'No Telegram WebApp initData detected in this browser.' };
     }
-    const res = await fetch('/api/auth/telegram', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ initData: telegramInitData }),
-    });
-    const data = (await res.json()) as { verified?: boolean; error?: string; telegramUser?: TelegramUser };
-    if (!res.ok || !data.verified) {
-      return { ok: false, message: data.error || 'Telegram verification failed' };
+    try {
+      const res = await fetch('/api/auth/telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData: telegramInitData }),
+      });
+      const data = (await res.json()) as {
+        verified?: boolean;
+        error?: string;
+        customToken?: string;
+        telegramUser?: TelegramUser;
+      };
+      if (!res.ok || !data.verified || !data.customToken) {
+        return { ok: false, message: data.error || 'Telegram verification failed' };
+      }
+      if (data.telegramUser) {
+        setTelegramUser(data.telegramUser);
+      }
+      await signInWithCustomToken(auth, data.customToken);
+      return { ok: true, message: 'Signed in with Telegram.' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : 'Telegram sign-in failed' };
     }
-    if (data.telegramUser) {
-      setTelegramUser(data.telegramUser);
-    }
-    return { ok: true, message: 'Telegram session verified via HMAC.' };
   }, [telegramInitData]);
+
+  // Inside the Telegram Mini App, sign in automatically once.
+  const [tgAutoTried, setTgAutoTried] = useState(false);
+  useEffect(() => {
+    if (!authReady || user || !telegramInitData || tgAutoTried) return;
+    setTgAutoTried(true);
+    void verifyTelegramSession();
+  }, [authReady, user, telegramInitData, tgAutoTried, verifyTelegramSession]);
 
   const signOutUser = useCallback(async () => {
     clearStoredOrderlySession();

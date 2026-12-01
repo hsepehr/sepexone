@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Layers, Plus, X } from 'lucide-react';
-import { useTonConnectUI } from '@tonconnect/ui-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
 import type { CustomPool } from '../types/exchange';
@@ -16,9 +15,8 @@ interface StonPoolRow {
 }
 
 export function PoolsView() {
-  const { language, user, customPools, tonAddress, logTransaction, setAuthModalOpen } = useAuthBridge();
+  const { language, customPools } = useAuthBridge();
   const labels = t(language).pools;
-  const [tonConnectUI] = useTonConnectUI();
 
   const [tab, setTab] = useState<'curated' | 'stonfi'>('curated');
   const [stonPools, setStonPools] = useState<StonPoolRow[]>([]);
@@ -28,7 +26,6 @@ export function PoolsView() {
     address: string;
     label: string;
   } | null>(null);
-  const [lpAmountTon, setLpAmountTon] = useState('10');
   const [lpStatus, setLpStatus] = useState('');
 
   useEffect(() => {
@@ -42,43 +39,23 @@ export function PoolsView() {
       .finally(() => setLoadingSton(false));
   }, []);
 
-  const handleProvideLiquidity = async (e: React.FormEvent) => {
+  // Sending bare TON to a pool contract does NOT add liquidity (funds bounce or are lost).
+  // Until a proper STON.fi SDK provide-liquidity flow is built, send users to STON.fi's own UI.
+  const handleProvideLiquidity = (e: React.FormEvent) => {
     e.preventDefault();
     if (!lpModalPool) return;
-    if (!tonAddress) {
-      setAuthModalOpen(true);
-      return;
-    }
-    try {
-      const nano = BigInt(Math.floor(Number(lpAmountTon) * 10 ** 9)).toString();
-      const tx = await tonConnectUI.sendTransaction({
-        validUntil: Math.floor(Date.now() / 1000) + 300,
-        messages: [
-          {
-            address: lpModalPool.address,
-            amount: nano,
-          },
-        ],
-      });
-      if (user) {
-        await logTransaction({
-          type: 'ADD_LP',
-          chain: 'TON',
-          assetIn: lpModalPool.label,
-          amountIn: lpAmountTon,
-          txHash: tx.boc.slice(0, 64),
-          status: 'confirmed',
-        });
-      }
-      setLpStatus(
-        language === 'fa'
-          ? 'تراکنش افزودن نقدینگی با موفقیت در کیف پول TON امضا شد.'
-          : 'Add-liquidity transaction signed via TON Connect.',
-      );
-    } catch (err) {
-      setLpStatus(err instanceof Error ? err.message : 'LP transaction cancelled');
-    }
+    window.open(
+      `https://app.ston.fi/pools/${encodeURIComponent(lpModalPool.address)}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
+    setLpStatus(
+      language === 'fa'
+        ? 'افزودن نقدینگی در صفحه رسمی STON.fi باز شد.'
+        : 'Opened the official STON.fi page to add liquidity safely.',
+    );
   };
+
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-8 pb-24 md:pb-10 space-y-6">
@@ -250,18 +227,6 @@ export function PoolsView() {
               >
                 <X className="w-5 h-5" />
               </button>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs text-slate-400">TON / Base Amount</label>
-              <input
-                type="number"
-                step="any"
-                min="0"
-                value={lpAmountTon}
-                onChange={(e) => setLpAmountTon(e.target.value)}
-                className="w-full px-3 py-2.5 bg-[#0B0F19] border border-slate-800 rounded-lg text-sm text-white font-mono-num"
-              />
             </div>
 
             {lpStatus && (

@@ -1,0 +1,590 @@
+/**
+ * Security-critical server routes for Sepex One.
+ *
+ * Everything that moves value or proves identity is decided here, on the server,
+ * with the Firebase Admin SDK. The browser is never trusted to write staking
+ * positions, withdrawal requests or identity claims directly to Firestore.
+ *
+ *  - Telegram Mini App login  -> HMAC + freshness check -> Firebase custom token
+ *  - PAISA in-app staking     -> server-issued deposit intent (random query_id)
+ *                                -> on-chain verification -> server writes position
+ *  - Withdrawal requests      -> server checks ownership, balance and duplicates
+ */
+import crypto from 'node:crypto';
+import { Address, beginCell, Cell, toNano } from '@ton/core';
+import { toUnits as jvaultToUnits } from '@jvault/sdk';
+import type { Express, Request, Response } from 'express';
+import { getApp as getAdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { FieldValue, Timestamp, type Firestore as AdminFirestore } from 'firebase-admin/firestore';
+
+export interface SecureRouteDeps {
+  getAdminFirestoreDb: () => AdminFirestore;
+  fetchJsonWithTimeout: (url: string, init?: RequestInit, timeoutMs?: number) => Promise<unknown>;
+}
+
+const TONCENTER_V3 = 'https://toncenter.com/api/v3';
+const DEFAULT_MIN_WITHDRAWAL_PAISA = 1500;
+const DEFAULT_WITHDRAWAL_FEE_PAISA = 150;
+const DEPOSIT_INTENT_TTL_MS = 2 * 60 * 60 * 1000; // 2h to sign and get indexed
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sendError(res: Response, err: unknown, fallback: string) {
+  if (err instanceof HttpError) {
+    res.status(err.status).json({ error: err.message });
+    return;
+  }
+  console.error(`[secureRoutes] ${fallback}:`, err);
+  res.status(500).json({ error: fallback });
+}
+
+function sha256Hex(input: string): string {
+  return crypto.createHash('sha256').update(input).digest('hex');
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  const ab = Buffer.from(a, 'hex');
+  const bb = Buffer.from(b, 'hex');
+  if (ab.length === 0 || ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+
+function clientIp(req: Request): string {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.socket.remoteAddress || 'unknown';
+}
+
+/** In-memory sliding-window limiter (per server instance; good first line of defence). */
+const rateBuckets = new Map<string, number[]>();
+function rateLimit(key: string, max: number, windowMs: number): void {
+  const now = Date.now();
+  const hits = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
+  if (hits.length >= max) {
+    throw new HttpError(429, 'Too many requests. Please wait and try again.');
+  }
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  if (rateBuckets.size > 50_000) {
+    for (const [k, v] of rateBuckets) {
+      if (v.every((t) => now - t >= windowMs)) rateBuckets.delete(k);
+    }
+  }
+}
+
+function round6(n: number): number {
+  return Math.floor(n * 1e6) / 1e6;
+}
+
+function parseTonAddress(value: unknown, field: string): Address {
+  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${field} is required`);
+  try {
+    return Address.parse(value.trim());
+  } catch {
+    throw new HttpError(400, `${field} is not a valid TON address`);
+  }
+}
+
+function friendly(addr: Address): string {
+  return addr.toString({ bounceable: false, urlSafe: true });
+}
+
+function addrEquals(raw: unknown, target: Address): boolean {
+  if (typeof raw !== 'string' || !raw) return false;
+  try {
+    return Address.parse(raw).equals(target);
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Firebase auth helpers                                               */
+/* ------------------------------------------------------------------ */
+
+function adminAuth(deps: SecureRouteDeps) {
+  deps.getAdminFirestoreDb(); // makes sure the admin app is initialised
+  return getAdminAuth(getAdminApp());
+}
+
+export async function requireUser(req: Request, deps: SecureRouteDeps): Promise<DecodedIdToken> {
+  const header = String(req.headers.authorization || '');
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) throw new HttpError(401, 'Sign in required');
+  try {
+    return await adminAuth(deps).verifyIdToken(token, true);
+  } catch {
+    throw new HttpError(401, 'Session expired. Please sign in again.');
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Telegram                                                            */
+/* ------------------------------------------------------------------ */
+
+export function verifyTelegramInitDataStrict(
+  initData: string,
+  botToken: string,
+  maxAgeSeconds: number,
+): { valid: true; user: Record<string, unknown> } | { valid: false; reason: string } {
+  if (!initData || initData.length > 4096) return { valid: false, reason: 'Missing or oversized initData' };
+  const params = new URLSearchParams(initData);
+  const hash = params.get('hash') || '';
+  if (!/^[a-f0-9]{64}$/i.test(hash)) return { valid: false, reason: 'Missing hash in initData' };
+  params.delete('hash');
+
+  const dataCheckString = Array.from(params.entries())
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n');
+  const secretKey = crypto.createHmac('sha256', 'WebAppData').update(botToken).digest();
+  const computed = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+  if (!safeEqualHex(computed, hash.toLowerCase())) return { valid: false, reason: 'Invalid Telegram signature' };
+
+  const authDate = Number(params.get('auth_date') || 0);
+  const age = Math.floor(Date.now() / 1000) - authDate;
+  if (!authDate || age > maxAgeSeconds || age < -60) {
+    return { valid: false, reason: 'Telegram session expired. Reopen the mini app.' };
+  }
+
+  let user: Record<string, unknown> | undefined;
+  try {
+    user = JSON.parse(params.get('user') || 'null') as Record<string, unknown>;
+  } catch {
+    user = undefined;
+  }
+  if (!user || (typeof user.id !== 'number' && typeof user.id !== 'string')) {
+    return { valid: false, reason: 'Telegram user missing from initData' };
+  }
+  return { valid: true, user };
+}
+
+/* ------------------------------------------------------------------ */
+/* TON on-chain helpers                                                */
+/* ------------------------------------------------------------------ */
+
+function toncenterHeaders(): Record<string, string> {
+  const key = (process.env.TONCENTER_API_KEY || '').trim();
+  return key ? { 'X-API-Key': key } : {};
+}
+
+/** Asks the real jetton master contract which jetton wallet belongs to `owner` (not an indexer guess). */
+async function jettonWalletOf(deps: SecureRouteDeps, master: Address, owner: Address): Promise<Address> {
+  const ownerCell = beginCell().storeAddress(owner).endCell().toBoc().toString('base64');
+  const res = (await deps.fetchJsonWithTimeout(
+    `${TONCENTER_V3}/runGetMethod`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...toncenterHeaders() },
+      body: JSON.stringify({
+        address: master.toString(),
+        method: 'get_wallet_address',
+        stack: [{ type: 'slice', value: ownerCell }],
+      }),
+    },
+    8000,
+  )) as { exit_code?: number; stack?: Array<{ type?: string; value?: string }> };
+  const item = res.stack?.[0];
+  if (res.exit_code !== 0 || !item?.value) throw new Error('get_wallet_address failed');
+  const addr = Cell.fromBase64(item.value).beginParse().loadAddress();
+  if (!addr) throw new Error('get_wallet_address returned empty');
+  return addr;
+}
+
+const decimalsCache = new Map<string, number>();
+async function jettonDecimals(deps: SecureRouteDeps, master: Address): Promise<number> {
+  const key = master.toRawString();
+  const cached = decimalsCache.get(key);
+  if (cached !== undefined) return cached;
+  let decimals = 9;
+  try {
+    const res = (await deps.fetchJsonWithTimeout(
+      `${TONCENTER_V3}/jetton/masters?address=${encodeURIComponent(master.toString())}&limit=1`,
+      { headers: toncenterHeaders() },
+      6000,
+    )) as { jetton_masters?: Array<{ jetton_content?: { decimals?: string | number } }> };
+    const d = Number(res.jetton_masters?.[0]?.jetton_content?.decimals);
+    if (Number.isInteger(d) && d >= 0 && d <= 18) decimals = d;
+  } catch {
+    // fall back to TEP-64 default of 9
+  }
+  decimalsCache.set(key, decimals);
+  return decimals;
+}
+
+interface ToncenterJettonTransfer {
+  query_id?: string;
+  source?: string;
+  destination?: string;
+  amount?: string;
+  source_wallet?: string;
+  jetton_master?: string;
+  transaction_hash?: string;
+  transaction_aborted?: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Staking config                                                      */
+/* ------------------------------------------------------------------ */
+
+interface StakingConfigDoc {
+  treasuryAddress?: string;
+  paisaMasterAddress?: string;
+  minWithdrawalPaisa?: number;
+  withdrawalFeePaisa?: number;
+}
+
+async function loadStakingConfig(db: AdminFirestore) {
+  const snap = await db.doc('staking_config/main').get();
+  const cfg = (snap.data() || {}) as StakingConfigDoc;
+  if (!snap.exists || !cfg.treasuryAddress || !cfg.paisaMasterAddress) {
+    throw new HttpError(412, 'Staking is not configured yet (treasury / PAISA master missing).');
+  }
+  return {
+    treasury: parseTonAddress(cfg.treasuryAddress, 'treasuryAddress'),
+    master: parseTonAddress(cfg.paisaMasterAddress, 'paisaMasterAddress'),
+    minWithdrawal: Number.isFinite(cfg.minWithdrawalPaisa) ? Number(cfg.minWithdrawalPaisa) : DEFAULT_MIN_WITHDRAWAL_PAISA,
+    withdrawalFee: Number.isFinite(cfg.withdrawalFeePaisa) ? Number(cfg.withdrawalFeePaisa) : DEFAULT_WITHDRAWAL_FEE_PAISA,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Routes                                                              */
+/* ------------------------------------------------------------------ */
+
+export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void {
+  /* ---------- Telegram Mini App -> Firebase custom token ---------- */
+  app.post('/api/auth/telegram', async (req: Request, res: Response) => {
+    try {
+      rateLimit(`tg:${clientIp(req)}`, 30, 10 * 60 * 1000);
+      const { initData } = req.body as { initData?: string };
+      const botToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+      if (!initData) throw new HttpError(400, 'Missing Telegram initData payload');
+      if (!botToken) throw new HttpError(503, 'TELEGRAM_BOT_TOKEN is not configured on the server yet.');
+
+      const maxAge = Number(process.env.TELEGRAM_AUTH_MAX_AGE_SECONDS || 86400);
+      const result = verifyTelegramInitDataStrict(initData, botToken, maxAge);
+      if (!result.valid) throw new HttpError(401, result.reason);
+
+      const tgId = String(result.user.id);
+      if (!/^\d{1,20}$/.test(tgId)) throw new HttpError(401, 'Invalid Telegram user id');
+      const uid = `tg_${tgId}`;
+      const displayName =
+        [result.user.first_name, result.user.last_name].filter((v) => typeof v === 'string' && v).join(' ').slice(0, 80) ||
+        (typeof result.user.username === 'string' ? result.user.username : '') ||
+        `Telegram ${tgId}`;
+
+      const auth = adminAuth(deps);
+      try {
+        const existing = await auth.getUser(uid);
+        if (existing.disabled) throw new HttpError(403, 'This account is disabled');
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        if ((err as { code?: string }).code !== 'auth/user-not-found') throw err;
+        await auth.createUser({ uid, displayName });
+      }
+      const customToken = await auth.createCustomToken(uid, { telegramId: tgId });
+      res.json({ verified: true, customToken, telegramUser: result.user });
+    } catch (err) {
+      sendError(res, err, 'Telegram sign-in failed');
+    }
+  });
+
+  /* ---------- PAISA staking: 1) create a deposit intent ---------- */
+  app.post('/api/staking/paisa/deposit-intent', async (req: Request, res: Response) => {
+    try {
+      const user = await requireUser(req, deps);
+      rateLimit(`intent:${user.uid}`, 20, 60 * 60 * 1000);
+      const body = req.body as { planId?: unknown; amountHuman?: unknown; walletAddress?: unknown };
+      const wallet = parseTonAddress(body.walletAddress, 'walletAddress');
+      const planId = typeof body.planId === 'string' ? body.planId : '';
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(planId)) throw new HttpError(400, 'Invalid planId');
+      const amountStr = String(body.amountHuman ?? '').trim();
+      if (!/^\d+(\.\d+)?$/.test(amountStr)) throw new HttpError(400, 'Invalid amount');
+      const amount = Number(amountStr);
+      if (!(amount > 0) || amount > 1e12) throw new HttpError(400, 'Invalid amount');
+
+      const db = deps.getAdminFirestoreDb();
+      const cfg = await loadStakingConfig(db);
+      const planSnap = await db.doc(`staking_plans/${planId}`).get();
+      const plan = planSnap.data() as { isActive?: boolean; minStake?: number; label?: string } | undefined;
+      if (!planSnap.exists || !plan?.isActive) throw new HttpError(400, 'This staking plan is not active');
+      if (amount < Number(plan.minStake || 0)) throw new HttpError(400, `Minimum stake is ${plan.minStake} PAISA`);
+
+      const decimals = await jettonDecimals(deps, cfg.master);
+      const amountUnits = jvaultToUnits(amountStr, decimals);
+      if (amountUnits <= 0n) throw new HttpError(400, 'Amount too small');
+
+      const userJettonWallet = await jettonWalletOf(deps, cfg.master, wallet);
+      // Random 63-bit query_id ties this exact on-chain transfer to this intent.
+      const queryId = crypto.randomBytes(8).readBigUInt64BE() & 0x7fffffffffffffffn;
+
+      const payload = beginCell()
+        .storeUint(0xf8a7ea5, 32)
+        .storeUint(queryId, 64)
+        .storeCoins(amountUnits)
+        .storeAddress(cfg.treasury)
+        .storeAddress(wallet)
+        .storeBit(0)
+        .storeCoins(1n)
+        .storeBit(0)
+        .endCell();
+
+      const intentId = `di_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+      const now = Date.now();
+      await db.doc(`staking_deposit_intents/${intentId}`).create({
+        id: intentId,
+        uid: user.uid,
+        walletAddress: wallet.toRawString(),
+        planId,
+        amountPaisa: amount,
+        amountUnits: amountUnits.toString(),
+        decimals,
+        queryId: queryId.toString(),
+        treasuryAddress: cfg.treasury.toRawString(),
+        masterAddress: cfg.master.toRawString(),
+        userJettonWallet: userJettonWallet.toRawString(),
+        status: 'pending',
+        createdAt: Timestamp.fromMillis(now),
+        expiresAt: Timestamp.fromMillis(now + DEPOSIT_INTENT_TTL_MS),
+      });
+
+      res.json({
+        intentId,
+        validUntil: Math.floor(now / 1000) + 300,
+        message: {
+          address: userJettonWallet.toString({ bounceable: true, urlSafe: true }),
+          amount: toNano('0.05').toString(),
+          payload: payload.toBoc().toString('base64'),
+        },
+      });
+    } catch (err) {
+      sendError(res, err, 'Could not prepare deposit');
+    }
+  });
+
+  /* ---------- PAISA staking: 2) confirm on-chain and open the position ---------- */
+  app.post('/api/staking/paisa/confirm-deposit', async (req: Request, res: Response) => {
+    try {
+      const user = await requireUser(req, deps);
+      rateLimit(`confirm:${user.uid}`, 120, 60 * 60 * 1000);
+      const intentId = String((req.body as { intentId?: unknown }).intentId || '');
+      if (!/^di_[a-zA-Z0-9_]{1,100}$/.test(intentId)) throw new HttpError(400, 'Invalid intentId');
+
+      const db = deps.getAdminFirestoreDb();
+      const intentRef = db.doc(`staking_deposit_intents/${intentId}`);
+      const intentSnap = await intentRef.get();
+      const intent = intentSnap.data() as
+        | {
+            uid: string;
+            walletAddress: string;
+            planId: string;
+            amountPaisa: number;
+            amountUnits: string;
+            queryId: string;
+            treasuryAddress: string;
+            masterAddress: string;
+            userJettonWallet: string;
+            status: string;
+            createdAt: Timestamp;
+            expiresAt: Timestamp;
+            positionId?: string;
+          }
+        | undefined;
+      if (!intentSnap.exists || !intent || intent.uid !== user.uid) throw new HttpError(404, 'Deposit not found');
+      if (intent.status === 'confirmed') {
+        res.json({ status: 'confirmed', positionId: intent.positionId });
+        return;
+      }
+      if (intent.status !== 'pending') throw new HttpError(409, `Deposit is ${intent.status}`);
+
+      const treasury = Address.parse(intent.treasuryAddress);
+      const master = Address.parse(intent.masterAddress);
+      const wallet = Address.parse(intent.walletAddress);
+      const expectedSourceWallet = Address.parse(intent.userJettonWallet);
+      const startUtime = Math.floor(intent.createdAt.toMillis() / 1000) - 120;
+
+      const data = (await deps.fetchJsonWithTimeout(
+        `${TONCENTER_V3}/jetton/transfers?owner_address=${encodeURIComponent(friendly(treasury))}` +
+          `&jetton_master=${encodeURIComponent(master.toString())}&direction=in&start_utime=${startUtime}&limit=100&sort=desc`,
+        { headers: toncenterHeaders() },
+        8000,
+      )) as { jetton_transfers?: ToncenterJettonTransfer[] };
+
+      const match = (data.jetton_transfers || []).find(
+        (t) =>
+          !t.transaction_aborted &&
+          String(t.query_id) === intent.queryId &&
+          addrEquals(t.source, wallet) &&
+          addrEquals(t.destination, treasury) &&
+          addrEquals(t.source_wallet, expectedSourceWallet) &&
+          (() => {
+            try {
+              return BigInt(String(t.amount)) >= BigInt(intent.amountUnits);
+            } catch {
+              return false;
+            }
+          })(),
+      );
+
+      if (!match?.transaction_hash) {
+        if (Date.now() > intent.expiresAt.toMillis()) {
+          await intentRef.update({ status: 'expired' });
+          throw new HttpError(410, 'Deposit was not found on-chain in time. Contact support with your wallet tx.');
+        }
+        res.status(202).json({ status: 'pending' });
+        return;
+      }
+
+      const positionId = `pos_${intentId.slice(3)}`.slice(0, 128);
+      const txHash = String(match.transaction_hash).slice(0, 150);
+
+      await db.runTransaction(async (tx) => {
+        const [fresh, planSnap] = await Promise.all([tx.get(intentRef), tx.get(db.doc(`staking_plans/${intent.planId}`))]);
+        if (fresh.data()?.status !== 'pending') throw new HttpError(409, 'Deposit already processed');
+        const plan = planSnap.data() as { label?: string; lockDays?: number; multiplier?: number } | undefined;
+        if (!plan) throw new HttpError(409, 'Staking plan no longer exists. Contact support.');
+
+        const multiplier = Math.min(10, Math.max(0.1, Number(plan.multiplier || 1)));
+        const lockDays = Math.min(3650, Math.max(0, Number(plan.lockDays || 0)));
+        const amount = intent.amountPaisa;
+        const effectivePower = Number((amount * multiplier).toFixed(6));
+        const now = Timestamp.now();
+
+        // One on-chain transfer can only ever back one position.
+        tx.create(db.doc(`staking_deposit_txs/${sha256Hex(txHash)}`), {
+          txHash,
+          intentId,
+          uid: user.uid,
+          createdAt: now,
+        });
+        tx.create(db.doc(`staking_positions/${positionId}`), {
+          id: positionId,
+          uid: user.uid,
+          walletAddress: friendly(wallet),
+          planId: intent.planId,
+          planLabel: String(plan.label || intent.planId).slice(0, 64),
+          amountPaisa: amount,
+          multiplier,
+          effectivePower,
+          lockDays,
+          unlockAt: Timestamp.fromMillis(Date.now() + lockDays * 86400 * 1000),
+          accruedRewardPaisa: 0,
+          claimedRewardPaisa: 0,
+          depositTxHash: txHash,
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        });
+        tx.create(db.doc(`stake_ledger/${positionId}`), {
+          id: positionId,
+          planId: intent.planId,
+          amountPaisa: amount,
+          effectivePower,
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        });
+        tx.update(intentRef, { status: 'confirmed', positionId, txHash, confirmedAt: now });
+      });
+
+      res.json({ status: 'confirmed', positionId, txHash });
+    } catch (err) {
+      const code = (err as { code?: number }).code;
+      if (code === 6) {
+        // ALREADY_EXISTS: this tx hash already backs another position
+        res.status(409).json({ error: 'This transaction was already used for a deposit.' });
+        return;
+      }
+      sendError(res, err, 'Could not confirm deposit');
+    }
+  });
+
+  /* ---------- PAISA staking: withdrawal request ---------- */
+  app.post('/api/staking/paisa/request-withdrawal', async (req: Request, res: Response) => {
+    try {
+      const user = await requireUser(req, deps);
+      rateLimit(`wd:${user.uid}`, 20, 60 * 60 * 1000);
+      const body = req.body as { positionId?: unknown; kind?: unknown };
+      const positionId = typeof body.positionId === 'string' ? body.positionId : '';
+      const kind = body.kind === 'reward' || body.kind === 'principal' ? body.kind : null;
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(positionId) || !kind) throw new HttpError(400, 'Invalid request');
+
+      const db = deps.getAdminFirestoreDb();
+      const cfg = await loadStakingConfig(db);
+      const posRef = db.doc(`staking_positions/${positionId}`);
+      const withdrawalId = `wd_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+
+      const result = await db.runTransaction(async (tx) => {
+        const posSnap = await tx.get(posRef);
+        const pos = posSnap.data() as
+          | {
+              uid: string;
+              walletAddress: string;
+              amountPaisa: number;
+              accruedRewardPaisa: number;
+              claimedRewardPaisa: number;
+              status: string;
+              unlockAt: Timestamp;
+            }
+          | undefined;
+        if (!posSnap.exists || !pos || pos.uid !== user.uid) throw new HttpError(404, 'Position not found');
+
+        const pendingSnap = await tx.get(
+          db
+            .collection('staking_withdrawals')
+            .where('positionId', '==', positionId)
+            .where('status', '==', 'pending'),
+        );
+        if (pendingSnap.docs.some((d) => d.data().kind === kind)) {
+          throw new HttpError(409, 'You already have a pending request for this position.');
+        }
+
+        let gross: number;
+        let fee: number;
+        if (kind === 'reward') {
+          gross = round6(Math.max(0, Number(pos.accruedRewardPaisa || 0) - Number(pos.claimedRewardPaisa || 0)));
+          fee = cfg.withdrawalFee;
+          if (gross < cfg.minWithdrawal) throw new HttpError(400, `Minimum profit withdrawal is ${cfg.minWithdrawal} PAISA`);
+          if (gross <= fee) throw new HttpError(400, 'Reward balance must exceed the network fee');
+        } else {
+          if (pos.status !== 'active') throw new HttpError(409, 'Position is not active');
+          if (Date.now() < pos.unlockAt.toMillis()) throw new HttpError(400, 'Position is still locked');
+          gross = pos.amountPaisa;
+          fee = 0;
+        }
+        const net = Number((gross - fee).toFixed(6));
+        const now = Timestamp.now();
+        tx.create(db.doc(`staking_withdrawals/${withdrawalId}`), {
+          id: withdrawalId,
+          uid: user.uid,
+          positionId,
+          // Payout always goes back to the wallet that funded the position.
+          walletAddress: pos.walletAddress,
+          kind,
+          grossAmountPaisa: gross,
+          feePaisa: fee,
+          amountPaisa: net,
+          status: 'pending',
+          createdAt: now,
+          updatedAt: now,
+        });
+        return { gross, fee, net };
+      });
+
+      res.json({ withdrawalId, ...result });
+    } catch (err) {
+      sendError(res, err, 'Could not create withdrawal request');
+    }
+  });
+}

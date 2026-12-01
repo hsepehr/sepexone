@@ -10,10 +10,9 @@ import {
   TrendingUp,
   Unlock,
 } from 'lucide-react';
-import { doc, serverTimestamp, setDoc, Timestamp, writeBatch } from 'firebase/firestore';
 import { useTonConnectUI } from '@tonconnect/ui-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { authedPost } from '../firebase';
 import { t } from '../i18n/translations';
 import type { StakingPlan, StakingPosition } from '../types/exchange';
 
@@ -224,6 +223,41 @@ export function StakingView() {
   const safeYourDailyEstimate = Number.isFinite(yourDailyEstimate) ? yourDailyEstimate : 0;
   void estShareDenominator;
 
+  // --- Server-verified deposits: pending intents survive page reloads ---
+  const PENDING_INTENTS_KEY = 'sepex_pending_deposit_intents';
+  const rememberPendingIntent = (intentId: string) => {
+    const list = JSON.parse(localStorage.getItem(PENDING_INTENTS_KEY) || '[]') as string[];
+    if (!list.includes(intentId)) list.push(intentId);
+    localStorage.setItem(PENDING_INTENTS_KEY, JSON.stringify(list.slice(-20)));
+  };
+  const forgetPendingIntent = (intentId: string) => {
+    const list = JSON.parse(localStorage.getItem(PENDING_INTENTS_KEY) || '[]') as string[];
+    localStorage.setItem(PENDING_INTENTS_KEY, JSON.stringify(list.filter((id) => id !== intentId)));
+  };
+  const confirmIntentWithRetry = async (intentId: string, tries: number): Promise<'confirmed' | 'pending' | 'failed'> => {
+    for (let i = 0; i < tries; i++) {
+      const r = await authedPost<{ status?: string }>('/api/staking/paisa/confirm-deposit', { intentId });
+      if (r.ok && r.data.status === 'confirmed') {
+        forgetPendingIntent(intentId);
+        return 'confirmed';
+      }
+      if (!r.ok && r.status !== 202) {
+        if (r.status === 404 || r.status === 409 || r.status === 410) forgetPendingIntent(intentId);
+        return 'failed';
+      }
+      await new Promise((res) => setTimeout(res, 7000));
+    }
+    return 'pending';
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    const list = JSON.parse(localStorage.getItem(PENDING_INTENTS_KEY) || '[]') as string[];
+    list.forEach((id) => {
+      void confirmIntentWithRetry(id, 1);
+    });
+  }, [user]);
+
   const handlePaisaStake = async (e: React.FormEvent) => {
     e.preventDefault();
     setVaultError('');
@@ -283,22 +317,17 @@ export function StakingView() {
           ? '۱/۳ در حال ساخت تراکنش استاندارد Jetton Transfer (TEP-74)...'
           : '1/3 Building TEP-74 Jetton transfer payload...',
       );
-      const buildRes = await fetch('/api/staking/paisa/build-transfer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          senderAddress: tonAddress,
-          recipientAddress: treasuryAddress,
-          masterAddress: paisaMaster,
-          amountHuman: String(amountNum),
-          decimals: paisaDecimals,
-        }),
-      });
-      const built = (await buildRes.json()) as {
+      const intentRes = await authedPost<{
+        intentId?: string;
+        validUntil?: number;
         message?: { address: string; amount: string; payload: string };
-        error?: string;
-      };
-      if (!buildRes.ok || !built.message) {
+      }>('/api/staking/paisa/deposit-intent', {
+        planId: activePlan.id,
+        amountHuman: String(amountNum),
+        walletAddress: tonAddress,
+      });
+      const built = intentRes.data;
+      if (!intentRes.ok || !built.message || !built.intentId) {
         throw new Error(built.error || 'Failed to prepare PAISA transfer');
       }
 
@@ -307,90 +336,27 @@ export function StakingView() {
           ? '۲/۳ لطفاً انتقال PAISA به خزانه را در کیف پول TON امضا کنید...'
           : '2/3 Confirm the PAISA transfer to Treasury in your TON wallet...',
       );
-      const tx = await tonConnectUI.sendTransaction({
-        validUntil: Math.floor(Date.now() / 1000) + 300,
+      await tonConnectUI.sendTransaction({
+        validUntil: built.validUntil || Math.floor(Date.now() / 1000) + 300,
         messages: [built.message],
       });
+      rememberPendingIntent(built.intentId);
 
       setVaultStepMsg(
         language === 'fa'
-          ? '۳/۳ در حال استعلام و ثبت سپرده روی بلاکچین TON و فایرستور...'
-          : '3/3 Verifying on-chain transfer and recording vault position...',
+          ? '۳/۳ سرور در حال تأیید انتقال روی بلاکچین TON است (تا یک دقیقه)...'
+          : '3/3 Server is verifying the transfer on TON (up to a minute)...',
       );
-      const verifyRes = await fetch('/api/staking/paisa/verify-deposit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          boc: tx.boc,
-          senderAddress: tonAddress,
-          treasuryAddress,
-        }),
-      });
-      const verified = (await verifyRes.json()) as {
-        verified?: boolean;
-        msgHash?: string;
-        txHash?: string;
-      };
-
-      const txHash = (verified.txHash || verified.msgHash || tx.boc.slice(0, 64)).slice(0, 150);
-      const posId = `pos_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const effectivePower = Number((amountNum * activePlan.multiplier).toFixed(6));
-      const unlockAt = Timestamp.fromMillis(Date.now() + activePlan.lockDays * 86400 * 1000);
-
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'staking_positions', posId), {
-        id: posId,
-        uid: user.uid,
-        walletAddress: tonAddress,
-        planId: activePlan.id,
-        planLabel: activePlan.label.slice(0, 64),
-        amountPaisa: amountNum,
-        multiplier: activePlan.multiplier,
-        effectivePower,
-        lockDays: activePlan.lockDays,
-        unlockAt,
-        accruedRewardPaisa: 0,
-        claimedRewardPaisa: 0,
-        depositTxHash: txHash,
-        status: 'active',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(doc(db, 'stake_ledger', posId), {
-        id: posId,
-        planId: activePlan.id,
-        amountPaisa: amountNum,
-        effectivePower,
-        status: 'active',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      try {
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `staking_positions/${posId}`);
-      }
-
-      await logTransaction({
-        type: 'STAKE',
-        chain: 'TON',
-        assetIn: 'PAISA',
-        assetOut: `POWER (${activePlan.multiplier}x)`,
-        amountIn: String(amountNum),
-        amountOut: String(effectivePower),
-        txHash,
-        status: 'confirmed',
-      });
+      const outcome = await confirmIntentWithRetry(built.intentId, 8);
 
       setVaultStepMsg(
         language === 'fa'
-          ? verified.verified
-            ? `سپرده ${fmtNum(amountNum)} PAISA روی بلاکچین تایید و در صندوق مضاربتی ثبت شد.`
-            : `سپرده ${fmtNum(amountNum)} PAISA ثبت شد (در حال ایندکس نهایی روی شبکه TON).`
-          : verified.verified
-            ? `Deposited ${fmtNum(amountNum)} PAISA. Verified on TON and recorded in vault.`
-            : `Deposited ${fmtNum(amountNum)} PAISA. Recorded in vault (indexing on TON).`,
+          ? outcome === 'confirmed'
+            ? `سپرده ${fmtNum(amountNum)} PAISA روی بلاکچین تأیید و پوزیشن شما باز شد.`
+            : `انتقال امضا شد. به محض ثبت روی شبکه TON، پوزیشن خودکار باز می‌شود (این صفحه را بعداً دوباره باز کنید).`
+          : outcome === 'confirmed'
+            ? `Deposited ${fmtNum(amountNum)} PAISA. Verified on TON and your position is open.`
+            : `Transfer signed. Your position opens automatically once TON indexes it (revisit this page later).`,
       );
       refreshBalances();
     } catch (err) {
@@ -452,22 +418,13 @@ export function StakingView() {
     const netAmount = Number((grossAmount - feeAmount).toFixed(6));
     if (netAmount <= 0) return;
 
-    const wId = `wd_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     setActionBusyId(`${pos.id}_${kind}`);
     try {
-      await setDoc(doc(db, 'staking_withdrawals', wId), {
-        id: wId,
-        uid: user.uid,
-        positionId: pos.id,
-        walletAddress: wallet,
-        kind,
-        grossAmountPaisa: grossAmount,
-        feePaisa: feeAmount,
-        amountPaisa: netAmount,
-        status: 'pending',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const wdRes = await authedPost<{ net?: number; fee?: number; gross?: number }>(
+        '/api/staking/paisa/request-withdrawal',
+        { positionId: pos.id, kind },
+      );
+      if (!wdRes.ok) throw new Error(wdRes.data.error || 'Withdrawal request failed');
       setVaultStepMsg(
         language === 'fa'
           ? kind === 'reward'
@@ -478,7 +435,7 @@ export function StakingView() {
             : `Principal unstake request (${fmtNum(netAmount, 4)} PAISA) queued for cold-wallet settlement.`,
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `staking_withdrawals/${wId}`);
+      setVaultError(err instanceof Error ? err.message : 'Withdrawal request failed');
     } finally {
       setActionBusyId('');
     }
