@@ -211,13 +211,11 @@ describe('matching', () => {
     await healthy();
   });
 
-  test('market sell with an empty book is cancelled and changes nothing', async () => {
+  test('market orders with no liquidity at all are refused and change nothing', async () => {
     await clearBook();
     const s = fresh('s');
     await fund(s, 'PAISA', 5_000n * PAISA);
-    const r = await order(s, { side: 'sell', type: 'market', baseQty: 2_000n * PAISA });
-    assert.equal(r.order.status, 'cancelled');
-    assert.equal(r.order.cancel_reason, 'no_liquidity');
+    await rejects(order(s, { side: 'sell', type: 'market', baseQty: 2_000n * PAISA }), 409, /No liquidity/);
     assert.equal(await avail(s, 'PAISA'), 5_000n * PAISA);
     await healthy();
   });
@@ -288,7 +286,7 @@ describe('safety', () => {
     await rejects(order(u, { side: 'buy', type: 'limit', price: P(0.001), baseQty: 10n * PAISA }), 400, /minimum/);
     await rejects(order(u, { side: 'buy', type: 'limit', price: 0n, baseQty: 1_000n * PAISA }), 400);
     await rejects(order(u, { side: 'buy', type: 'market', quoteBudget: 1_000n }), 400, /minimum/);
-    await rejects(order(u, { side: 'buy', type: 'market', baseQty: 1_000n * PAISA }), 400);
+    await rejects(order(u, { side: 'buy', type: 'market', baseQty: 1_000n * PAISA, quoteBudget: 1n * USDT }), 400);
     await rejects(order(u, { side: 'sell', type: 'limit', price: P(0.001), baseQty: 1_000n * PAISA, market: 'NOPE/USDT' }), 404);
     await pool.query(`UPDATE markets SET status = 'cancel_only' WHERE symbol = 'TON/USDT'`);
     await rejects(order(u, { side: 'buy', type: 'limit', price: 1_000_000n, baseQty: 1_000_000_000n, market: 'TON/USDT' }), 409);

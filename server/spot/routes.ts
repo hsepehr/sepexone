@@ -3,7 +3,17 @@ import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
-import { createAsset, createMarket, listAssetsAdmin, updateAsset, updateMarket } from './admin.ts';
+import {
+  createAsset,
+  createMarket,
+  getPoolAdmin,
+  listAssetsAdmin,
+  movePoolInventory,
+  setPool,
+  updateAsset,
+  updateMarket,
+} from './admin.ts';
+import { depth as ammDepth, loadPool, spotPrice } from './amm.ts';
 import {
   cancelAllInMarket,
   cancelOrder,
@@ -16,6 +26,7 @@ import {
   listOwnerOrders,
   listOwnerTrades,
   placeOrder,
+  previewOrder,
   SpotError,
   type MarketRow,
   type OrderRow,
@@ -24,15 +35,22 @@ import {
 
 /** Per-user order rate limit (per instance): bursts of 20, refilling 5 per second. */
 const buckets = new Map<string, { tokens: number; at: number }>();
-function rateLimit(uid: string) {
+function rateLimit(uid: string, perSec = 5, burst = 20) {
   const now = Date.now();
-  const b = buckets.get(uid) || { tokens: 20, at: now };
-  b.tokens = Math.min(20, b.tokens + ((now - b.at) / 1000) * 5);
+  const b = buckets.get(uid) || { tokens: burst, at: now };
+  b.tokens = Math.min(burst, b.tokens + ((now - b.at) / 1000) * perSec);
   b.at = now;
   if (b.tokens < 1) throw new SpotError(429, 'Too many requests, slow down');
   b.tokens -= 1;
   buckets.set(uid, b);
   if (buckets.size > 50000) buckets.clear();
+}
+
+/** Client IP on Cloud Run: the last X-Forwarded-For entry is added by Google's front end (earlier ones can be forged). */
+function clientIp(req: Request): string {
+  const xff = String(req.headers['x-forwarded-for'] || '');
+  const parts = xff.split(',').map((x) => x.trim()).filter(Boolean);
+  return parts[parts.length - 1] || req.socket.remoteAddress || 'unknown';
 }
 
 function marketView(m: MarketRow) {
@@ -102,8 +120,21 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       if (!needLedger(res)) return;
       const [markets, tickers] = await Promise.all([listMarkets(), getTickers()]);
       const byS = new Map(tickers.map((t) => [t.symbol, t]));
+      const out = [];
+      for (const m of markets) {
+        const p = await loadPool(getPool(), m.symbol);
+        const poolPrice = p?.enabled ? spotPrice(p, m.base_decimals).toString() : null;
+        const t = byS.get(m.symbol) || null;
+        out.push({
+          ...marketView(m),
+          pool: !!p?.enabled,
+          // the price users see: pool price if there is a pool, else last trade, else best bid/ask
+          price: poolPrice ?? t?.last ?? t?.bestAsk ?? t?.bestBid ?? null,
+          ticker: t ? { ...t, poolPrice } : null,
+        });
+      }
       res.set('Cache-Control', 'public, max-age=2');
-      res.json({ markets: markets.map((m) => ({ ...marketView(m), ticker: byS.get(m.symbol) || null })) });
+      res.json({ markets: out });
     } catch (err) {
       fail(res, err, 'Could not load markets');
     }
@@ -113,8 +144,34 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
     try {
       if (!needLedger(res)) return;
       const symbol = symbolParam(req);
+      const n = Math.max(1, Math.min(50, Number(req.query.depth) || 20));
+      const book = await getOrderBook(symbol, n);
+      const m = await getMarket(symbol);
+      const p = m ? await loadPool(getPool(), symbol) : null;
+      let poolPrice: string | null = null;
+      if (m && p?.enabled) {
+        // show the pool's liquidity as price levels (0.5% apart) merged into the book
+        const d = ammDepth(p, m.base_decimals, BigInt(m.price_tick), n, 50n);
+        poolPrice = d.mid.toString();
+        const merge = (lv: typeof book.bids, extra: Array<{ price: bigint; base: bigint }>, desc: boolean) => {
+          const map = new Map<string, { price: string; base: bigint; orders: number }>();
+          for (const l of lv) map.set(l.price, { price: l.price, base: BigInt(l.base), orders: l.orders });
+          for (const e of extra) {
+            const k = e.price.toString();
+            const cur = map.get(k) || { price: k, base: 0n, orders: 0 };
+            cur.base += e.base;
+            map.set(k, cur);
+          }
+          return [...map.values()]
+            .sort((a, b) => (BigInt(a.price) < BigInt(b.price) ? (desc ? 1 : -1) : desc ? -1 : 1))
+            .slice(0, n)
+            .map((l) => ({ price: l.price, base: l.base.toString(), orders: l.orders }));
+        };
+        book.bids = merge(book.bids, d.bids, true);
+        book.asks = merge(book.asks, d.asks, false);
+      }
       res.set('Cache-Control', 'public, max-age=1');
-      res.json({ symbol, ...(await getOrderBook(symbol, Number(req.query.depth) || 50)) });
+      res.json({ symbol, poolPrice, ...book });
     } catch (err) {
       fail(res, err, 'Could not load order book');
     }
@@ -139,6 +196,29 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       res.json({ symbol, candles: await getCandles(symbol, String(req.query.interval || '15m'), Number(req.query.limit) || 200) });
     } catch (err) {
       fail(res, err, 'Could not load candles');
+    }
+  });
+
+  /* ---------- order preview: what an order would get right now ---------- */
+  app.get('/api/spot/preview', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      rateLimit(`ip:${clientIp(req)}`, 10, 30);
+      const symbol = symbolParam(req);
+      const m = await getMarket(symbol);
+      if (!m) throw new SpotError(404, 'Unknown market');
+      const q = req.query;
+      const preview = await previewOrder({
+        market: symbol,
+        side: String(q.side) as Side,
+        type: String(q.type) as 'limit' | 'market',
+        price: amount(q.price, m.quote_decimals, 'price'),
+        baseQty: amount(q.quantity, m.base_decimals, 'quantity'),
+        quoteBudget: amount(q.quoteAmount, m.quote_decimals, 'quoteAmount'),
+      });
+      res.json({ symbol, preview });
+    } catch (err) {
+      fail(res, err, 'Could not preview order');
     }
   });
 
@@ -285,6 +365,51 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       res.json(await updateMarket(symbolParam(req), patch, admin.uid));
     } catch (err) {
       fail(res, err, 'Could not update market');
+    }
+  });
+
+  app.get('/api/admin/spot/pool', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      await requireAdmin(req, deps);
+      res.json(await getPoolAdmin(symbolParam(req)));
+    } catch (err) {
+      fail(res, err, 'Could not load pool');
+    }
+  });
+
+  app.patch('/api/admin/spot/pool', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const b = req.body || {};
+      res.json(
+        await setPool(
+          symbolParam(req),
+          {
+            enabled: b.enabled,
+            baseReserve: b.baseReserve !== undefined ? String(b.baseReserve) : undefined,
+            quoteReserve: b.quoteReserve !== undefined ? String(b.quoteReserve) : undefined,
+            dailySellCap: b.dailySellCap !== undefined ? String(b.dailySellCap) : undefined,
+          },
+          admin.uid,
+        ),
+      );
+    } catch (err) {
+      fail(res, err, 'Could not update pool');
+    }
+  });
+
+  app.post('/api/admin/spot/pool/inventory', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const b = req.body || {};
+      res.json(
+        await movePoolInventory(symbolParam(req), String(b.asset || '').toUpperCase(), String(b.amount || ''), b.direction, admin.uid),
+      );
+    } catch (err) {
+      fail(res, err, 'Could not move pool inventory');
     }
   });
 

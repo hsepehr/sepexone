@@ -71,7 +71,7 @@ describe('migrations', () => {
 
   test('seeds PAISA/USDT virtual pool at x=10,000,000 PAISA, y=10,000 USDT (price 0.001)', async () => {
     const r = await pool.query(
-      `SELECT virtual_base_reserve::text AS x, virtual_quote_reserve::text AS y FROM market_maker_config WHERE market = 'PAISA/USDT'`,
+      `SELECT base_reserve::text AS x, quote_reserve::text AS y FROM amm_pools WHERE market = 'PAISA/USDT'`,
     );
     assert.equal(r.rows[0].x, (10_000_000n * TON).toString());
     assert.equal(r.rows[0].y, (10_000n * USDT).toString());
