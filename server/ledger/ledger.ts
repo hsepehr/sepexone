@@ -153,71 +153,79 @@ async function ensureAccountId(client: pg.PoolClient, ref: AccountRef): Promise<
 const RETRYABLE = new Set(['40001', '40P01']); // serialization_failure, deadlock_detected
 
 /**
+ * Posts inside a transaction the caller already opened (BEGIN ... COMMIT is the caller's job).
+ * Use this when the ledger write must commit together with other rows (e.g. a withdrawal).
+ * Throws LedgerError('duplicate') if the idempotency key was already used.
+ */
+export async function postTransactionInClient(client: pg.PoolClient, input: PostTransactionInput): Promise<string> {
+  const merged = validate(input);
+  const rows: Array<{ id: string; ref: AccountRef; amount: bigint }> = [];
+  for (const { ref, amount } of merged.values()) {
+    rows.push({ id: await ensureAccountId(client, ref), ref, amount });
+  }
+  rows.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+  // Lock accounts in id order so concurrent transfers never deadlock.
+  await client.query('SELECT id FROM accounts WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE', [rows.map((r) => r.id)]);
+  const tx = await client.query<{ id: string }>(
+    `INSERT INTO ledger_transactions (idempotency_key, type, reference, created_by)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (idempotency_key) DO NOTHING
+     RETURNING id`,
+    [input.idempotencyKey, input.type, JSON.stringify(input.reference || {}), input.createdBy],
+  );
+  if (!tx.rowCount) throw new LedgerError('duplicate', 'Idempotency key already used');
+  const txId = tx.rows[0].id;
+  for (const r of rows) {
+    await client.query('INSERT INTO ledger_entries (tx_id, account_id, asset, amount) VALUES ($1, $2, $3, $4)', [
+      txId,
+      r.id,
+      r.ref.asset,
+      r.amount.toString(),
+    ]);
+  }
+  return txId;
+}
+
+/** Maps Postgres errors to LedgerError (check_violation = insufficient funds). */
+export function toLedgerError(err: unknown): LedgerError {
+  if (err instanceof LedgerError) return err;
+  const code = (err as { code?: string }).code || '';
+  if (code === '23514') return new LedgerError('insufficient_funds', 'Insufficient balance');
+  return new LedgerError('db_error', err instanceof Error ? err.message : String(err));
+}
+
+export const isRetryablePgError = (err: unknown) => RETRYABLE.has((err as { code?: string }).code || '');
+
+/**
  * Posts one balanced transaction atomically. Safe to retry with the same idempotencyKey:
  * the second call returns the first transaction and writes nothing.
  */
 export async function postTransaction(input: PostTransactionInput, pool: pg.Pool = getPool()): Promise<PostedTransaction> {
-  const merged = validate(input);
-
+  validate(input);
   for (let attempt = 0; ; attempt++) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-
-      const existing = await client.query<{ id: string }>(
-        'SELECT id FROM ledger_transactions WHERE idempotency_key = $1',
-        [input.idempotencyKey],
-      );
+      const existing = await client.query<{ id: string }>('SELECT id FROM ledger_transactions WHERE idempotency_key = $1', [
+        input.idempotencyKey,
+      ]);
       if (existing.rowCount) {
         await client.query('ROLLBACK');
         return { txId: existing.rows[0].id, created: false };
       }
-
-      // Resolve accounts, then lock them in id order so concurrent transfers never deadlock.
-      const rows: Array<{ id: string; ref: AccountRef; amount: bigint }> = [];
-      for (const { ref, amount } of merged.values()) {
-        rows.push({ id: await ensureAccountId(client, ref), ref, amount });
-      }
-      rows.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
-      await client.query('SELECT id FROM accounts WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE', [
-        rows.map((r) => r.id),
-      ]);
-
-      const tx = await client.query<{ id: string }>(
-        `INSERT INTO ledger_transactions (idempotency_key, type, reference, created_by)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (idempotency_key) DO NOTHING
-         RETURNING id`,
-        [input.idempotencyKey, input.type, JSON.stringify(input.reference || {}), input.createdBy],
-      );
-      if (!tx.rowCount) {
-        // Another request with the same key committed between our check and insert.
-        await client.query('ROLLBACK');
+      const txId = await postTransactionInClient(client, input);
+      await client.query('COMMIT');
+      return { txId, created: true };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (err instanceof LedgerError && err.code === 'duplicate') {
         const again = await pool.query<{ id: string }>('SELECT id FROM ledger_transactions WHERE idempotency_key = $1', [
           input.idempotencyKey,
         ]);
         return { txId: again.rows[0].id, created: false };
       }
-      const txId = tx.rows[0].id;
-
-      for (const r of rows) {
-        await client.query(
-          'INSERT INTO ledger_entries (tx_id, account_id, asset, amount) VALUES ($1, $2, $3, $4)',
-          [txId, r.id, r.ref.asset, r.amount.toString()],
-        );
-      }
-      await client.query('COMMIT');
-      return { txId, created: true };
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      const code = (err as { code?: string }).code || '';
-      if (RETRYABLE.has(code) && attempt < 4) continue;
-      if (code === '23514') {
-        // check_violation: a non-negative account would go below zero
-        throw new LedgerError('insufficient_funds', 'Insufficient balance');
-      }
-      if (err instanceof LedgerError) throw err;
-      throw new LedgerError('db_error', err instanceof Error ? err.message : String(err));
+      if (isRetryablePgError(err) && attempt < 4) continue;
+      throw toLedgerError(err);
     } finally {
       client.release();
     }

@@ -42,6 +42,7 @@ firebase deploy --only firestore:rules
 | --- | --- | --- |
 | Staking rewards | `POST /api/cron/distribute-epoch` | daily 00:05 UTC |
 | Ledger audit | `GET /api/cron/ledger-reconcile` | hourly |
+| Deposit scan + 24h-delay promotion | `GET /api/cron/payments-tick` | every minute |
 
 Both send `Authorization: Bearer <CRON_SECRET>`. The audit returns HTTP 409 if any asset does not sum to zero
 or any balance differs from its entries: alert on non-200.
@@ -51,3 +52,34 @@ Need an empty throwaway database:
 ```bash
 TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/sepex_test npm run test:ledger
 ```
+
+## 7. Withdrawal signer (separate service)
+The hot-wallet key must never live in the public web service. Deploy the signer on its own:
+```bash
+gcloud run deploy sepex-signer --source . --region=REGION --no-allow-unauthenticated \
+  --min-instances=1 --max-instances=1 --no-cpu-throttling \
+  --command=npm --args=run,worker:signer \
+  --add-cloudsql-instances=PROJECT:REGION:sepex-db \
+  --set-env-vars=HOT_WALLET_ADDRESS=UQ... \
+  --set-secrets=DATABASE_URL=sepex-database-url:latest,HOT_WALLET_MNEMONIC=hot-wallet-mnemonic:latest,TONCENTER_API_KEY=toncenter-key:latest
+```
+- `max-instances=1`: one signer only (the database also allows only one payout in flight).
+- Keep only a small float in the hot wallet (5-10% of assets). Refill it by hand from the cold multisig.
+- The hot wallet is a **V5R1** wallet; `HOT_WALLET_ADDRESS` must match the mnemonic or the signer refuses to start.
+
+## 8. Enabling deposits and withdrawals
+Everything starts disabled. After a small mainnet test, enable per asset in SQL:
+```sql
+UPDATE assets SET deposits_enabled = true, withdrawals_enabled = true WHERE code = 'TON';
+```
+Limits per asset (smallest units): `min_deposit`, `min_withdrawal`, `withdrawal_fee`,
+`daily_withdrawal_cap` (per user, rolling 24h) and `auto_approve_max` (above it an admin approves).
+
+Deposits are plain transfers with no memo or comment (commented transfers to unknown addresses
+get flagged as spam by Tonviewer and wallets). A deposit is credited to the user who verified the
+SENDING wallet with TON Connect. Deposits from a wallet nobody has verified yet wait as `unmatched`
+and are credited when the owner verifies that wallet. Deposits sent straight from a centralized
+exchange (Binance, OKX, ...) come from the exchange's wallet and can't be matched automatically.
+
+Withdrawals to a wallet the user proved with TON Connect (`ton_proof`) are paid right away; other
+addresses wait 24 hours. Failed payouts never refund automatically: the admin queue shows them.

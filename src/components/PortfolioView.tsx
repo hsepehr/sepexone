@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { CheckCircle2, Coins, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
+import { FundsPanel } from './FundsPanel';
 import { t } from '../i18n/translations';
 
 function fmtPaisa(val: number, maxDecimals = 4): string {
@@ -106,6 +107,8 @@ export function PortfolioView() {
           </button>
         </div>
       </div>
+
+      <FundsPanel />
 
       {/* Summary KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

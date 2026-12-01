@@ -1,0 +1,90 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { authedGet, authedPost } from '../firebase';
+
+interface Row {
+  id: string;
+  uid: string;
+  asset: string;
+  amount: string;
+  netAmount: string;
+  toAddress: string;
+  toVerified: boolean;
+  status: string;
+  error: string | null;
+  createdAt: string;
+}
+
+/** Admin queue for withdrawals that need a human: large amounts (review) and signer failures. */
+export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
+  const [status, setStatus] = useState<'review' | 'failed' | 'pending_delay'>('review');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(async () => {
+    const r = await authedGet<{ withdrawals: Row[] }>(`/api/admin/withdrawals?status=${status}`);
+    if (r.ok) setRows(r.data.withdrawals || []);
+    else setMsg(r.data.error || 'Could not load');
+  }, [status]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const decide = async (id: string, action: 'approve' | 'reject' | 'mark_paid') => {
+    let txHash: string | undefined;
+    if (action === 'mark_paid') {
+      txHash = window.prompt(fa ? 'هش تراکنش پرداخت دستی' : 'Manual payout tx hash') || undefined;
+      if (!txHash) return;
+    }
+    const note = action === 'reject' ? window.prompt(fa ? 'دلیل رد' : 'Reason') || '' : '';
+    const r = await authedPost(`/api/admin/withdrawals/${encodeURIComponent(id)}/decision`, { action, note, txHash });
+    setMsg(r.ok ? (fa ? 'ثبت شد.' : 'Saved.') : r.data.error || 'Failed');
+    void load();
+  };
+
+  return (
+    <section className="p-5 bg-[#111827] border border-slate-800 rounded-xl space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-white">{fa ? 'صف برداشت‌ها (ادمین)' : 'Withdrawal queue (admin)'}</h2>
+        <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="px-2 py-1 bg-slate-900 border border-slate-700 rounded text-xs text-white">
+          <option value="review">{fa ? 'نیاز به تأیید' : 'Needs approval'}</option>
+          <option value="failed">{fa ? 'خطای پرداخت' : 'Failed payouts'}</option>
+          <option value="pending_delay">{fa ? 'در تأخیر ۲۴ ساعته' : 'In 24h delay'}</option>
+        </select>
+      </div>
+      {status === 'failed' && (
+        <p className="text-[11px] text-amber-300">
+          {fa
+            ? 'قبل از «تأیید دوباره»، کیف پول گرم را در tonviewer بررسی کنید که پرداخت انجام نشده باشد؛ وگرنه «پرداخت‌شده» بزنید.'
+            : 'Before "Approve again", check the hot wallet on tonviewer that the payout did NOT happen; otherwise use "Mark paid".'}
+        </p>
+      )}
+      {msg && <p className="text-xs text-slate-300">{msg}</p>}
+      <table className="w-full text-xs">
+        <tbody>
+          {rows.length === 0 && (
+            <tr>
+              <td className="py-2 text-slate-500">{fa ? 'موردی نیست.' : 'Nothing here.'}</td>
+            </tr>
+          )}
+          {rows.map((w) => (
+            <tr key={w.id} className="border-t border-slate-800 text-slate-200">
+              <td className="py-2 font-mono-num">{w.id}</td>
+              <td className="py-2">{w.asset}</td>
+              <td className="py-2 font-mono-num">{w.amount}</td>
+              <td className="py-2 font-mono-num">{w.toAddress.slice(0, 8)}… {w.toVerified ? '✓' : ''}</td>
+              <td className="py-2 text-rose-300">{w.error || ''}</td>
+              <td className="py-2 text-end space-x-2 whitespace-nowrap">
+                <button type="button" onClick={() => decide(w.id, 'approve')} className="text-emerald-300 cursor-pointer">{fa ? 'تأیید' : 'Approve'}</button>
+                <button type="button" onClick={() => decide(w.id, 'reject')} className="text-rose-300 cursor-pointer">{fa ? 'رد و بازگشت' : 'Reject & refund'}</button>
+                {w.status === 'failed' && (
+                  <button type="button" onClick={() => decide(w.id, 'mark_paid')} className="text-sky-300 cursor-pointer">{fa ? 'پرداخت‌شده' : 'Mark paid'}</button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
