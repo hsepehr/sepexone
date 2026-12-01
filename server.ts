@@ -6,8 +6,10 @@ import { Address, beginCell, Cell, toNano } from '@ton/core';
 import { JVault, ToncenterProvider, fromUnits as jvaultFromUnits, toTonConnectRequest, toUnits as jvaultToUnits } from '@jvault/sdk';
 import dotenv from 'dotenv';
 import express, { type Request, type Response } from 'express';
-import { getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
+import { cert, getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp, type AppOptions } from 'firebase-admin/app';
 import { FieldValue, getFirestore as getAdminFirestore, type Firestore as AdminFirestore } from 'firebase-admin/firestore';
+import { registerSecureRoutes } from './server/secureRoutes.ts';
+import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
 
 dotenv.config();
 
@@ -26,7 +28,15 @@ function getAdminFirestoreDb(): AdminFirestore {
   if (!cfg.projectId || cfg.projectId === 'remixed-project-id') {
     throw new Error('Firebase projectId is not configured in firebase-applet-config.json');
   }
-  const app = getAdminApps().length ? getAdminApp() : initializeAdminApp({ projectId: cfg.projectId });
+  // Custom tokens (Telegram / email login) must be signed by a service account:
+  //  - FIREBASE_SERVICE_ACCOUNT_JSON: full service-account key JSON (simplest), or
+  //  - FIREBASE_SERVICE_ACCOUNT_EMAIL: runtime account with roles/iam.serviceAccountTokenCreator (no key file).
+  const options: AppOptions = { projectId: cfg.projectId };
+  const saJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (saJson) options.credential = cert(JSON.parse(saJson));
+  const saEmail = (process.env.FIREBASE_SERVICE_ACCOUNT_EMAIL || '').trim();
+  if (saEmail) options.serviceAccountId = saEmail;
+  const app = getAdminApps().length ? getAdminApp() : initializeAdminApp(options);
   if (cfg.firestoreDatabaseId && cfg.firestoreDatabaseId !== '(default)') {
     return getAdminFirestore(app, cfg.firestoreDatabaseId);
   }
@@ -132,33 +142,6 @@ async function fetchJsonWithTimeout(url: string, init?: RequestInit, timeoutMs =
   } finally {
     clearTimeout(timer);
   }
-}
-
-function verifyTelegramInitData(initData: string, botToken: string): { valid: boolean; user?: Record<string, unknown>; reason?: string } {
-  if (!initData) {
-    return { valid: false, reason: 'Missing initData' };
-  }
-  const params = new URLSearchParams(initData);
-  const hash = params.get('hash');
-  if (!hash) {
-    return { valid: false, reason: 'Missing hash in initData' };
-  }
-  params.delete('hash');
-  const dataCheckString = Array.from(params.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${k}=${v}`)
-    .join('\n');
-
-  const secretKey = crypto.createHmac('sha256', 'WebAppData').update(botToken).digest();
-  const computedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
-
-  if (computedHash !== hash) {
-    return { valid: false, reason: 'Invalid Telegram HMAC signature' };
-  }
-
-  const userRaw = params.get('user');
-  const user = userRaw ? (JSON.parse(userRaw) as Record<string, unknown>) : undefined;
-  return { valid: true, user };
 }
 
 async function rpcCall(rpcUrl: string, method: string, params: unknown[]): Promise<string> {
@@ -351,29 +334,10 @@ async function createApp() {
     );
   });
 
-  // Telegram Mini App initData verification
-  app.post('/api/auth/telegram', (req: Request, res: Response) => {
-    const { initData } = req.body as { initData?: string };
-    const botToken = process.env.TELEGRAM_BOT_TOKEN;
-    if (!initData) {
-      res.status(400).json({ verified: false, error: 'Missing Telegram initData payload' });
-      return;
-    }
-    if (!botToken) {
-      res.status(503).json({
-        verified: false,
-        needsBotToken: true,
-        error: 'TELEGRAM_BOT_TOKEN is not configured on the server yet.',
-      });
-      return;
-    }
-    const result = verifyTelegramInitData(initData, botToken);
-    if (!result.valid) {
-      res.status(401).json({ verified: false, error: result.reason });
-      return;
-    }
-    res.json({ verified: true, telegramUser: result.user });
-  });
+  // Auth (Telegram) and value-moving staking routes live in server/secureRoutes.ts
+  registerSecureRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerLedgerRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  await initLedger();
 
   // Real TON + ALL Jetton Wallet Balances via Toncenter v2/v3 + TonAPI + STON.fi asset enrichment
   app.get('/api/balances/ton/:address', async (req: Request, res: Response) => {

@@ -42,6 +42,14 @@ service cloud.firestore {
       );
     }
 
+    // telegramId may only be set from a server-issued Telegram session (custom claim),
+    // or kept unchanged. Prevents users from claiming someone else's Telegram account.
+    function telegramIdIsVerified() {
+      return !('telegramId' in incoming())
+        || (resource != null && ('telegramId' in resource.data) && incoming().telegramId == resource.data.telegramId)
+        || incoming().telegramId == request.auth.token.get('telegramId', '');
+    }
+
     // --- Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt'])
@@ -382,6 +390,7 @@ service cloud.firestore {
         && isValidUserProfile(incoming())
         && incoming().uid == request.auth.uid
         && incoming().role == 'user'
+        && telegramIdIsVerified()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
@@ -395,6 +404,7 @@ service cloud.firestore {
           (
             isOwner(userId)
             && incoming().role == existing().role
+            && telegramIdIsVerified()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'evmAddress', 'tonAddress', 'orderlyAccountId',
               'telegramId', 'authProviders', 'updatedAt'
@@ -543,17 +553,8 @@ service cloud.firestore {
     match /staking_positions/{positionId} {
       allow get: if isValidId(positionId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
-      allow create: if isValidId(positionId)
-        && isVerifiedUser()
-        && isValidStakingPosition(incoming())
-        && incoming().id == positionId
-        && incoming().uid == request.auth.uid
-        && incoming().accruedRewardPaisa == 0
-        && incoming().claimedRewardPaisa == 0
-        && incoming().status == 'active'
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && existsAfter(/databases/$(database)/documents/stake_ledger/$(positionId));
+      // Created only by the server (Admin SDK) after on-chain / balance verification.
+      allow create: if false;
       allow update: if isValidId(positionId)
         && isAdmin()
         && isValidStakingPosition(incoming())
@@ -567,15 +568,8 @@ service cloud.firestore {
     match /stake_ledger/{positionId} {
       allow get: if isValidId(positionId);
       allow list: if true;
-      allow create: if isValidId(positionId)
-        && isVerifiedUser()
-        && isValidStakeLedger(incoming())
-        && incoming().id == positionId
-        && incoming().status == 'active'
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && getAfter(/databases/$(database)/documents/staking_positions/$(positionId)).data.uid == request.auth.uid
-        && getAfter(/databases/$(database)/documents/staking_positions/$(positionId)).data.effectivePower == incoming().effectivePower;
+      // Created only by the server (Admin SDK) after on-chain / balance verification.
+      allow create: if false;
       allow update: if isValidId(positionId)
         && isAdmin()
         && isValidStakeLedger(incoming())
@@ -601,15 +595,8 @@ service cloud.firestore {
     match /staking_withdrawals/{withdrawalId} {
       allow get: if isValidId(withdrawalId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
-      allow create: if isValidId(withdrawalId)
-        && isVerifiedUser()
-        && isValidStakingWithdrawal(incoming())
-        && incoming().id == withdrawalId
-        && incoming().uid == request.auth.uid
-        && incoming().status == 'pending'
-        && canCreateWithdrawalForPosition(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+      // Created only by the server (Admin SDK) after on-chain / balance verification.
+      allow create: if false;
       allow update: if isValidId(withdrawalId)
         && isAdmin()
         && isValidStakingWithdrawal(incoming())
@@ -621,6 +608,15 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(withdrawalId) && isAdmin();
     }
+
+    // Server-issued deposit intents (written by Admin SDK only). Owners may read their own.
+    match /staking_deposit_intents/{intentId} {
+      allow get: if isValidId(intentId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    // auth_email_otps and staking_deposit_txs are server-only: covered by the deny-all rule above.
 
     match /staking_reward_logs/{logId} {
       allow get: if isValidId(logId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
