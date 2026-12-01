@@ -16,9 +16,9 @@ import { createProofPayload, verifyTonProof, type TonProofInput } from '../chain
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import {
+  claimUnmatchedDeposits,
   detectJettonDeposit,
   detectTonDeposit,
-  getOrCreateDepositMemo,
   loadAssets,
   recordDeposit,
   scanDeposits,
@@ -186,36 +186,33 @@ function tonTx(opts: { hash?: string; lt: bigint; source?: string | null; value:
   };
 }
 
-describe('deposits', () => {
-  test('each user gets one stable memo', async () => {
-    const a = await getOrCreateDepositMemo(pool, 'dep_user');
-    const b = await getOrCreateDepositMemo(pool, 'dep_user');
-    assert.equal(a, b);
-    assert.match(a, /^SX[A-Z2-7]{10}$/);
-  });
+describe('deposits (plain transfers, no memo)', () => {
+  async function link(uid: string, addr: Address) {
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ($1, 'TON', $2)`, [uid, addr.toRawString()]);
+  }
 
-  test('detection ignores bounced, failed, external and non-comment messages', () => {
+  test('detection: plain transfers count; bounced, failed, external and op-coded messages do not', () => {
     assert.equal(detectTonDeposit(tonTx({ lt: 1n, value: TON, bounced: true })), null);
     assert.equal(detectTonDeposit(tonTx({ lt: 1n, value: TON, ok: false })), null);
     assert.equal(detectTonDeposit(tonTx({ lt: 1n, value: TON, source: null })), null);
     assert.equal(detectTonDeposit(tonTx({ lt: 1n, value: TON, body: beginCell().storeUint(0x7362d09c, 32).endCell() })), null);
-    const d = detectTonDeposit(tonTx({ lt: 5n, value: 2n * TON, body: buildTextComment('SXAAAAAAAAAA') }));
+    const sender = randomAddress();
+    const d = detectTonDeposit(tonTx({ lt: 5n, value: 2n * TON, source: sender.toString() }));
     assert.equal(d?.amount, 2n * TON);
-    assert.equal(d?.memo, 'SXAAAAAAAAAA');
+    assert.equal(d?.from, sender.toRawString(), 'sender is normalised to raw form');
+    // A comment, if a user adds one anyway, is simply ignored.
+    assert.ok(detectTonDeposit(tonTx({ lt: 6n, value: TON, body: buildTextComment('hello') })));
   });
 
-  test('a deposit is credited exactly once; unknown memo and dust are not credited', async () => {
-    const memo = await getOrCreateDepositMemo(pool, 'alice');
+  test('a deposit from a verified wallet is credited exactly once', async () => {
+    const wallet = randomAddress();
+    await link('alice', wallet);
     const assets = await loadAssets(pool);
-    const tx = tonTx({ lt: 10n, value: 3n * TON, body: buildTextComment(memo) });
-    const d = detectTonDeposit(tx)!;
+    const d = detectTonDeposit(tonTx({ lt: 10n, value: 3n * TON, source: wallet.toRawString() }))!;
     assert.equal(await recordDeposit(pool, d, assets), 'credited');
     assert.equal(await recordDeposit(pool, d, assets), 'already_recorded');
     assert.equal(await getBalance(userAccount('alice', 'TON'), pool), 3n * TON);
-
-    const unknown = detectTonDeposit(tonTx({ lt: 11n, value: TON, body: buildTextComment('SXZZZZZZZZZZ') }))!;
-    assert.equal(await recordDeposit(pool, unknown, assets), 'unmatched');
-    const dust = detectTonDeposit(tonTx({ lt: 12n, value: 1000n, body: buildTextComment(memo) }))!;
+    const dust = detectTonDeposit(tonTx({ lt: 12n, value: 1000n, source: wallet.toRawString() }))!;
     assert.equal(await recordDeposit(pool, dust, assets), 'below_minimum');
     const paisa = { ...d, txHash: 'p1', asset: 'PAISA', amount: 1000n * TON };
     assert.equal(await recordDeposit(pool, paisa, assets), 'disabled_asset');
@@ -223,17 +220,31 @@ describe('deposits', () => {
     await healthy();
   });
 
-  test('scanner reads TON and jetton wallets, credits once, and keeps its cursor', async () => {
-    const memo = await getOrCreateDepositMemo(pool, 'bob');
+  test('a deposit from an unknown wallet waits, then is credited when its owner verifies it', async () => {
+    const wallet = randomAddress();
+    const assets = await loadAssets(pool);
+    const d = detectTonDeposit(tonTx({ lt: 20n, value: 4n * TON, source: wallet.toRawString() }))!;
+    assert.equal(await recordDeposit(pool, d, assets), 'unmatched');
+    assert.equal(await getBalance(userAccount('late', 'TON'), pool), 0n);
+    await link('late', wallet);
+    assert.equal(await claimUnmatchedDeposits(pool, 'late', wallet.toRawString()), 1);
+    assert.equal(await claimUnmatchedDeposits(pool, 'late', wallet.toRawString()), 0, 'never twice');
+    assert.equal(await getBalance(userAccount('late', 'TON'), pool), 4n * TON);
+    // Another user verifying a different wallet can't claim it.
+    assert.equal(await claimUnmatchedDeposits(pool, 'mallory', randomAddress().toRawString()), 0);
+    await healthy();
+  });
+
+  test('scanner reads TON and jetton wallets, credits by sender, and keeps its cursor', async () => {
+    const wallet = randomAddress();
+    await link('bob', wallet);
     const depositAddr = randomAddress();
     const ourUsdtWallet = randomAddress();
-    const tonTxs = [tonTx({ lt: 100n, value: 5n * TON, body: buildTextComment(memo) })];
-    const usdtBody = buildInternalTransfer({ queryId: 1n, amount: 25_000_000n, from: randomAddress(), comment: memo });
+    const tonTxs = [tonTx({ lt: 100n, value: 5n * TON, source: wallet.toRawString() })];
+    const usdtBody = buildInternalTransfer({ queryId: 1n, amount: 25_000_000n, from: wallet });
     const jettonTxs = [tonTx({ lt: 200n, value: 1n, body: usdtBody })];
-    let calls = 0;
     const fake = new TonClient({
       fetchJson: async (u) => {
-        calls++;
         if (u.includes('runGetMethod')) {
           return { exit_code: 0, stack: [{ type: 'slice', value: beginCell().storeAddress(ourUsdtWallet).endCell().toBoc().toString('base64') }] };
         }
@@ -248,7 +259,6 @@ describe('deposits', () => {
     assert.equal(r1.outcomes.credited, 2);
     const r2 = await scanDeposits(pool, fake, depositAddr);
     assert.equal(r2.scanned, 0, 'cursor must skip already processed transactions');
-    assert.ok(calls > 0);
     assert.equal(await getBalance(userAccount('bob', 'TON'), pool), 5n * TON);
     assert.equal(await getBalance(userAccount('bob', 'USDT'), pool), 25_000_000n);
     await healthy();
@@ -258,6 +268,7 @@ describe('deposits', () => {
     const fakeBody = buildJettonTransfer({ queryId: 1n, amount: 10n ** 12n, destination: randomAddress(), responseAddress: randomAddress() });
     assert.equal(detectJettonDeposit(tonTx({ lt: 1n, value: 1n, body: fakeBody }), 'USDT'), null);
   });
+
 });
 
 /* ------------------------------------------------------------------ */
@@ -388,6 +399,8 @@ describe('signer', () => {
     // The signed message really pays the destination the net amount.
     const ext = loadMessage(Cell.fromBase64(row.signed_boc).beginParse());
     assert.ok(ext.info.dest && (ext.info.dest as Address).equals(hot.address));
+    // No comment anywhere in the signed payout: the only text would be our old "withdrawal" note.
+    assert.ok(!Buffer.from(row.signed_boc, 'base64').toString('latin1').includes('withdrawal'), 'payout must be comment-free');
 
     // While in flight, the second payout must wait.
     assert.equal(await signerTick({ pool, client, hot, log: () => {} }), 'waiting');

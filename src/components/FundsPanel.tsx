@@ -57,10 +57,12 @@ export function FundsPanel() {
   const fa = language === 'fa';
   const [tonConnectUI] = useTonConnectUI();
 
-  const [depositInfo, setDepositInfo] = useState<{ address: string; memo: string; assets: AssetInfo[] } | null>(null);
+  const [depositInfo, setDepositInfo] = useState<{ address: string; assets: AssetInfo[] } | null>(null);
+  const [depAsset, setDepAsset] = useState('TON');
+  const [depAmount, setDepAmount] = useState('');
   const [wdAssets, setWdAssets] = useState<AssetInfo[]>([]);
   const [balances, setBalances] = useState<BalanceRow[]>([]);
-  const [wallets, setWallets] = useState<Array<{ address: string }>>([]);
+  const [wallets, setWallets] = useState<Array<{ address: string; raw: string }>>([]);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -80,10 +82,10 @@ export function FundsPanel() {
   const load = useCallback(async () => {
     if (!user) return;
     const [dep, cfg, bal, wl, wds] = await Promise.all([
-      authedGet<{ address: string; memo: string; assets: AssetInfo[] }>('/api/deposit/info'),
+      authedGet<{ address: string; assets: AssetInfo[] }>('/api/deposit/info'),
       authedGet<{ assets: AssetInfo[] }>('/api/withdrawal/config'),
       authedGet<{ balances: BalanceRow[] }>('/api/ledger/balances'),
-      authedGet<{ wallets: Array<{ address: string }> }>('/api/wallet/links'),
+      authedGet<{ wallets: Array<{ address: string; raw: string }> }>('/api/wallet/links'),
       authedGet<{ withdrawals: Withdrawal[] }>('/api/withdrawals'),
     ]);
     if (dep.status === 503) {
@@ -170,6 +172,43 @@ export function FundsPanel() {
     }
   };
 
+  const connectedWallet = tonConnectUI.account?.address || '';
+  const connectedIsVerified = useMemo(() => {
+    if (!connectedWallet) return false;
+    // TON Connect reports the raw form "0:abcd..."; the API returns the same raw form.
+    return wallets.some((w) => w.raw.toLowerCase() === connectedWallet.toLowerCase());
+  }, [connectedWallet, wallets]);
+
+  const depositFromWallet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    if (!connectedWallet) {
+      await verifyWallet();
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await authedPost<{ message?: { address: string; amount: string; payload?: string } }>('/api/deposit/prepare', {
+        asset: depAsset,
+        amount: depAmount,
+        walletAddress: connectedWallet,
+      });
+      if (!r.ok || !r.data.message) throw new Error(r.data.error || 'Could not prepare deposit');
+      await tonConnectUI.sendTransaction({ validUntil: Math.floor(Date.now() / 1000) + 300, messages: [r.data.message] });
+      setNotice(
+        fa
+          ? 'انتقال عادی امضا شد. بعد از ثبت روی شبکه TON (معمولاً کمتر از یک دقیقه) به موجودی شما اضافه می‌شود.'
+          : 'Plain transfer signed. It is credited once TON confirms it (usually under a minute).',
+      );
+      setDepAmount('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const cancel = async (id: string) => {
     const r = await authedPost(`/api/withdrawals/${encodeURIComponent(id)}/cancel`, {});
     if (!r.ok) setError(r.data.error || 'Cancel failed');
@@ -247,22 +286,31 @@ export function FundsPanel() {
           </h3>
           {depositInfo ? (
             <>
-              <div className="space-y-1">
-                <div className="text-[11px] text-slate-400">{fa ? 'آدرس واریز' : 'Deposit address'}</div>
+              <form onSubmit={depositFromWallet} className="space-y-2">
+                <div className="flex gap-2">
+                  <select value={depAsset} onChange={(e) => setDepAsset(e.target.value)} className="px-2 py-2 bg-slate-900 border border-slate-700 rounded text-xs text-white">
+                    {depositInfo.assets.map((a) => (
+                      <option key={a.code} value={a.code}>{a.code}</option>
+                    ))}
+                  </select>
+                  <input value={depAmount} onChange={(e) => setDepAmount(e.target.value)} inputMode="decimal" required placeholder={fa ? 'مقدار' : 'Amount'} className="flex-1 min-w-0 px-3 py-2 bg-slate-900 border border-slate-700 rounded text-xs text-white font-mono-num" />
+                </div>
+                <button type="submit" disabled={busy || !depositInfo.assets.length} className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold rounded cursor-pointer">
+                  {connectedIsVerified
+                    ? fa ? 'واریز از کیف پول وصل‌شده' : 'Deposit from connected wallet'
+                    : fa ? 'اول کیف پول را وصل و تأیید کنید' : 'Connect & verify your wallet first'}
+                </button>
+              </form>
+              <div className="space-y-1 pt-1">
+                <div className="text-[11px] text-slate-400">{fa ? 'یا انتقال دستی به آدرس صرافی' : 'Or send manually to the exchange address'}</div>
                 <button type="button" onClick={() => copy(depositInfo.address)} className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-900 border border-slate-700 rounded text-xs font-mono-num text-slate-100 break-all text-start cursor-pointer">
                   {depositInfo.address} <Copy className="w-3.5 h-3.5 shrink-0" />
                 </button>
               </div>
-              <div className="space-y-1">
-                <div className="text-[11px] text-slate-400">{fa ? 'کد واریز (Memo / Comment) شما' : 'Your deposit memo (comment)'}</div>
-                <button type="button" onClick={() => copy(depositInfo.memo)} className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-900 border border-amber-500/50 rounded text-base font-mono-num tracking-widest text-amber-200 cursor-pointer">
-                  {depositInfo.memo} <Copy className="w-3.5 h-3.5 shrink-0" />
-                </button>
-              </div>
-              <p className="text-[11px] text-amber-300 leading-relaxed">
+              <p className="text-[11px] text-slate-300 leading-relaxed">
                 {fa
-                  ? 'حتماً این کد را در بخش Comment/Memo تراکنش بنویسید. واریز بدون کد به حساب شما نمی‌رسد و باید با پشتیبانی پیگیری شود.'
-                  : 'Always put this code in the transfer comment/memo. Deposits without it are not credited automatically.'}
+                  ? 'انتقال عادی است و به memo یا comment نیاز ندارد. واریز از روی کیف پول فرستنده شناخته می‌شود، پس فقط از کیف پولی بفرستید که با امضا تأیید کرده‌اید. اگر از کیف پول تأییدنشده فرستادید، بعد از تأیید همان کیف پول خودکار به حسابتان می‌آید.'
+                  : 'A normal transfer, no memo or comment needed. Deposits are recognised by the sending wallet, so send from a wallet you verified. If you sent from a wallet you have not verified yet, verify it and the deposit is credited automatically.'}
               </p>
               <p className="text-[11px] text-slate-400">
                 {fa ? 'دارایی‌های قابل واریز: ' : 'Accepted: '}

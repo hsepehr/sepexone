@@ -1,40 +1,21 @@
 /**
  * On-chain deposit scanner (TON + jettons) that credits the internal ledger.
  *
- * Users send funds to ONE deposit address with their personal memo as the comment.
- *  - TON:     incoming internal message to the deposit wallet, text comment = memo.
+ * Deposits are plain, normal transfers: NO memo / comment (explorers and wallets flag commented
+ * transfers to unknown addresses as spam). The user is identified by the SENDER wallet, which
+ * must be one of the wallets they proved with TON Connect ton_proof (wallet_links).
+ *  - TON:     incoming internal message to the deposit wallet; sender = message source.
  *  - Jettons: incoming internal_transfer to OUR jetton wallet (address asked from the master
- *             contract), forward_payload comment = memo. Fake jettons can't reach that wallet.
+ *             contract); sender = the `from` owner field. Fake jettons can't reach that wallet.
+ * A deposit from a wallet that is not verified yet is kept as `unmatched` and is credited
+ * automatically when its owner verifies that wallet (proving ownership of the sender).
  * Each chain tx is credited at most once (ledger idempotency key + UNIQUE row).
  */
-import crypto from 'node:crypto';
 import { Address } from '@ton/core';
 import type pg from 'pg';
 import { LedgerError, postTransaction, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { TonClient, txSucceeded, type V3Transaction } from '../chain/tonClient.ts';
-import { bodyOpcode, parseInternalTransfer, parseTextComment } from './tonPayloads.ts';
-
-const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
-export function newMemo(): string {
-  const bytes = crypto.randomBytes(10);
-  let out = 'SX';
-  for (let i = 0; i < 10; i++) out += BASE32[bytes[i] & 31];
-  return out;
-}
-
-export async function getOrCreateDepositMemo(pool: pg.Pool, uid: string): Promise<string> {
-  for (let i = 0; i < 5; i++) {
-    const found = await pool.query<{ memo: string }>('SELECT memo FROM deposit_memos WHERE uid = $1', [uid]);
-    if (found.rowCount) return found.rows[0].memo;
-    try {
-      await pool.query('INSERT INTO deposit_memos (uid, memo) VALUES ($1, $2) ON CONFLICT (uid) DO NOTHING', [uid, newMemo()]);
-    } catch (err) {
-      if ((err as { code?: string }).code !== '23505') throw err; // memo collision: try again
-    }
-  }
-  throw new Error('Could not allocate a deposit memo');
-}
+import { bodyOpcode, parseInternalTransfer } from './tonPayloads.ts';
 
 export interface AssetRow {
   code: string;
@@ -64,8 +45,8 @@ export interface DetectedDeposit {
   lt: bigint;
   asset: string;
   amount: bigint;
+  /** Raw sender wallet address ("0:..."). */
   from: string | null;
-  memo: string | null;
 }
 
 export type DepositOutcome = 'credited' | 'unmatched' | 'below_minimum' | 'disabled_asset' | 'already_recorded';
@@ -81,8 +62,8 @@ export async function recordDeposit(pool: pg.Pool, d: DetectedDeposit, assets: A
 
   const asset = assets.find((a) => a.code === d.asset);
   let uid: string | null = null;
-  if (d.memo) {
-    const m = await pool.query<{ uid: string }>('SELECT uid FROM deposit_memos WHERE memo = $1', [d.memo.toUpperCase()]);
+  if (d.from) {
+    const m = await pool.query<{ uid: string }>(`SELECT uid FROM wallet_links WHERE chain = 'TON' AND address = $1`, [d.from]);
     uid = m.rows[0]?.uid || null;
   }
 
@@ -99,7 +80,7 @@ export async function recordDeposit(pool: pg.Pool, d: DetectedDeposit, assets: A
         idempotencyKey: `deposit:TON:${d.asset}:${d.txHash}`,
         type: 'deposit',
         createdBy: 'deposit-scanner',
-        reference: { chain: 'TON', txHash: d.txHash, lt: d.lt.toString(), from: d.from, memo: d.memo },
+        reference: { chain: 'TON', txHash: d.txHash, lt: d.lt.toString(), from: d.from },
         legs: [
           { account: SYSTEM.deposits(d.asset), amount: -d.amount },
           { account: userAccount(uid, d.asset), amount: d.amount },
@@ -111,10 +92,10 @@ export async function recordDeposit(pool: pg.Pool, d: DetectedDeposit, assets: A
   }
 
   const ins = await pool.query(
-    `INSERT INTO chain_deposits (chain, tx_hash, lt, asset, amount, from_address, memo, uid, status, ledger_tx_id)
-     VALUES ('TON', $1, $2, $3, $4, $5, $6, $7, $8, $9)
+    `INSERT INTO chain_deposits (chain, tx_hash, lt, asset, amount, from_address, uid, status, ledger_tx_id)
+     VALUES ('TON', $1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (chain, tx_hash, asset) DO NOTHING`,
-    [d.txHash, d.lt.toString(), d.asset, d.amount.toString(), d.from, d.memo, uid, status, ledgerTxId],
+    [d.txHash, d.lt.toString(), d.asset, d.amount.toString(), d.from, uid, status, ledgerTxId],
   );
   return ins.rowCount ? status : 'already_recorded';
 }
@@ -129,9 +110,18 @@ export function detectTonDeposit(tx: V3Transaction): DetectedDeposit | null {
   if (value <= 0n) return null;
   const body = m.message_content?.body;
   // Messages with a non-zero op (jetton notifications, excesses, ...) are not TON deposits.
-  if (body && bodyOpcode(body) !== null && bodyOpcode(body) !== 0) return null;
-  const memo = parseTextComment(body);
-  return { txHash: tx.hash, lt: BigInt(tx.lt), asset: 'TON', amount: value, from: m.source, memo };
+  // A plain transfer has an empty body (or op 0 with an optional comment, which we ignore).
+  if (body) {
+    const op = bodyOpcode(body);
+    if (op !== null && op !== 0) return null;
+  }
+  let from: string;
+  try {
+    from = Address.parse(m.source).toRawString();
+  } catch {
+    return null;
+  }
+  return { txHash: tx.hash, lt: BigInt(tx.lt), asset: 'TON', amount: value, from };
 }
 
 export function detectJettonDeposit(tx: V3Transaction, asset: string): DetectedDeposit | null {
@@ -139,15 +129,43 @@ export function detectJettonDeposit(tx: V3Transaction, asset: string): DetectedD
   if (!m || !m.source || m.bounced) return null;
   if (!txSucceeded(tx)) return null;
   const it = parseInternalTransfer(m.message_content?.body);
-  if (!it || it.amount <= 0n) return null;
-  return {
-    txHash: tx.hash,
-    lt: BigInt(tx.lt),
-    asset,
-    amount: it.amount,
-    from: it.from ? it.from.toRawString() : null,
-    memo: it.comment,
-  };
+  if (!it || it.amount <= 0n || !it.from) return null;
+  return { txHash: tx.hash, lt: BigInt(tx.lt), asset, amount: it.amount, from: it.from.toRawString() };
+}
+
+/**
+ * Credits deposits that arrived from `address` before the user verified it.
+ * Safe because ton_proof has just proven the user controls the sending wallet.
+ */
+export async function claimUnmatchedDeposits(pool: pg.Pool, uid: string, addressRaw: string): Promise<number> {
+  const rows = await pool.query<{ id: string; tx_hash: string; asset: string; amount: string }>(
+    `SELECT d.id, d.tx_hash, d.asset, d.amount::text FROM chain_deposits d JOIN assets a ON a.code = d.asset
+      WHERE d.status = 'unmatched' AND d.from_address = $1 AND a.deposits_enabled AND d.amount >= a.min_deposit
+      ORDER BY d.id`,
+    [addressRaw],
+  );
+  let credited = 0;
+  for (const r of rows.rows) {
+    const posted = await postTransaction(
+      {
+        idempotencyKey: `deposit:TON:${r.asset}:${r.tx_hash}`,
+        type: 'deposit',
+        createdBy: 'wallet-verification',
+        reference: { chain: 'TON', txHash: r.tx_hash, from: addressRaw, claimedAfterVerification: true },
+        legs: [
+          { account: SYSTEM.deposits(r.asset), amount: -BigInt(r.amount) },
+          { account: userAccount(uid, r.asset), amount: BigInt(r.amount) },
+        ],
+      },
+      pool,
+    );
+    const upd = await pool.query(
+      `UPDATE chain_deposits SET status = 'credited', uid = $2, ledger_tx_id = $3 WHERE id = $1 AND status = 'unmatched'`,
+      [r.id, uid, posted.txId],
+    );
+    credited += upd.rowCount || 0;
+  }
+  return credited;
 }
 
 /* ------------------------------ scanning ------------------------------ */

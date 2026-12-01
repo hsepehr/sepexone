@@ -17,7 +17,7 @@ import { mnemonicToPrivateKey, type KeyPair } from '@ton/crypto';
 import { WalletContractV5R1 } from '@ton/ton';
 import type pg from 'pg';
 import { TonClient, txSucceeded } from '../chain/tonClient.ts';
-import { buildJettonTransfer, buildTextComment } from './tonPayloads.ts';
+import { buildJettonTransfer } from './tonPayloads.ts';
 import { completeWithdrawal, failWithdrawal, type WithdrawalRow } from './withdrawals.ts';
 
 const MESSAGE_TTL_SECONDS = 120;
@@ -52,9 +52,9 @@ export async function buildPayoutMessage(
   client: TonClient,
 ): Promise<MessageRelaxed> {
   const to = Address.parseRaw(w.to_address);
-  const comment = `Sepex One withdrawal ${w.public_id}`;
+  // Plain transfers, no comment: commented transfers get flagged as spam by explorers/wallets.
   if (asset.code === 'TON') {
-    return internal({ to, value: BigInt(w.net_amount), bounce: false, body: buildTextComment(comment) });
+    return internal({ to, value: BigInt(w.net_amount), bounce: false });
   }
   if (!asset.contract_address) throw new Error(`Asset ${asset.code} has no jetton master`);
   const hotJettonWallet = await client.jettonWalletOf(Address.parse(asset.contract_address), hot.address);
@@ -67,7 +67,6 @@ export async function buildPayoutMessage(
       amount: BigInt(w.net_amount),
       destination: to,
       responseAddress: hot.address,
-      comment,
     }),
   });
 }

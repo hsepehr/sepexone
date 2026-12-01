@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Address } from '@ton/core';
+import { Address, toNano } from '@ton/core';
 import type { Express, Request, Response } from 'express';
 import { getApp as getAdminApp } from 'firebase-admin/app';
 import { getFirestore as getAdminFs } from 'firebase-admin/firestore';
@@ -8,10 +8,13 @@ import { TonClient } from '../chain/tonClient.ts';
 import { createProofPayload, verifyTonProof, type TonProofInput } from '../chain/tonProof.ts';
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
-import { getOrCreateDepositMemo, loadAssets, scanDeposits } from './deposits.ts';
+
+import { claimUnmatchedDeposits, loadAssets, scanDeposits } from './deposits.ts';
+import { buildJettonTransfer } from './tonPayloads.ts';
 import {
   adminDecide,
   cancelWithdrawal,
+  parseAmount,
   promoteDelayed,
   publicView,
   requestWithdrawal,
@@ -122,7 +125,9 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         const owner = await getPool().query<{ uid: string }>(`SELECT uid FROM wallet_links WHERE chain = 'TON' AND address = $1`, [raw]);
         if (owner.rows[0]?.uid !== user.uid) throw new WithdrawalError(409, 'This wallet is already linked to another account');
       }
-      res.json({ verified: true, address: result.address.toString({ bounceable: false, urlSafe: true }) });
+      // Deposits that arrived from this wallet before it was verified now belong to this user.
+      const claimed = await claimUnmatchedDeposits(getPool(), user.uid, raw);
+      res.json({ verified: true, address: result.address.toString({ bounceable: false, urlSafe: true }), claimedDeposits: claimed });
     } catch (err) {
       fail(res, err, 'Wallet verification failed');
     }
@@ -139,6 +144,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       res.json({
         wallets: r.rows.map((w) => ({
           chain: w.chain,
+          raw: w.address,
           address: Address.parseRaw(w.address).toString({ bounceable: false, urlSafe: true }),
           verifiedAt: w.verified_at,
         })),
@@ -152,18 +158,65 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
   app.get('/api/deposit/info', async (req, res) => {
     try {
       if (!needLedger(res)) return;
-      const user = await requireUser(req, deps);
-      const pool = getPool();
-      const [memo, assets] = await Promise.all([getOrCreateDepositMemo(pool, user.uid), loadAssets(pool)]);
+      await requireUser(req, deps);
+      const assets = await loadAssets(getPool());
       res.json({
         address: depositAddress().toString({ bounceable: false, urlSafe: true }),
-        memo,
         assets: assets
           .filter((a) => a.deposits_enabled)
           .map((a) => ({ code: a.code, decimals: a.decimals, contract: a.contract_address, minDeposit: a.min_deposit })),
       });
     } catch (err) {
       fail(res, err, 'Could not load deposit info');
+    }
+  });
+
+  /**
+   * Builds a plain, comment-free TON Connect message that deposits from the user's VERIFIED wallet.
+   * The scanner credits it by the sender address, so no memo is needed.
+   */
+  app.post('/api/deposit/prepare', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const body = req.body as { asset?: unknown; amount?: unknown; walletAddress?: unknown };
+      let wallet: Address;
+      try {
+        wallet = Address.parse(String(body.walletAddress || ''));
+      } catch {
+        throw new WithdrawalError(400, 'Invalid wallet address');
+      }
+      const linked = await getPool().query(`SELECT 1 FROM wallet_links WHERE uid = $1 AND chain = 'TON' AND address = $2`, [
+        user.uid,
+        wallet.toRawString(),
+      ]);
+      if (!linked.rowCount) throw new WithdrawalError(400, 'Verify this wallet first, so the deposit can be credited to you');
+      const asset = (await loadAssets(getPool())).find((a) => a.code === String(body.asset || ''));
+      if (!asset || !asset.deposits_enabled) throw new WithdrawalError(400, 'Deposits of this asset are not enabled');
+      const amount = parseAmount(String(body.amount || ''), asset.decimals);
+      if (amount < BigInt(asset.min_deposit)) throw new WithdrawalError(400, 'Amount is below the minimum deposit');
+      const dest = depositAddress();
+      if (asset.code === 'TON') {
+        res.json({ message: { address: dest.toString({ bounceable: false, urlSafe: true }), amount: amount.toString() } });
+        return;
+      }
+      if (!asset.contract_address) throw new WithdrawalError(400, 'Asset has no jetton master');
+      const userJettonWallet = await tonClient().jettonWalletOf(Address.parse(asset.contract_address), wallet);
+      const payload = buildJettonTransfer({
+        queryId: BigInt(Date.now()),
+        amount,
+        destination: dest,
+        responseAddress: wallet,
+      });
+      res.json({
+        message: {
+          address: userJettonWallet.toString({ bounceable: true, urlSafe: true }),
+          amount: toNano('0.05').toString(),
+          payload: payload.toBoc().toString('base64'),
+        },
+      });
+    } catch (err) {
+      fail(res, err, 'Could not prepare deposit');
     }
   });
 

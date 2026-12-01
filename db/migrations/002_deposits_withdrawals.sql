@@ -35,13 +35,6 @@ CREATE TABLE wallet_links (
 );
 CREATE INDEX wallet_links_uid_idx ON wallet_links (uid);
 
--- Every user has one permanent deposit memo (TON comment).
-CREATE TABLE deposit_memos (
-  uid         text PRIMARY KEY,
-  memo        text NOT NULL UNIQUE CHECK (memo ~ '^SX[A-Z2-7]{10}$'),
-  created_at  timestamptz NOT NULL DEFAULT now()
-);
-
 CREATE TABLE chain_cursors (
   name        text PRIMARY KEY,
   value       text NOT NULL,
@@ -55,8 +48,7 @@ CREATE TABLE chain_deposits (
   lt             numeric(30, 0),
   asset          text REFERENCES assets(code),
   amount         numeric(78, 0) NOT NULL CHECK (amount >= 0),
-  from_address   text,
-  memo           text,
+  from_address   text,                      -- raw form; identifies the user via wallet_links
   uid            text,
   status         text NOT NULL CHECK (status IN ('credited', 'unmatched', 'below_minimum', 'disabled_asset', 'manual_credited')),
   ledger_tx_id   bigint REFERENCES ledger_transactions(id),
@@ -64,6 +56,7 @@ CREATE TABLE chain_deposits (
   UNIQUE (chain, tx_hash, asset)
 );
 CREATE INDEX chain_deposits_uid_idx ON chain_deposits (uid, id DESC);
+CREATE INDEX chain_deposits_from_idx ON chain_deposits (from_address) WHERE status = 'unmatched';
 CREATE INDEX chain_deposits_status_idx ON chain_deposits (status) WHERE status <> 'credited';
 
 CREATE TABLE blocked_addresses (
