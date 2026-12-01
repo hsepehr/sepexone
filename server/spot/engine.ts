@@ -613,7 +613,7 @@ async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolea
   });
 
   const trades: TradeRow[] = [];
-  let endReason: 'done' | 'no_liquidity' | 'self_trade_prevention' | 'budget' | 'band' | 'pool_limit' = 'no_liquidity';
+  let endReason: 'done' | 'no_liquidity' | 'self_trade_prevention' | 'budget' | 'band' | 'pool_limit' | 'pool_empty' = 'no_liquidity';
   const better = (a: bigint, b: bigint) => (isBuy ? a <= b : a >= b); // a is at least as good as b for the taker
 
   for (let i = 0; i < MAX_FILLS_PER_ORDER; i++) {
@@ -641,18 +641,19 @@ async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolea
         limitedByRem = true;
       }
       const inv = await inventory(c, m.symbol, m.base_asset, m.quote_asset);
-      let poolLimited = false;
+      // what stops the pool: its real inventory ('pool_empty') or today's payout cap ('pool_limit')
+      let poolLimited: 'pool_empty' | 'pool_limit' | null = null;
       if (isBuy) {
         if (b > inv.base) {
           b = inv.base;
-          poolLimited = true;
+          poolLimited = 'pool_empty';
         }
       } else {
         const room = await payoutRoomToday(c, amm!);
         const maxQuote = room < inv.quote ? room : inv.quote;
         if (proceedsOfSell(amm!, b) > maxQuote) {
           b = maxQuote < amm!.y ? (maxQuote * amm!.x) / (amm!.y - maxQuote) : b;
-          poolLimited = true;
+          poolLimited = inv.quote <= room ? 'pool_empty' : 'pool_limit';
         }
       }
       b -= b % step;
@@ -671,7 +672,7 @@ async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolea
       }
       if (!book) {
         // pool exhausted (inventory / daily cap), budget used up, or the price reached the limit
-        endReason = poolLimited ? 'pool_limit' : limitedByRem && taker.base_qty === null ? 'budget' : 'no_liquidity';
+        endReason = poolLimited ? poolLimited : limitedByRem && taker.base_qty === null ? 'budget' : 'no_liquidity';
         break;
       }
       // the pool cannot fill even one lot before reaching the book: take the book order instead
@@ -715,7 +716,7 @@ async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolea
       taker = await finish(c, taker, 'filled', null, actor);
     } else if (isLive && (tif === 'IOC' || endReason === 'self_trade_prevention')) {
       const reason =
-        endReason === 'self_trade_prevention' || endReason === 'pool_limit'
+        endReason === 'self_trade_prevention' || endReason === 'pool_limit' || endReason === 'pool_empty'
           ? endReason
           : input.type === 'market'
             ? endReason

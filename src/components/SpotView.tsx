@@ -201,7 +201,9 @@ export function SpotView() {
   const reasonText = (r: string | null) =>
     r === 'band'
       ? L('قیمت بیش از ۱۰٪ حرکت می‌کرد؛ باقی لغو شد', 'Price would move more than 10%; the rest was cancelled')
-      : r === 'pool_limit'
+      : r === 'pool_empty'
+        ? L('استخر هنوز موجودی کافی برای این معامله ندارد', 'The pool does not hold enough tokens for this trade yet')
+        : r === 'pool_limit'
         ? L('سقف استخر برای امروز پر شده است', "The pool's limit for today is reached")
         : r === 'self_trade_prevention'
           ? L('با سفارش خودتان معامله نمی‌شود', 'Would trade with your own order')
