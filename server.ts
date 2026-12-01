@@ -11,6 +11,7 @@ import { FieldValue, getFirestore as getAdminFirestore, type Firestore as AdminF
 import { registerSecureRoutes } from './server/secureRoutes.ts';
 import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
 import { registerPaymentRoutes } from './server/payments/routes.ts';
+import { registerSpotRoutes } from './server/spot/routes.ts';
 
 dotenv.config();
 
@@ -339,6 +340,7 @@ async function createApp() {
   registerSecureRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerLedgerRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerPaymentRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerSpotRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();
 
   // Real TON + ALL Jetton Wallet Balances via Toncenter v2/v3 + TonAPI + STON.fi asset enrichment

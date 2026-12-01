@@ -114,3 +114,25 @@ export async function authedGet<T = Record<string, unknown>>(
   }
   return { ok: res.ok, status: res.status, data };
 }
+
+/** PATCH JSON to our own API with the signed-in user's Firebase ID token. */
+export async function authedPatch<T = Record<string, unknown>>(
+  url: string,
+  body: unknown,
+): Promise<{ ok: boolean; status: number; data: T & { error?: string } }> {
+  const current = auth.currentUser;
+  if (!current) throw new Error('Please sign in first.');
+  const idToken = await current.getIdToken();
+  const res = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify(body ?? {}),
+  });
+  let data = {} as T & { error?: string };
+  try {
+    data = (await res.json()) as T & { error?: string };
+  } catch {
+    // non-JSON error body
+  }
+  return { ok: res.ok, status: res.status, data };
+}

@@ -23,7 +23,7 @@ import {
 } from './withdrawals.ts';
 
 
-function fail(res: Response, err: unknown, fallback: string) {
+export function fail(res: Response, err: unknown, fallback: string) {
   const status = (err as { status?: number }).status;
   if (status && (status < 500 || status === 503)) {
     res.status(status).json({ error: (err as Error).message });
@@ -57,7 +57,7 @@ function depositAddress(): Address {
 
 const tonClient = () => new TonClient({ apiKey: process.env.TONCENTER_API_KEY || undefined });
 
-async function requireAdmin(req: Request, deps: SecureRouteDeps): Promise<DecodedIdToken> {
+export async function requireAdmin(req: Request, deps: SecureRouteDeps): Promise<DecodedIdToken> {
   const user = await requireUser(req, deps);
   if (user.admin === true) return user;
   const adminEmails = (process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);

@@ -5,6 +5,7 @@ import { FuturesView } from './components/FuturesView';
 import { PoolsView } from './components/PoolsView';
 import { PortfolioView } from './components/PortfolioView';
 import { StakingView } from './components/StakingView';
+import { SpotView } from './components/SpotView';
 import { SwapView } from './components/SwapView';
 import { TopBar } from './components/TopBar';
 import { UnifiedAuthModal } from './components/UnifiedAuthModal';
@@ -21,6 +22,7 @@ function ExchangeShell() {
 
       <main className="flex-1">
         {activeSection === 'swap' && <SwapView />}
+        {activeSection === 'spot' && <SpotView />}
         {activeSection === 'futures' && <FuturesView />}
         {activeSection === 'pools' && <PoolsView />}
         {activeSection === 'staking' && <StakingView />}

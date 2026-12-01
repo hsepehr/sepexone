@@ -83,3 +83,22 @@ exchange (Binance, OKX, ...) come from the exchange's wallet and can't be matche
 
 Withdrawals to a wallet the user proved with TON Connect (`ton_proof`) are paid right away; other
 addresses wait 24 hours. Failed payouts never refund automatically: the admin queue shows them.
+
+## 9. Spot trading (order book)
+
+Migration `003_spot_orderbook.sql` adds orders, trades and the matching engine tables. It works the same
+way for every market, so a new token needs no code change:
+
+1. Admin panel → "Spot tokens and markets" → **Add token**: code, name, decimals and the jetton master
+   address. Check decimals and address on Tonviewer first; they cannot be changed afterwards.
+2. Set the token's limits (min deposit/withdrawal, fee, daily cap), then tick deposits/withdrawals.
+3. **Create market** (e.g. `NEWT/USDT`) with price tick, lot size, minimum order and fees. New markets
+   start `halted`.
+4. Set the market to `active`. `cancel_only` stops new orders but lets users cancel; `halted` also
+   cancels every resting order and returns the funds.
+
+Every order locks its funds in the ledger first, each fill is one balanced ledger transaction, and the
+daily `/api/cron/ledger-reconcile` job now also checks that locked balances equal what open orders
+hold and that no order book is crossed (it answers 409 if anything is off).
+
+Tests: `TEST_DATABASE_URL=... npm run test:spot` (or `npm run test:server` for everything).
