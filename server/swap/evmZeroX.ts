@@ -82,3 +82,88 @@ export function zeroXSources(r: ZeroXResponse): string {
   const names = Array.from(new Set((r.route?.fills || []).map((f) => (f.source || '').replace(/_/g, ' ')).filter(Boolean)));
   return names.slice(0, 3).join(' + ') || '0x';
 }
+
+// ---------------------------------------------------------------------------------------------
+// Gasless API v2: the user signs EIP-712 messages and 0x's relayer pays the gas, taking the
+// equivalent from the sell token. Only non-native sell tokens. Our fee is added here as well.
+
+export interface Eip712Payload {
+  types: Record<string, Array<{ name: string; type: string }>>;
+  domain: Record<string, unknown>;
+  message: Record<string, unknown>;
+  primaryType: string;
+}
+export interface GaslessQuote {
+  liquidityAvailable?: boolean;
+  buyAmount?: string;
+  minBuyAmount?: string;
+  sellAmount?: string;
+  fees?: { gasFee?: { amount?: string; token?: string } | null } | null;
+  issues?: { allowance?: { actual?: string; spender?: string } | null; balance?: unknown } | null;
+  approval?: { type: string; hash: string; eip712: Eip712Payload } | null;
+  trade?: { type: string; hash: string; eip712: Eip712Payload } | null;
+  name?: string;
+  message?: string;
+}
+
+async function gaslessFetch<T>(path: string, init?: RequestInit, timeoutMs = 10000): Promise<T> {
+  const fee = getSwapFeeConfig();
+  if (!fee.zeroXApiKey) throw new Error('ZEROX_API_KEY is not set');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`https://api.0x.org/gasless/${path}`, {
+      ...init,
+      headers: {
+        '0x-api-key': fee.zeroXApiKey,
+        '0x-version': 'v2',
+        Accept: 'application/json',
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    const json = (text ? JSON.parse(text) : {}) as T & { name?: string; message?: string };
+    if (!res.ok) throw new Error(json.name || json.message || `0x gasless ${res.status}`);
+    return json;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function zeroXGaslessQuote(p: {
+  chainId: number;
+  sellToken: string;
+  buyToken: string;
+  sellAmount: string;
+  taker: string;
+  slippageBps: number;
+}) {
+  const fee = getSwapFeeConfig();
+  const qs = new URLSearchParams({
+    chainId: String(p.chainId),
+    sellToken: p.sellToken,
+    buyToken: toZeroXToken(p.buyToken),
+    sellAmount: p.sellAmount,
+    taker: p.taker,
+    slippageBps: String(Math.max(10, Math.min(2000, Math.round(p.slippageBps)))),
+  });
+  if (fee.evmFeeWallet && fee.evmFeeBps > 0) {
+    qs.set('swapFeeRecipient', fee.evmFeeWallet);
+    qs.set('swapFeeBps', String(fee.evmFeeBps));
+    qs.set('swapFeeToken', p.sellToken);
+  }
+  return gaslessFetch<GaslessQuote>(`quote?${qs.toString()}`);
+}
+
+export function zeroXGaslessSubmit(body: unknown) {
+  return gaslessFetch<{ tradeHash?: string }>('submit', { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function zeroXGaslessStatus(tradeHash: string, chainId: number) {
+  return gaslessFetch<{
+    status?: string;
+    reason?: string;
+    transactions?: Array<{ hash?: string }>;
+  }>(`status/${encodeURIComponent(tradeHash)}?chainId=${chainId}`);
+}
