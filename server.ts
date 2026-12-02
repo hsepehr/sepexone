@@ -1,10 +1,10 @@
+import './server/loadEnv.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Address, beginCell, Cell, toNano } from '@ton/core';
 import { JVault, ToncenterProvider, fromUnits as jvaultFromUnits, toTonConnectRequest, toUnits as jvaultToUnits } from '@jvault/sdk';
-import dotenv from 'dotenv';
 import express, { type Request, type Response } from 'express';
 import { cert, getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp, type AppOptions } from 'firebase-admin/app';
 import { FieldValue, getFirestore as getAdminFirestore, type Firestore as AdminFirestore } from 'firebase-admin/firestore';
@@ -16,7 +16,6 @@ import { getSwapFeeConfig } from './server/swap/config.ts';
 import { buildStonfiSwapMessages, simulateStonfiSwap } from './server/swap/tonStonfi.ts';
 import { ZEROX_CHAINS, zeroXPrice, zeroXQuote, zeroXSources } from './server/swap/evmZeroX.ts';
 
-dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
