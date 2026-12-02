@@ -14,7 +14,16 @@ import { registerPaymentRoutes } from './server/payments/routes.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
 import { buildStonfiSwapMessages, simulateStonfiSwap, spotPriceInTon } from './server/swap/tonStonfi.ts';
-import { ZEROX_CHAINS, zeroXPrice, zeroXQuote, zeroXSources } from './server/swap/evmZeroX.ts';
+import {
+  ZEROX_CHAINS,
+  zeroXGaslessQuote,
+  zeroXGaslessStatus,
+  zeroXGaslessSubmit,
+  zeroXPrice,
+  zeroXQuote,
+  zeroXSources,
+  type GaslessQuote,
+} from './server/swap/evmZeroX.ts';
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1471,6 +1480,115 @@ export async function createApp() {
       });
     } catch (err) {
       res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to build 0x swap' });
+    }
+  });
+
+  // Gasless (0x): the server keeps the quote's EIP-712 payloads and submits those, so the browser only
+  // sends signatures and cannot alter the trade or drop the platform fee.
+  const gaslessQuotes = new Map<string, { q: GaslessQuote; chainId: number; at: number }>();
+  app.post('/api/swap/evm/gasless/quote', async (req: Request, res: Response) => {
+    const { chainId, offerAddress, askAddress, units, taker, slippageBps = 100 } = req.body as {
+      chainId?: number;
+      offerAddress?: string;
+      askAddress?: string;
+      units?: string;
+      taker?: string;
+      slippageBps?: number;
+    };
+    const isAddr = (a: unknown) => typeof a === 'string' && /^0x[0-9a-fA-F]{40}$/.test(a);
+    if (!ZEROX_CHAINS.has(Number(chainId)) || !isAddr(offerAddress) || !isAddr(askAddress) || !isAddr(taker) || !/^\d+$/.test(String(units || ''))) {
+      res.status(400).json({ error: 'chainId, offerAddress, askAddress, units and taker are required' });
+      return;
+    }
+    if ((offerAddress as string).toLowerCase() === EVM_ZERO_ADDR) {
+      res.status(422).json({ error: 'Gasless does not support selling the native coin' });
+      return;
+    }
+    try {
+      const q = await zeroXGaslessQuote({
+        chainId: Number(chainId),
+        sellToken: offerAddress as string,
+        buyToken: askAddress as string,
+        sellAmount: String(units),
+        taker: taker as string,
+        slippageBps: Number(slippageBps) || 100,
+      });
+      if (!q.liquidityAvailable || !q.trade?.eip712) {
+        res.status(422).json({ error: 'No gasless route for this pair right now' });
+        return;
+      }
+      const now = Date.now();
+      for (const [k, v] of gaslessQuotes) if (now - v.at > 120_000) gaslessQuotes.delete(k);
+      gaslessQuotes.set(q.trade.hash, { q, chainId: Number(chainId), at: now });
+      // When the token has no permit, a one-time on-chain approval is needed before the gasless trade.
+      const allowance = q.issues?.allowance;
+      res.json({
+        tradeHash: q.trade.hash,
+        trade: q.trade.eip712,
+        approval: q.approval ? q.approval.eip712 : null,
+        allowanceSpender: !q.approval && allowance?.spender ? allowance.spender : null,
+        buyAmount: q.buyAmount,
+        minBuyAmount: q.minBuyAmount,
+        gasFee: q.fees?.gasFee?.amount || null,
+      });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to get gasless quote' });
+    }
+  });
+
+  app.post('/api/swap/evm/gasless/submit', async (req: Request, res: Response) => {
+    type Sig = { v?: number; r?: string; s?: string };
+    const { tradeHash, tradeSignature, approvalSignature } = req.body as {
+      tradeHash?: string;
+      tradeSignature?: Sig;
+      approvalSignature?: Sig;
+    };
+    const entry = tradeHash ? gaslessQuotes.get(tradeHash) : undefined;
+    if (!entry || Date.now() - entry.at > 120_000) {
+      res.status(410).json({ error: 'Quote expired, please try again' });
+      return;
+    }
+    const okSig = (s?: Sig) =>
+      !!s && (s.v === 27 || s.v === 28) && /^0x[0-9a-fA-F]{64}$/.test(s.r || '') && /^0x[0-9a-fA-F]{64}$/.test(s.s || '');
+    if (!okSig(tradeSignature) || (entry.q.approval && !okSig(approvalSignature))) {
+      res.status(400).json({ error: 'Invalid signature' });
+      return;
+    }
+    const body: Record<string, unknown> = {
+      chainId: entry.chainId,
+      trade: {
+        type: entry.q.trade!.type,
+        eip712: entry.q.trade!.eip712,
+        signature: { ...tradeSignature, signatureType: 2 },
+      },
+    };
+    if (entry.q.approval) {
+      body.approval = {
+        type: entry.q.approval.type,
+        eip712: entry.q.approval.eip712,
+        signature: { ...approvalSignature, signatureType: 2 },
+      };
+    }
+    try {
+      const r = await zeroXGaslessSubmit(body);
+      gaslessQuotes.delete(tradeHash!);
+      res.json({ tradeHash: r.tradeHash, chainId: entry.chainId });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to submit gasless trade' });
+    }
+  });
+
+  app.get('/api/swap/evm/gasless/status/:tradeHash', async (req: Request, res: Response) => {
+    const chainId = Number(req.query.chainId || 0);
+    if (!ZEROX_CHAINS.has(chainId) || !/^0x[0-9a-fA-F]{8,128}$/.test(req.params.tradeHash)) {
+      res.status(400).json({ error: 'tradeHash and chainId are required' });
+      return;
+    }
+    try {
+      const st = await zeroXGaslessStatus(req.params.tradeHash, chainId);
+      res.json({ status: st.status, reason: st.reason || null, txHash: st.transactions?.[0]?.hash || null });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to read gasless status' });
     }
   });
 

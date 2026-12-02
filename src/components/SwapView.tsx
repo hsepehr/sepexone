@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownUp, ChevronDown, RefreshCw, Settings2, Wallet } from 'lucide-react';
 import { useTonConnectUI } from '@tonconnect/ui-react';
-import { useAccount, usePublicClient, useSendTransaction, useSwitchChain, useWriteContract } from 'wagmi';
-import { erc20Abi, parseUnits } from 'viem';
+import { useAccount, usePublicClient, useSendTransaction, useSignTypedData, useSwitchChain, useWriteContract } from 'wagmi';
+import { erc20Abi, parseSignature, parseUnits } from 'viem';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { TokenIcon } from './swap/TokenIcon';
 import { TokenPickerModal, type PickerRow } from './swap/TokenPickerModal';
@@ -67,6 +67,10 @@ const L = {
     approveFailed: 'تراکنش تأیید دسترسی ناموفق بود. دوباره امتحان کنید.',
     approvePending: 'تأیید دسترسی هنوز روی شبکه ثبت نشده است. چند لحظه بعد دوباره «سواپ» را بزنید.',
     sending: 'در حال ارسال سواپ... در کیف پول تأیید کنید.',
+    gaslessSign: 'سواپ بدون کارمزد شبکه: پیام را در کیف پول امضا کنید.',
+    gaslessWait: 'سواپ ارسال شد؛ در انتظار ثبت روی شبکه...',
+    gaslessFailed: (r: string) => `سواپ بدون گاز انجام نشد (${r}). دوباره امتحان کنید.`,
+    gaslessNote: 'بدون نیاز به BNB/ETH؛ کارمزد شبکه از همین توکن کم می‌شود',
     waitQuote: 'منتظر قیمت زنده بمانید.',
   },
   en: {
@@ -92,6 +96,10 @@ const L = {
     approveFailed: 'The approval transaction failed. Please try again.',
     approvePending: 'The approval is not confirmed on chain yet. Press Swap again in a moment.',
     sending: 'Sending the swap... confirm it in your wallet.',
+    gaslessSign: 'Gasless swap: sign the message in your wallet.',
+    gaslessWait: 'Swap submitted; waiting for it to land on chain...',
+    gaslessFailed: (r: string) => `The gasless swap did not go through (${r}). Please try again.`,
+    gaslessNote: 'No BNB/ETH needed; the network fee is taken from this token',
     waitQuote: 'Wait for a live quote.',
   },
 };
@@ -128,6 +136,7 @@ export function SwapView() {
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
   const { sendTransactionAsync } = useSendTransaction();
+  const { signTypedDataAsync } = useSignTypedData();
 
   const [chain, setChain] = useState<'TON' | 'EVM'>('TON');
   const [evmChainId, setEvmChainId] = useState<number>(56);
@@ -550,7 +559,82 @@ export function SwapView() {
           throw new Error(tx.approvePending);
         };
 
-        if (quote.engine === '0x') {
+        // Gasless first (0x relayer pays gas, taken from the sell token). Native sells, smart wallets and
+        // pairs without a gasless route fall back to the normal 0x transaction below.
+        type Eip712 = {
+          types: Record<string, Array<{ name: string; type: string }>>;
+          domain: Record<string, unknown>;
+          message: Record<string, unknown>;
+          primaryType: string;
+        };
+        const tryGasless = async (): Promise<string | null> => {
+          const getQuote = async () => {
+            const r = await fetch('/api/swap/evm/gasless/quote', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                chainId: execChainId,
+                offerAddress: offerAsset.address,
+                askAddress: askAsset.address,
+                units,
+                taker: evmAddress,
+                slippageBps: Math.round(Number(slippage) * 100),
+              }),
+            });
+            if (!r.ok) return null;
+            return (await r.json()) as { tradeHash: string; trade: Eip712; approval: Eip712 | null; allowanceSpender: string | null };
+          };
+          let gq = await getQuote();
+          if (!gq) return null;
+          if (gq.allowanceSpender) {
+            // Token without permit: one normal approval (with gas) the first time, gasless afterwards.
+            const spender = gq.allowanceSpender as `0x${string}`;
+            if ((await readAllowance(spender)) < amountUnits) await approveAndWait(spender);
+            gq = await getQuote();
+            if (!gq) return null;
+          }
+          setExecMessage(tx.gaslessSign);
+          const sign = async (p: Eip712) => {
+            const sig = parseSignature(
+              await signTypedDataAsync({
+                domain: p.domain,
+                types: p.types,
+                primaryType: p.primaryType,
+                message: p.message,
+              } as unknown as Parameters<typeof signTypedDataAsync>[0]),
+            );
+            return { r: sig.r, s: sig.s, v: sig.v ? Number(sig.v) : sig.yParity + 27 };
+          };
+          const approvalSignature = gq.approval ? await sign(gq.approval) : undefined;
+          const tradeSignature = await sign(gq.trade);
+          const sub = await fetch('/api/swap/evm/gasless/submit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tradeHash: gq.tradeHash, tradeSignature, approvalSignature }),
+          });
+          const sj = (await sub.json()) as { tradeHash?: string; error?: string };
+          if (!sub.ok || !sj.tradeHash) throw new Error(tx.gaslessFailed(sj.error || 'submit'));
+          setExecMessage(tx.gaslessWait);
+          for (let i = 0; i < 90; i++) {
+            await new Promise((r) => setTimeout(r, 2_000));
+            try {
+              const st = (await (
+                await fetch(`/api/swap/evm/gasless/status/${sj.tradeHash}?chainId=${execChainId}`)
+              ).json()) as { status?: string; reason?: string | null; txHash?: string | null };
+              if (st.status === 'succeeded' || st.status === 'confirmed') return st.txHash || sj.tradeHash;
+              if (st.status === 'failed') throw new Error(tx.gaslessFailed(st.reason || 'failed'));
+            } catch (err) {
+              if (err instanceof Error && err.message.startsWith(tx.gaslessFailed('').split('(')[0])) throw err;
+            }
+          }
+          // Still pending after 3 minutes: it was accepted by the relayer; report it as sent.
+          return sj.tradeHash;
+        };
+        const gaslessHash = quote.engine === '0x' && !isNative ? await tryGasless() : null;
+
+        if (gaslessHash) {
+          txReq = { to: '', data: '' };
+        } else if (quote.engine === '0x') {
           const build0x = async () => {
             const r = await fetch('/api/swap/evm/0x/build', {
               method: 'POST',
@@ -602,13 +686,17 @@ export function SwapView() {
           if (!buildRes.ok || !built.to || !built.data) throw new Error(built.error || 'Failed to build swap');
           txReq = { to: built.to, data: built.data, value: built.value };
         }
-        setExecMessage(tx.sending);
-        const hash = await sendTransactionAsync({
-          to: txReq.to as `0x${string}`,
-          data: txReq.data as `0x${string}`,
-          value: BigInt(txReq.value || '0'),
-          chainId: execChainId,
-        });
+        let hash: string;
+        if (gaslessHash) hash = gaslessHash;
+        else {
+          setExecMessage(tx.sending);
+          hash = await sendTransactionAsync({
+            to: txReq.to as `0x${string}`,
+            data: txReq.data as `0x${string}`,
+            value: BigInt(txReq.value || '0'),
+            chainId: execChainId,
+          });
+        }
         if (user) {
           await logTransaction({
             type: 'SWAP',
@@ -936,6 +1024,9 @@ export function SwapView() {
                     />
                   )}
                   <Row label={tx.route} value={`${offerAsset?.symbol} → ${askAsset?.symbol} · ${quote.provider}`} />
+                  {chain === 'EVM' && quote.engine === '0x' && offerAsset && !sameAddress(offerAsset.address, EVM_NATIVE) && (
+                    <p className="pt-1 text-xs text-emerald-300/90">⛽ {tx.gaslessNote}</p>
+                  )}
                 </div>
               )}
             </div>
