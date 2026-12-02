@@ -64,6 +64,9 @@ const L = {
     footer: 'غیرحضانتی · کلیدها نزد شماست',
     sent: 'تراکنش امضا و ارسال شد.',
     approving: (s: string) => `در حال تأیید دسترسی ${s}...`,
+    approveFailed: 'تراکنش تأیید دسترسی ناموفق بود. دوباره امتحان کنید.',
+    approvePending: 'تأیید دسترسی هنوز روی شبکه ثبت نشده است. چند لحظه بعد دوباره «سواپ» را بزنید.',
+    sending: 'در حال ارسال سواپ... در کیف پول تأیید کنید.',
     waitQuote: 'منتظر قیمت زنده بمانید.',
   },
   en: {
@@ -86,6 +89,9 @@ const L = {
     footer: 'Non-custodial · Your keys, your tokens',
     sent: 'Transaction signed and sent.',
     approving: (s: string) => `Approving ${s}...`,
+    approveFailed: 'The approval transaction failed. Please try again.',
+    approvePending: 'The approval is not confirmed on chain yet. Press Swap again in a moment.',
+    sending: 'Sending the swap... confirm it in your wallet.',
     waitQuote: 'Wait for a live quote.',
   },
 };
@@ -120,12 +126,14 @@ export function SwapView() {
   const [tonConnectUI] = useTonConnectUI();
   const { chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
-  const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
   const { sendTransactionAsync } = useSendTransaction();
 
   const [chain, setChain] = useState<'TON' | 'EVM'>('TON');
   const [evmChainId, setEvmChainId] = useState<number>(56);
+  // Bound to the selected EVM chain: the default client follows the wallet's chain at render time,
+  // so after a chain switch it could wait for a BSC hash on another network and time out.
+  const publicClient = usePublicClient({ chainId: evmChainId });
   const [stonAssets, setStonAssets] = useState<SwapAsset[]>([]);
   const [offerAddress, setOfferAddress] = useState(DEFAULT_TON_ASSETS[0].address);
   const [askAddress, setAskAddress] = useState(DEFAULT_TON_ASSETS[1].address);
@@ -292,6 +300,9 @@ export function SwapView() {
     const res = await fetch(url);
     const data = (await res.json()) as Omit<Quote, 'units'> & { error?: string };
     if (!res.ok || !data.askAmount) throw new Error(data.error || tx.noRoute);
+    // The EVM quote has no rate field; derive it from the amounts.
+    const humanIn = Number(offerUnits) / 10 ** offerAsset.decimals;
+    if (!(Number(data.rate) > 0) && humanIn > 0) data.rate = data.askAmount / humanIn;
     return data;
   };
 
@@ -466,6 +477,45 @@ export function SwapView() {
         const isNative = sameAddress(offerAsset.address, EVM_NATIVE);
         const amountUnits = BigInt(units);
         let txReq: { to: string; data: string; value?: string };
+        const token = offerAsset.address as `0x${string}`;
+        const readAllowance = async (spender: `0x${string}`) =>
+          publicClient
+            ? ((await publicClient.readContract({
+                address: token,
+                abi: erc20Abi,
+                functionName: 'allowance',
+                args: [evmAddress as `0x${string}`, spender],
+              })) as bigint)
+            : 0n;
+        // Approve, then wait until the allowance is really on chain before sending the swap.
+        // A slow receipt (busy RPC) is not a failure: keep checking the allowance for up to ~3 minutes.
+        const approveAndWait = async (spender: `0x${string}`) => {
+          setExecMessage(tx.approving(offerAsset.symbol));
+          const approveHash = await writeContractAsync({
+            address: token,
+            abi: erc20Abi,
+            functionName: 'approve',
+            args: [spender, amountUnits],
+            chainId: execChainId,
+          });
+          if (!publicClient) return;
+          try {
+            const rc = await publicClient.waitForTransactionReceipt({ hash: approveHash, timeout: 90_000 });
+            if (rc.status === 'reverted') throw new Error(tx.approveFailed);
+            return;
+          } catch (err) {
+            if (err instanceof Error && err.message === tx.approveFailed) throw err;
+          }
+          for (let i = 0; i < 18; i++) {
+            try {
+              if ((await readAllowance(spender)) >= amountUnits) return;
+            } catch {
+              /* RPC hiccup: try again */
+            }
+            await new Promise((r) => setTimeout(r, 5_000));
+          }
+          throw new Error(tx.approvePending);
+        };
 
         if (quote.engine === '0x') {
           const build0x = async () => {
@@ -487,15 +537,7 @@ export function SwapView() {
           };
           let built = await build0x();
           if (!isNative && built.allowanceSpender) {
-            setExecMessage(tx.approving(offerAsset.symbol));
-            const approveHash = await writeContractAsync({
-              address: offerAsset.address as `0x${string}`,
-              abi: erc20Abi,
-              functionName: 'approve',
-              args: [built.allowanceSpender as `0x${string}`, amountUnits],
-              chainId: execChainId,
-            });
-            if (publicClient) await publicClient.waitForTransactionReceipt({ hash: approveHash });
+            await approveAndWait(built.allowanceSpender as `0x${string}`);
             built = await build0x();
           }
           txReq = { to: built.to!, data: built.data!, value: built.value };
@@ -505,27 +547,12 @@ export function SwapView() {
             let needsApprove = true;
             if (publicClient) {
               try {
-                const allowance = (await publicClient.readContract({
-                  address: offerAsset.address as `0x${string}`,
-                  abi: erc20Abi,
-                  functionName: 'allowance',
-                  args: [evmAddress as `0x${string}`, router],
-                })) as bigint;
-                needsApprove = allowance < amountUnits;
+                needsApprove = (await readAllowance(router)) < amountUnits;
               } catch {
                 needsApprove = true;
               }
             }
-            if (needsApprove) {
-              setExecMessage(tx.approving(offerAsset.symbol));
-              await writeContractAsync({
-                address: offerAsset.address as `0x${string}`,
-                abi: erc20Abi,
-                functionName: 'approve',
-                args: [router, amountUnits],
-                chainId: execChainId,
-              });
-            }
+            if (needsApprove) await approveAndWait(router);
           }
           const buildRes = await fetch('/api/swap/evm/build', {
             method: 'POST',
@@ -542,6 +569,7 @@ export function SwapView() {
           if (!buildRes.ok || !built.to || !built.data) throw new Error(built.error || 'Failed to build swap');
           txReq = { to: built.to, data: built.data, value: built.value };
         }
+        setExecMessage(tx.sending);
         const hash = await sendTransactionAsync({
           to: txReq.to as `0x${string}`,
           data: txReq.data as `0x${string}`,
