@@ -1,10 +1,9 @@
-# Firebase App Hosting (Firebase console → App Hosting → connect hsepehr/sepexone, branch main).
-# App Hosting builds with `npm run build` and starts with `npm start` (node server.ts), exactly like
-# `gcloud run deploy --source .`, and runs on Cloud Run in the same Google Cloud project (sepex-one).
+# Firebase App Hosting backend "sepexone" (us-central1), deploys automatically on every push to main.
+# Builds with `npm run build`, starts with `npm start` (node server.ts), in Google Cloud project sepex-one.
 #
-# Secrets are read from Secret Manager in project sepex-one. The names below are the ones from
-# docs/DEPLOY_CLOUD_RUN.md; if yours differ, change them here. Give the App Hosting backend access once:
-#   firebase apphosting:secrets:grantaccess sepex-database-url,telegram-bot-token,cron-secret --backend BACKEND_ID
+# Server settings and secrets: run `bash scripts/apphosting-setup.sh` once in Cloud Shell. It copies every
+# variable of the Cloud Run service into the Secret Manager secret `sepex-server-env` (read below as
+# SERVER_ENV_JSON) and gives this backend access. Values set in this file win over that secret.
 # Never put secret values in this file.
 
 runConfig:
@@ -15,17 +14,10 @@ runConfig:
   concurrency: 80
 
 env:
-  - variable: RUN_MIGRATIONS
-    value: "true"
+  - variable: SERVER_ENV_JSON
+    secret: sepex-server-env
     availability: [RUNTIME]
-  - variable: DATABASE_POOL_MAX
-    value: "5"
-    availability: [RUNTIME]
-  # App Hosting's runtime service account; it needs roles/iam.serviceAccountTokenCreator on itself
-  # (Telegram login tokens) and roles/datastore.user (Firestore).
-  - variable: FIREBASE_SERVICE_ACCOUNT_EMAIL
-    value: firebase-app-hosting-compute@sepex-one.iam.gserviceaccount.com
-    availability: [RUNTIME]
+  # The three secrets you created earlier keep working and win over sepex-server-env.
   - variable: DATABASE_URL
     secret: sepex-database-url
     availability: [RUNTIME]
@@ -35,5 +27,19 @@ env:
   - variable: CRON_SECRET
     secret: cron-secret
     availability: [RUNTIME]
-  # Other non-secret server settings (APP_URL, DEPOSIT_TON_ADDRESS, TON_PROOF_SECRET as a secret,
-  # ADMIN_EMAILS, TONAPI_KEY, ...) can be added here or in the console. Console values win.
+  - variable: APP_URL
+    value: https://sepexone--sepex-one.us-central1.hosted.app
+    availability: [RUNTIME]
+  - variable: TON_PROOF_DOMAINS
+    value: sepexone--sepex-one.us-central1.hosted.app
+    availability: [RUNTIME]
+  # App Hosting's runtime service account (the setup script grants it Firestore and token signing).
+  - variable: FIREBASE_SERVICE_ACCOUNT_EMAIL
+    value: firebase-app-hosting-compute@sepex-one.iam.gserviceaccount.com
+    availability: [RUNTIME]
+  - variable: RUN_MIGRATIONS
+    value: "true"
+    availability: [RUNTIME]
+  - variable: DATABASE_POOL_MAX
+    value: "5"
+    availability: [RUNTIME]
