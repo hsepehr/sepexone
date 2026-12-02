@@ -21,7 +21,7 @@ import {
 } from './swap/tokens';
 
 interface Quote {
-  engine: 'stonfi' | 'coffee' | 'kyber';
+  engine: 'stonfi' | 'coffee' | 'kyber' | '0x';
   provider: string;
   askAmount: number;
   minAskAmount?: number;
@@ -29,6 +29,7 @@ interface Quote {
   priceImpact: number | null;
   networkFeeTon?: number | null;
   networkFeeUsd?: number | null;
+  networkFeeNative?: number | null;
   offerUsd?: number | null;
   askUsd?: number | null;
   aggregatorPaths?: unknown[];
@@ -277,7 +278,7 @@ export function SwapView() {
         const url =
           chain === 'TON'
             ? `/api/swap/stonfi/quote?offerAddress=${encodeURIComponent(offerAsset.address)}&askAddress=${encodeURIComponent(askAsset.address)}&units=${units}&offerDecimals=${offerAsset.decimals}&askDecimals=${askAsset.decimals}&slippageTolerance=${Number(slippage) / 100}`
-            : `/api/swap/evm/quote?chainId=${evmChainId}&offerAddress=${encodeURIComponent(offerAsset.address)}&askAddress=${encodeURIComponent(askAsset.address)}&units=${units}&askDecimals=${askAsset.decimals}`;
+            : `/api/swap/evm/quote?chainId=${evmChainId}&offerAddress=${encodeURIComponent(offerAsset.address)}&askAddress=${encodeURIComponent(askAsset.address)}&units=${units}&askDecimals=${askAsset.decimals}${evmAddress ? `&taker=${evmAddress}` : ''}`;
         const res = await fetch(url);
         const data = (await res.json()) as Omit<Quote, 'units'> & { error?: string };
         if (seq !== quoteSeq.current) return;
@@ -388,50 +389,87 @@ export function SwapView() {
         if (walletChainId !== execChainId && switchChainAsync) await switchChainAsync({ chainId: execChainId });
         const isNative = sameAddress(offerAsset.address, EVM_NATIVE);
         const amountUnits = BigInt(units);
-        if (!isNative && quote.routerAddress) {
-          const router = quote.routerAddress as `0x${string}`;
-          let needsApprove = true;
-          if (publicClient) {
-            try {
-              const allowance = (await publicClient.readContract({
-                address: offerAsset.address as `0x${string}`,
-                abi: erc20Abi,
-                functionName: 'allowance',
-                args: [evmAddress as `0x${string}`, router],
-              })) as bigint;
-              needsApprove = allowance < amountUnits;
-            } catch {
-              needsApprove = true;
-            }
-          }
-          if (needsApprove) {
+        let txReq: { to: string; data: string; value?: string };
+
+        if (quote.engine === '0x') {
+          const build0x = async () => {
+            const r = await fetch('/api/swap/evm/0x/build', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                chainId: execChainId,
+                offerAddress: offerAsset.address,
+                askAddress: askAsset.address,
+                units,
+                taker: evmAddress,
+                slippageBps: Math.round(Number(slippage) * 100),
+              }),
+            });
+            const j = (await r.json()) as { allowanceSpender?: string | null; to?: string; data?: string; value?: string; error?: string };
+            if (!r.ok || !j.to || !j.data) throw new Error(j.error || 'Failed to build swap');
+            return j;
+          };
+          let built = await build0x();
+          if (!isNative && built.allowanceSpender) {
             setExecMessage(tx.approving(offerAsset.symbol));
-            await writeContractAsync({
+            const approveHash = await writeContractAsync({
               address: offerAsset.address as `0x${string}`,
               abi: erc20Abi,
               functionName: 'approve',
-              args: [router, amountUnits],
+              args: [built.allowanceSpender as `0x${string}`, amountUnits],
               chainId: execChainId,
             });
+            if (publicClient) await publicClient.waitForTransactionReceipt({ hash: approveHash });
+            built = await build0x();
           }
+          txReq = { to: built.to!, data: built.data!, value: built.value };
+        } else {
+          if (!isNative && quote.routerAddress) {
+            const router = quote.routerAddress as `0x${string}`;
+            let needsApprove = true;
+            if (publicClient) {
+              try {
+                const allowance = (await publicClient.readContract({
+                  address: offerAsset.address as `0x${string}`,
+                  abi: erc20Abi,
+                  functionName: 'allowance',
+                  args: [evmAddress as `0x${string}`, router],
+                })) as bigint;
+                needsApprove = allowance < amountUnits;
+              } catch {
+                needsApprove = true;
+              }
+            }
+            if (needsApprove) {
+              setExecMessage(tx.approving(offerAsset.symbol));
+              await writeContractAsync({
+                address: offerAsset.address as `0x${string}`,
+                abi: erc20Abi,
+                functionName: 'approve',
+                args: [router, amountUnits],
+                chainId: execChainId,
+              });
+            }
+          }
+          const buildRes = await fetch('/api/swap/evm/build', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chainSlug: quote.chainSlug,
+              routeSummary: quote.routeSummary,
+              sender: evmAddress,
+              recipient: evmAddress,
+              slippageBps: Math.round(Number(slippage) * 100),
+            }),
+          });
+          const built = (await buildRes.json()) as { to?: string; data?: string; value?: string; error?: string };
+          if (!buildRes.ok || !built.to || !built.data) throw new Error(built.error || 'Failed to build swap');
+          txReq = { to: built.to, data: built.data, value: built.value };
         }
-        const buildRes = await fetch('/api/swap/evm/build', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chainSlug: quote.chainSlug,
-            routeSummary: quote.routeSummary,
-            sender: evmAddress,
-            recipient: evmAddress,
-            slippageBps: Math.round(Number(slippage) * 100),
-          }),
-        });
-        const built = (await buildRes.json()) as { to?: string; data?: string; value?: string; error?: string };
-        if (!buildRes.ok || !built.to || !built.data) throw new Error(built.error || 'Failed to build swap');
         const hash = await sendTransactionAsync({
-          to: built.to as `0x${string}`,
-          data: built.data as `0x${string}`,
-          value: BigInt(built.value || '0'),
+          to: txReq.to as `0x${string}`,
+          data: txReq.data as `0x${string}`,
+          value: BigInt(txReq.value || '0'),
           chainId: execChainId,
         });
         if (user) {
@@ -729,10 +767,16 @@ export function SwapView() {
                   <Row label={tx.slippage} value={`${slippage}%`} />
                   <Row label={tx.minReceived} value={`${formatAmount(minReceived)} ${askAsset?.symbol}`} />
                   <Row label={tx.impact} value={impact !== null ? `${impact.toFixed(2)}%` : '—'} valueClass={impactClass} />
-                  {Boolean(quote.networkFeeTon || quote.networkFeeUsd) && (
+                  {Boolean(quote.networkFeeTon || quote.networkFeeUsd || quote.networkFeeNative) && (
                     <Row
                       label={tx.networkFee}
-                      value={quote.networkFeeTon ? `≈ ${formatAmount(quote.networkFeeTon)} TON` : `≈ ${formatUsd(quote.networkFeeUsd)}`}
+                      value={
+                        quote.networkFeeTon
+                          ? `≈ ${formatAmount(quote.networkFeeTon)} TON`
+                          : quote.networkFeeNative
+                            ? `≈ ${formatAmount(quote.networkFeeNative)} ${evmChainId === 56 ? 'BNB' : 'ETH'}`
+                            : `≈ ${formatUsd(quote.networkFeeUsd)}`
+                      }
                     />
                   )}
                   <Row label={tx.route} value={`${offerAsset?.symbol} → ${askAsset?.symbol} · ${quote.provider}`} />
@@ -785,7 +829,7 @@ export function SwapView() {
         <p className="mt-6 text-center text-xs text-slate-500">
           {tx.footer}
           <span className="mx-1.5">·</span>
-          <span dir="ltr">{chain === 'TON' ? 'Liquidity by STON.fi' : 'Routed by KyberSwap'}</span>
+          <span dir="ltr">{chain === 'TON' ? 'Liquidity by STON.fi' : quote?.engine === 'kyber' ? 'Routed by KyberSwap' : 'Routed by 0x'}</span>
         </p>
       </div>
 

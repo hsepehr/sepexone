@@ -14,6 +14,7 @@ import { registerPaymentRoutes } from './server/payments/routes.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
 import { buildStonfiSwapMessages, simulateStonfiSwap } from './server/swap/tonStonfi.ts';
+import { ZEROX_CHAINS, zeroXPrice, zeroXQuote, zeroXSources } from './server/swap/evmZeroX.ts';
 
 dotenv.config();
 
@@ -1160,10 +1161,10 @@ export async function createApp() {
     }
   });
 
-  // EVM swap quote via the KyberSwap Aggregator (routes across PancakeSwap, Uniswap, Aerodrome,
-  // Camelot and 100+ other DEXs). The platform fee is charged on-chain by Kyber's router through
-  // feeReceiver/feeAmount, and Kyber keeps no share of it. No CoinGecko or other price feed is used:
-  // every number comes from an executable on-chain route.
+  // EVM swap quote. Primary: 0x Swap API v2 (needs ZEROX_API_KEY). Fallback: KyberSwap Aggregator.
+  // In both cases the platform fee is set here on the server (0x swapFeeRecipient/swapFeeBps,
+  // Kyber feeReceiver/feeAmount) and paid on-chain by the router. No CoinGecko or other price feed
+  // is used: every number comes from an executable on-chain route.
   const EVM_CHAIN_SLUGS: Record<number, string> = {
     1: 'ethereum',
     10: 'optimism',
@@ -1207,6 +1208,36 @@ export async function createApp() {
     }
 
     const fee = getSwapFeeConfig();
+
+    // Primary: 0x Swap API v2 (fee added server-side). Kyber is the fallback when 0x has no key or no route.
+    if (fee.zeroXApiKey && ZEROX_CHAINS.has(chainId)) {
+      try {
+        const taker = String(req.query.taker || '');
+        const px = await zeroXPrice({
+          chainId,
+          sellToken: offerAddress,
+          buyToken: askAddress,
+          sellAmount: units,
+          taker: isAddr(taker) ? taker : undefined,
+        });
+        if (px.liquidityAvailable && px.buyAmount && px.buyAmount !== '0') {
+          res.json({
+            engine: '0x',
+            provider: zeroXSources(px),
+            chainId,
+            askUnits: px.buyAmount,
+            askAmount: Number(px.buyAmount) / 10 ** askDecimals,
+            minAskAmount: px.minBuyAmount ? Number(px.minBuyAmount) / 10 ** askDecimals : undefined,
+            priceImpact: null,
+            networkFeeNative: px.totalNetworkFee ? Number(px.totalNetworkFee) / 1e18 : null,
+          });
+          return;
+        }
+      } catch (err) {
+        console.warn('[swap] 0x price failed, falling back to KyberSwap:', err instanceof Error ? err.message : err);
+      }
+    }
+
     const qs = new URLSearchParams({ tokenIn, tokenOut, amountIn: units });
     if (fee.evmFeeWallet && fee.evmFeeBps > 0) {
       qs.set('feeAmount', String(fee.evmFeeBps));
@@ -1261,6 +1292,48 @@ export async function createApp() {
       });
     } catch (err) {
       res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch EVM route' });
+    }
+  });
+
+  // 0x: firm quote for the connected wallet. Returns the AllowanceHolder spender when an ERC-20
+  // approval is still needed; the client approves it and calls this again for a fresh transaction.
+  app.post('/api/swap/evm/0x/build', async (req: Request, res: Response) => {
+    const { chainId, offerAddress, askAddress, units, taker, slippageBps = 100 } = req.body as {
+      chainId?: number;
+      offerAddress?: string;
+      askAddress?: string;
+      units?: string;
+      taker?: string;
+      slippageBps?: number;
+    };
+    const isAddr = (a: unknown) => typeof a === 'string' && /^0x[0-9a-fA-F]{40}$/.test(a);
+    if (!ZEROX_CHAINS.has(Number(chainId)) || !isAddr(offerAddress) || !isAddr(askAddress) || !isAddr(taker) || !/^\d+$/.test(String(units || ''))) {
+      res.status(400).json({ error: 'chainId, offerAddress, askAddress, units and taker are required' });
+      return;
+    }
+    try {
+      const q = await zeroXQuote({
+        chainId: Number(chainId),
+        sellToken: offerAddress as string,
+        buyToken: askAddress as string,
+        sellAmount: String(units),
+        taker: taker as string,
+        slippageBps: Number(slippageBps) || 100,
+      });
+      if (!q.liquidityAvailable || !q.transaction?.to || !q.transaction.data) {
+        res.status(422).json({ error: 'No liquidity route for this pair right now' });
+        return;
+      }
+      res.json({
+        allowanceSpender: q.issues?.allowance?.spender || null,
+        to: q.transaction.to,
+        data: q.transaction.data,
+        value: q.transaction.value || '0',
+        gas: q.transaction.gas || undefined,
+        buyAmount: q.buyAmount,
+      });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to build 0x swap' });
     }
   });
 
