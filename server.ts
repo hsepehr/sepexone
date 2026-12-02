@@ -2074,11 +2074,38 @@ export async function createApp() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    // Buildpacks reset file times to 1980, so ETag/Last-Modified of index.html can stay the same across
+    // deploys while its content changes. Browsers then keep an old index.html that points at asset
+    // files the new build no longer has, and the page loads blank. So: never cache index.html, and
+    // cache the hashed /assets files forever (their names change whenever their content does).
+    const noStoreHtml = (res: Response) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+    };
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: true }),
+    );
+    // A missing hashed asset is a real 404, never the HTML page (which the browser would reject as a script).
+    app.use('/assets', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(404).type('text/plain').send('Not found');
+    });
+    app.use(
+      express.static(distDir, {
+        index: false,
+        etag: false,
+        lastModified: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) noStoreHtml(res as unknown as Response);
+        },
+      }),
+    );
     app.get('*', (_req: Request, res: Response) => {
       const indexHtml = path.join(distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {
-        res.sendFile(indexHtml);
+        noStoreHtml(res);
+        res.sendFile(indexHtml, { etag: false, lastModified: false });
       } else {
         res.status(404).send('Build output not found.');
       }
