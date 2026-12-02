@@ -668,6 +668,7 @@ export async function createApp() {
           { symbol: 'USDC', address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', decimals: 6 },
           { symbol: 'USDT', address: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', decimals: 6 },
           { symbol: 'ARB', address: '0x912CE59144191C1204E64559FE8253a0e49E6548', decimals: 18 },
+          { symbol: 'WBTC', address: '0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f', decimals: 8 },
         ],
       },
       {
@@ -675,14 +676,21 @@ export async function createApp() {
         chainName: 'Base',
         nativeSymbol: 'ETH',
         rpc: 'https://mainnet.base.org',
-        tokens: [{ symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 }],
+        tokens: [
+          { symbol: 'USDC', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
+          { symbol: 'WETH', address: '0x4200000000000000000000000000000000000006', decimals: 18 },
+        ],
       },
       {
         chainId: 10,
         chainName: 'Optimism',
         nativeSymbol: 'ETH',
         rpc: 'https://mainnet.optimism.io',
-        tokens: [{ symbol: 'USDC', address: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', decimals: 6 }],
+        tokens: [
+          { symbol: 'USDC', address: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', decimals: 6 },
+          { symbol: 'USDT', address: '0x94b008aA00579c1307B0EF2c499aD98a8ce58e58', decimals: 6 },
+          { symbol: 'OP', address: '0x4200000000000000000000000000000000000042', decimals: 18 },
+        ],
       },
       {
         chainId: 56,
@@ -692,6 +700,9 @@ export async function createApp() {
         tokens: [
           { symbol: 'USDC', address: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', decimals: 18 },
           { symbol: 'USDT', address: '0x55d398326f99059fF775485246999027B3197955', decimals: 18 },
+          { symbol: 'ETH', address: '0x2170Ed0880ac9A755fd29B2688956BD959F933F8', decimals: 18 },
+          { symbol: 'BTCB', address: '0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c', decimals: 18 },
+          { symbol: 'CAKE', address: '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82', decimals: 18 },
         ],
       },
       {
@@ -702,6 +713,7 @@ export async function createApp() {
         tokens: [
           { symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6 },
           { symbol: 'USDT', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6 },
+          { symbol: 'WBTC', address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', decimals: 8 },
         ],
       },
     ];
@@ -960,42 +972,85 @@ export async function createApp() {
     }
   });
 
-  // Live STON.fi Assets list (cached for 5 minutes; the upstream list is large)
-  let stonAssetsCache: { at: number; assets: unknown[] } | null = null;
-  app.get('/api/swap/stonfi/assets', async (_req: Request, res: Response) => {
-    if (stonAssetsCache && Date.now() - stonAssetsCache.at < 5 * 60_000) {
-      res.json({ assets: stonAssetsCache.assets });
-      return;
-    }
-    try {
-      const data = (await fetchJsonWithTimeout(`${STONFI_API_BASE}/assets`)) as {
-        asset_list?: Array<{
-          contract_address: string;
-          symbol: string;
-          display_name?: string;
-          decimals: number;
-          image_url?: string;
-          dex_usd_price?: string;
-          tags?: string[];
-        }>;
-      };
-      const rank = (a: { tags?: string[] }) =>
-        a.tags?.includes('asset:essential') ? 0 : a.tags?.includes('asset:popular') ? 1 : a.tags?.includes('asset:default_symbol') ? 2 : 3;
-      const assets = (data.asset_list || [])
-        .filter((a) => a.symbol && a.contract_address && !a.tags?.includes('asset:blacklisted') && !a.tags?.includes('asset:deprecated'))
-        .sort((a, b) => rank(a) - rank(b))
-        .slice(0, 150)
-        .map((a) => ({
+  // STON.fi asset list (full list cached for 5 minutes; the upstream list is large).
+  //   GET /api/swap/stonfi/assets               -> top 150 (essential / popular first)
+  //   GET /api/swap/stonfi/assets?include=a,b   -> top 150 plus these addresses (e.g. tokens listed in admin)
+  //   GET /api/swap/stonfi/assets?q=ants        -> up to 30 matches by symbol or name from the full list
+  type StonAssetOut = {
+    address: string;
+    symbol: string;
+    name: string;
+    decimals: number;
+    logoUrl: string;
+    usdPrice: number | null;
+    verified: boolean;
+    rank: number;
+  };
+  let stonAssetsCache: { at: number; all: StonAssetOut[]; byAddr: Map<string, StonAssetOut> } | null = null;
+  const loadStonAssets = async () => {
+    if (stonAssetsCache && Date.now() - stonAssetsCache.at < 5 * 60_000) return stonAssetsCache;
+    const data = (await fetchJsonWithTimeout(`${STONFI_API_BASE}/assets`, undefined, 15000)) as {
+      asset_list?: Array<{
+        contract_address: string;
+        symbol: string;
+        display_name?: string;
+        decimals: number;
+        image_url?: string;
+        dex_usd_price?: string;
+        dex_price_usd?: string;
+        tags?: string[];
+      }>;
+    };
+    const rank = (tags?: string[]) =>
+      tags?.includes('asset:essential') ? 0 : tags?.includes('asset:popular') ? 1 : tags?.includes('asset:default_symbol') ? 2 : 3;
+    const all = (data.asset_list || [])
+      .filter((a) => a.symbol && a.contract_address && !a.tags?.includes('asset:blacklisted') && !a.tags?.includes('asset:deprecated'))
+      .map<StonAssetOut>((a) => {
+        const price = Number(a.dex_usd_price || a.dex_price_usd || 0);
+        return {
           address: a.contract_address,
           symbol: a.symbol,
           name: a.display_name || a.symbol,
           decimals: a.decimals,
           logoUrl: a.image_url || '',
-          usdPrice: a.dex_usd_price ? Number(a.dex_usd_price) : null,
+          usdPrice: price > 0 ? price : null,
           verified: Boolean(a.tags?.includes('asset:essential') || a.tags?.includes('asset:popular')),
-        }));
-      stonAssetsCache = { at: Date.now(), assets };
-      res.json({ assets });
+          rank: rank(a.tags),
+        };
+      })
+      .sort((x, y) => x.rank - y.rank);
+    const byAddr = new Map<string, StonAssetOut>();
+    for (const a of all) byAddr.set(toFriendlyTonAddress(a.address, true) || a.address, a);
+    stonAssetsCache = { at: Date.now(), all, byAddr };
+    return stonAssetsCache;
+  };
+  const publicAsset = ({ rank: _rank, ...rest }: StonAssetOut) => rest;
+
+  app.get('/api/swap/stonfi/assets', async (req: Request, res: Response) => {
+    try {
+      const cache = await loadStonAssets();
+      const q = String(req.query.q || '').trim().toLowerCase();
+      if (q) {
+        const starts = cache.all.filter((a) => a.symbol.toLowerCase().startsWith(q));
+        const contains = cache.all.filter(
+          (a) => !a.symbol.toLowerCase().startsWith(q) && (a.symbol.toLowerCase().includes(q) || a.name.toLowerCase().includes(q)),
+        );
+        res.json({ assets: [...starts, ...contains].slice(0, 30).map(publicAsset) });
+        return;
+      }
+      const top = cache.all.slice(0, 150);
+      const seen = new Set<string>();
+      const aliased: Array<ReturnType<typeof publicAsset> & { alias: string }> = [];
+      for (const raw of String(req.query.include || '').split(',').slice(0, 50)) {
+        const key = toFriendlyTonAddress(raw.trim(), true);
+        const hit = key ? cache.byAddr.get(key) : undefined;
+        if (hit) {
+          // alias = the address exactly as the caller has it (admin listings may use another format)
+          aliased.push({ ...publicAsset(hit), alias: raw.trim() });
+          seen.add(hit.address);
+        }
+      }
+      res.json({ assets: [...aliased, ...top.filter((a) => !seen.has(a.address)).map(publicAsset)] });
     } catch (err) {
       res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to load STON.fi assets' });
     }

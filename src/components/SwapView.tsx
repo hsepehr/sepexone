@@ -146,12 +146,24 @@ export function SwapView() {
   const [refreshTick, setRefreshTick] = useState(0);
   const quoteSeq = useRef(0);
 
+  // STON.fi list (logos + USD prices). Tokens listed in admin are always included, so they get a
+  // logo and price even when they are not among STON.fi's popular assets.
+  const listedTonAddrs = useMemo(
+    () =>
+      listedTokens
+        .filter((tok) => tok.isActive && tok.chain === 'TON' && tok.contractAddress)
+        .map((tok) => tok.contractAddress)
+        .sort()
+        .join(','),
+    [listedTokens],
+  );
   useEffect(() => {
-    fetch('/api/swap/stonfi/assets')
+    const url = listedTonAddrs ? `/api/swap/stonfi/assets?include=${encodeURIComponent(listedTonAddrs)}` : '/api/swap/stonfi/assets';
+    fetch(url)
       .then((r) => r.json())
       .then((d: { assets?: SwapAsset[] }) => d.assets?.length && setStonAssets(d.assets))
       .catch(() => {});
-  }, []);
+  }, [listedTonAddrs]);
 
   const assets = useMemo(() => {
     const adminListed: SwapAsset[] = listedTokens
@@ -183,9 +195,12 @@ export function SwapView() {
         : DEFAULT_EVM_ASSETS_BY_CHAIN[evmChainId] || [];
 
     // Merge by address: the first entry wins for identity, later ones fill in logo/price.
+    // STON.fi may spell an address differently (EQ… vs UQ…) than the admin listing; `alias` links them.
+    const aliasOf = new Map<string, string>();
+    for (const a of stonAssets) if (a.alias) aliasOf.set(a.address.toLowerCase(), a.alias.toLowerCase());
     const byAddr = new Map<string, SwapAsset>();
     for (const item of [...adminListed, ...base]) {
-      const key = item.address.toLowerCase();
+      const key = aliasOf.get(item.address.toLowerCase()) || item.address.toLowerCase();
       const prev = byAddr.get(key);
       if (!prev) byAddr.set(key, { ...item });
       else {

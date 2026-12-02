@@ -21,18 +21,21 @@ interface Props {
 }
 
 const TON_ADDR_RE = /^[EUk0][Qf][A-Za-z0-9_-]{46}$|^-?\d:[0-9a-fA-F]{64}$/;
+const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 
 export function TokenPickerModal({ open, onClose, chain, chainId, rows, selectedAddress, onSelect, lang }: Props) {
   const fa = lang === 'fa';
   const [query, setQuery] = useState('');
   const [imported, setImported] = useState<SwapAsset | null>(null);
   const [lookup, setLookup] = useState<'idle' | 'loading' | 'none'>('idle');
+  const [remote, setRemote] = useState<SwapAsset[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setImported(null);
+    setRemote([]);
     const t = setTimeout(() => inputRef.current?.focus(), 50);
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -53,35 +56,74 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
     );
   }, [rows, q]);
 
-  // Paste a TON jetton address that is not in the list: look it up on-chain.
+  // A pasted contract address that is not in the list: look it up on-chain (TON jetton or EVM ERC-20).
   useEffect(() => {
     setImported(null);
     const raw = query.trim();
-    if (chain !== 'TON' || !TON_ADDR_RE.test(raw) || filtered.length > 0) {
+    const isTon = chain === 'TON' && TON_ADDR_RE.test(raw);
+    const isEvm = chain === 'EVM' && EVM_ADDR_RE.test(raw);
+    if ((!isTon && !isEvm) || filtered.length > 0) {
       setLookup('idle');
       return;
     }
     setLookup('loading');
     let cancelled = false;
-    fetch(`/api/ton/jetton/${encodeURIComponent(raw)}`)
+    const url = isTon ? `/api/ton/jetton/${encodeURIComponent(raw)}` : `/api/evm/token/${raw}?chainId=${chainId}`;
+    fetch(url)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d: { address: string; name: string; symbol: string; decimals: number; logoUrl?: string; verifiedOnChain?: boolean }) => {
+      .then((d: Record<string, unknown>) => {
         if (cancelled) return;
-        setImported({
-          address: d.address || raw,
-          symbol: d.symbol,
-          name: d.name,
-          decimals: d.decimals,
-          logoUrl: d.logoUrl,
-          verified: Boolean(d.verifiedOnChain),
-        });
+        if (isTon) {
+          setImported({
+            address: String(d.address || raw),
+            symbol: String(d.symbol || 'JETTON'),
+            name: String(d.name || ''),
+            decimals: Number(d.decimals ?? 9),
+            logoUrl: String(d.logoUrl || ''),
+            verified: Boolean(d.verifiedOnChain),
+          });
+        } else {
+          if (Number(d.chainId) !== chainId || !d.symbol) throw new Error('other chain');
+          setImported({
+            address: String(d.tokenAddress || raw),
+            symbol: String(d.symbol),
+            name: String(d.name || d.symbol),
+            decimals: Number(d.decimals ?? 18),
+            logoUrl: String(d.logoUrl || ''),
+            usdPrice: d.priceUsd ? Number(d.priceUsd) : null,
+            verified: false,
+            chainId,
+          });
+        }
         setLookup('idle');
       })
       .catch(() => !cancelled && setLookup('none'));
     return () => {
       cancelled = true;
     };
-  }, [chain, query, filtered.length]);
+  }, [chain, chainId, query, filtered.length]);
+
+  // TON: search STON.fi's full token list by name/symbol for tokens that are not in the short list.
+  useEffect(() => {
+    setRemote([]);
+    const raw = query.trim();
+    if (chain !== 'TON' || raw.length < 2 || TON_ADDR_RE.test(raw)) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      fetch(`/api/swap/stonfi/assets?q=${encodeURIComponent(raw)}`)
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((d: { assets?: SwapAsset[] }) => {
+          if (cancelled) return;
+          const known = new Set(rows.map((r) => r.asset.address.toLowerCase()));
+          setRemote((d.assets || []).filter((a) => !known.has(a.address.toLowerCase())));
+        })
+        .catch(() => {});
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [chain, query, rows]);
 
   if (!open) return null;
 
@@ -218,6 +260,14 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
               {others.map(renderRow)}
             </>
           )}
+          {remote.length > 0 && (
+            <>
+              <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                {fa ? 'نتایج بیشتر از STON.fi' : 'More from STON.fi'}
+              </div>
+              {remote.map((a) => renderRow({ asset: a, balance: 0, usdValue: null }))}
+            </>
+          )}
           {imported && (
             <>
               <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
@@ -233,7 +283,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
               )}
             </>
           )}
-          {filtered.length === 0 && !imported && (
+          {filtered.length === 0 && !imported && remote.length === 0 && (
             <div className="px-3 py-10 text-center text-sm text-slate-500">
               {lookup === 'loading' ? (fa ? 'در حال جستجو...' : 'Looking up token...') : fa ? 'توکنی یافت نشد' : 'No tokens found'}
             </div>

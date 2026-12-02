@@ -10,6 +10,8 @@ export interface SwapAsset {
   verified?: boolean;
   isCustomListed?: boolean;
   chainId?: number;
+  /** Address as the admin listing spells it, when STON.fi uses another format. */
+  alias?: string;
 }
 
 export const TON_NATIVE = 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c';
