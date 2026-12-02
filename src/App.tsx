@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { AdminPanelView } from './components/AdminPanelView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { FuturesView } from './components/FuturesView';
 import { PoolsView } from './components/PoolsView';
 import { PortfolioView } from './components/PortfolioView';
 import { StakingView } from './components/StakingView';
@@ -11,7 +10,11 @@ import { TopBar } from './components/TopBar';
 import { UnifiedAuthModal } from './components/UnifiedAuthModal';
 import { AuthBridgeProvider } from './context/AuthBridgeContext';
 import { Web3Provider } from './providers/Web3Provider';
+import { FuturesLoading } from './components/futures/FuturesLoading';
 import type { NavSection } from './types/exchange';
+
+// The Orderly SDK is large, so it loads only when the Futures tab is opened.
+const OrderlyFutures = lazy(() => import('./components/futures/OrderlyFutures'));
 
 function ExchangeShell() {
   const [activeSection, setActiveSection] = useState<NavSection>('swap');
@@ -23,7 +26,11 @@ function ExchangeShell() {
       <main className="flex-1">
         {activeSection === 'swap' && <SwapView />}
         {activeSection === 'spot' && <SpotView />}
-        {activeSection === 'futures' && <FuturesView />}
+        {activeSection === 'futures' && (
+          <Suspense fallback={<FuturesLoading />}>
+            <OrderlyFutures />
+          </Suspense>
+        )}
         {activeSection === 'pools' && <PoolsView />}
         {activeSection === 'staking' && <StakingView />}
         {activeSection === 'portfolio' && <PortfolioView />}

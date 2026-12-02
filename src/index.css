@@ -1,3 +1,5 @@
+/* "orderly" holds the Futures SDK styles: after Tailwind's base, before its utilities. */
+@layer theme, base, orderly, components, utilities;
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -12,7 +14,10 @@
     background-color: #0b0f19;
     color: #f1f5f9;
   }
+}
 
+/* In "components" (after the Futures SDK's reset) so inputs keep the mono digits. */
+@layer components {
   .font-mono-num {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
