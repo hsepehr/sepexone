@@ -12,6 +12,9 @@ import { registerSecureRoutes } from './server/secureRoutes.ts';
 import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
 import { registerPaymentRoutes } from './server/payments/routes.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
+import { getSwapFeeConfig } from './server/swap/config.ts';
+import { buildStonfiSwapMessages, simulateStonfiSwap } from './server/swap/tonStonfi.ts';
+import { ZEROX_CHAINS, zeroXPrice, zeroXQuote, zeroXSources } from './server/swap/evmZeroX.ts';
 
 dotenv.config();
 
@@ -958,8 +961,13 @@ export async function createApp() {
     }
   });
 
-  // Live STON.fi Assets list
+  // Live STON.fi Assets list (cached for 5 minutes; the upstream list is large)
+  let stonAssetsCache: { at: number; assets: unknown[] } | null = null;
   app.get('/api/swap/stonfi/assets', async (_req: Request, res: Response) => {
+    if (stonAssetsCache && Date.now() - stonAssetsCache.at < 5 * 60_000) {
+      res.json({ assets: stonAssetsCache.assets });
+      return;
+    }
     try {
       const data = (await fetchJsonWithTimeout(`${STONFI_API_BASE}/assets`)) as {
         asset_list?: Array<{
@@ -972,9 +980,12 @@ export async function createApp() {
           tags?: string[];
         }>;
       };
+      const rank = (a: { tags?: string[] }) =>
+        a.tags?.includes('asset:essential') ? 0 : a.tags?.includes('asset:popular') ? 1 : a.tags?.includes('asset:default_symbol') ? 2 : 3;
       const assets = (data.asset_list || [])
-        .filter((a) => a.symbol && a.contract_address)
-        .slice(0, 60)
+        .filter((a) => a.symbol && a.contract_address && !a.tags?.includes('asset:blacklisted') && !a.tags?.includes('asset:deprecated'))
+        .sort((a, b) => rank(a) - rank(b))
+        .slice(0, 150)
         .map((a) => ({
           address: a.contract_address,
           symbol: a.symbol,
@@ -984,45 +995,32 @@ export async function createApp() {
           usdPrice: a.dex_usd_price ? Number(a.dex_usd_price) : null,
           verified: Boolean(a.tags?.includes('asset:essential') || a.tags?.includes('asset:popular')),
         }));
+      stonAssetsCache = { at: Date.now(), assets };
       res.json({ assets });
     } catch (err) {
       res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to load STON.fi assets' });
     }
   });
 
-  // Multi-DEX TON Aggregator Quote (Omniston / Swap.Coffee + STON.fi direct + multi-hop)
+  // TON swap quote. STON.fi v2 (with the platform referral fee) is the primary route, so the fee
+  // is collected on every swap STON.fi can route. Swap.Coffee is only a fallback for pairs that
+  // STON.fi has no pool for.
   app.get('/api/swap/stonfi/quote', async (req: Request, res: Response) => {
     const offerAddress = toFriendlyTonAddress(String(req.query.offerAddress || ''), true);
     const askAddress = toFriendlyTonAddress(String(req.query.askAddress || ''), true);
     const units = String(req.query.units || '');
-    const amountHuman = Number(req.query.amountHuman || 0);
     const offerDecimals = Number(req.query.offerDecimals || 9);
     const askDecimals = Number(req.query.askDecimals || 9);
     const slippageTolerance = String(req.query.slippageTolerance || '0.005');
 
-    if (!offerAddress || !askAddress || (!units && !amountHuman)) {
-      res.status(400).json({ error: 'offerAddress, askAddress, and units/amountHuman are required' });
+    if (!offerAddress || !askAddress || !/^\d+$/.test(units) || units === '0') {
+      res.status(400).json({ error: 'offerAddress, askAddress and units are required' });
       return;
     }
-
-    const humanIn = amountHuman > 0 ? amountHuman : Number(units) / 10 ** offerDecimals;
-    const params = new URLSearchParams({
-      offer_address: offerAddress,
-      ask_address: askAddress,
-      units: units || String(Math.floor(humanIn * 10 ** offerDecimals)),
-      slippage_tolerance: slippageTolerance,
-    });
+    const humanIn = Number(units) / 10 ** offerDecimals;
 
     const [stonRes, coffeeRes] = await Promise.allSettled([
-      fetchJsonWithTimeout(`${STONFI_API_BASE}/swap/simulate?${params.toString()}`, {
-        method: 'POST',
-      }) as Promise<{
-        ask_units?: string;
-        min_ask_units?: string;
-        price_impact?: string;
-        swap_rate?: string;
-        router_address?: string;
-      }>,
+      simulateStonfiSwap({ offerAddress, askAddress, offerUnits: units, slippageTolerance }),
       fetchJsonWithTimeout('https://backend.swap.coffee/v1/route', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1034,119 +1032,97 @@ export async function createApp() {
       }) as Promise<{
         output_amount?: number;
         price_impact?: number;
-        paths?: Array<{
-          dex?: string;
-          pool_address?: string;
-          input_token?: { metadata?: { symbol?: string } };
-          output_token?: { metadata?: { symbol?: string } };
-          next?: Array<unknown>;
-        }>;
+        paths?: Array<{ dex?: string }>;
       }>,
     ]);
 
-    const stonQuote = stonRes.status === 'fulfilled' ? stonRes.value : null;
-    const coffeeRoute =
-      coffeeRes.status === 'fulfilled' && coffeeRes.value.output_amount && coffeeRes.value.output_amount > 0
-        ? coffeeRes.value
-        : null;
-
-    // Prefer multi-hop / multi-DEX aggregator when STON.fi direct pool is unavailable OR aggregator gives better output
-    const stonOutHuman = stonQuote?.ask_units ? Number(stonQuote.ask_units) / 10 ** askDecimals : 0;
-    const coffeeOutHuman = coffeeRoute?.output_amount || 0;
-
-    if (coffeeRoute && (coffeeOutHuman >= stonOutHuman * 0.99 || !stonQuote)) {
-      const askUnitsNum = Math.floor(coffeeOutHuman * 10 ** askDecimals);
-      const minAskUnitsNum = Math.floor(askUnitsNum * (1 - Number(slippageTolerance || 0.005)));
-      const extractHops = (nodes: unknown[]): string[] => {
-        const hops: string[] = [];
-        for (const n of nodes) {
-          const item = n as {
-            dex?: string;
-            input_token?: { metadata?: { symbol?: string } };
-            output_token?: { metadata?: { symbol?: string } };
-            next?: unknown[];
-          };
-          const inSym = item.input_token?.metadata?.symbol;
-          const outSym = item.output_token?.metadata?.symbol;
-          if (inSym && hops.length === 0) hops.push(inSym);
-          if (outSym) hops.push(outSym);
-          if (Array.isArray(item.next) && item.next.length > 0) {
-            for (const sub of extractHops(item.next)) {
-              if (hops[hops.length - 1] !== sub) hops.push(sub);
-            }
-          }
-        }
-        return hops;
-      };
-      const hopLabels = extractHops(coffeeRoute.paths || []);
-      const dexNames = Array.from(
-        new Set((coffeeRoute.paths || []).map((p) => (p.dex || 'DEX').toUpperCase())),
-      ).join(' + ');
-
+    if (stonRes.status === 'fulfilled' && Number(stonRes.value.askUnits) > 0) {
+      const sim = stonRes.value;
+      const askHuman = Number(sim.askUnits) / 10 ** askDecimals;
       res.json({
-        provider: `TON Aggregator (${dexNames || 'STON.fi · DeDust'})`,
-        routeHops: hopLabels,
-        aggregatorPaths: coffeeRoute.paths,
-        quote: {
-          ask_units: String(askUnitsNum),
-          min_ask_units: String(minAskUnitsNum),
-          output_amount_human: coffeeOutHuman,
-          price_impact: String(Math.abs(coffeeRoute.price_impact || 0)),
-          swap_rate: String(humanIn > 0 ? coffeeOutHuman / humanIn : 0),
-          router_address: coffeeRoute.paths?.[0]?.pool_address || '',
-        },
-      });
-      return;
-    }
-
-    if (stonQuote) {
-      res.json({
-        provider: 'STON.fi / Omniston Direct Pool',
+        engine: 'stonfi',
+        provider: 'STON.fi',
         routeHops: [],
-        quote: stonQuote,
+        askUnits: sim.askUnits,
+        minAskUnits: sim.minAskUnits,
+        askAmount: askHuman,
+        minAskAmount: Number(sim.minAskUnits) / 10 ** askDecimals,
+        rate: humanIn > 0 ? askHuman / humanIn : 0,
+        priceImpact: Math.abs(Number(sim.priceImpact || 0)) * 100,
+        networkFeeTon: Number(sim.gasParams?.estimatedGasConsumption || 0) / 1e9 || null,
       });
       return;
     }
 
-    const errMsg =
-      coffeeRes.status === 'rejected'
-        ? coffeeRes.reason instanceof Error
-          ? coffeeRes.reason.message
-          : 'No liquidity route found'
-        : stonRes.status === 'rejected' && stonRes.reason instanceof Error
-          ? stonRes.reason.message
-          : 'No liquidity route found across TON DEX aggregators';
-    res.status(502).json({ error: errMsg });
+    const coffee = coffeeRes.status === 'fulfilled' ? coffeeRes.value : null;
+    if (coffee?.output_amount && coffee.output_amount > 0) {
+      const slip = Number(slippageTolerance) || 0.005;
+      const askHuman = coffee.output_amount;
+      const dexNames = Array.from(new Set((coffee.paths || []).map((p) => (p.dex || 'DEX').toUpperCase())));
+      res.json({
+        engine: 'coffee',
+        provider: dexNames.join(' + ') || 'TON DEX',
+        aggregatorPaths: coffee.paths,
+        askUnits: String(Math.floor(askHuman * 10 ** askDecimals)),
+        askAmount: askHuman,
+        minAskAmount: askHuman * (1 - slip),
+        rate: humanIn > 0 ? askHuman / humanIn : 0,
+        priceImpact: Math.abs(Number(coffee.price_impact || 0)) * 100,
+        networkFeeTon: null,
+      });
+      return;
+    }
+
+    const reason = stonRes.status === 'rejected' && stonRes.reason instanceof Error ? stonRes.reason.message : '';
+    res.status(422).json({ error: 'No liquidity route found for this pair', detail: reason.slice(0, 200) });
   });
 
-  // Build executable TON Connect swap payload for multi-hop / multi-DEX aggregator routes
+  // Build TonConnect messages. STON.fi routes are re-simulated and built on the server with the
+  // referral fee; Swap.Coffee fallback routes are built by Swap.Coffee.
   app.post('/api/swap/ton/build', async (req: Request, res: Response) => {
-    const { senderAddress, slippage = 0.01, paths } = req.body as {
+    const body = req.body as {
+      engine?: string;
       senderAddress?: string;
+      offerAddress?: string;
+      askAddress?: string;
+      units?: string;
       slippage?: number;
       paths?: unknown[];
     };
-    if (!senderAddress || !Array.isArray(paths) || paths.length === 0) {
-      res.status(400).json({ error: 'senderAddress and route paths are required' });
+    const senderAddress = String(body.senderAddress || '');
+    if (!senderAddress) {
+      res.status(400).json({ error: 'senderAddress is required' });
       return;
     }
+    const slippage = Math.max(0.001, Math.min(0.25, Number(body.slippage) || 0.01));
     try {
+      if (body.engine === 'stonfi') {
+        const offerAddress = toFriendlyTonAddress(String(body.offerAddress || ''), true);
+        const askAddress = toFriendlyTonAddress(String(body.askAddress || ''), true);
+        const units = String(body.units || '');
+        if (!offerAddress || !askAddress || !/^\d+$/.test(units) || units === '0') {
+          res.status(400).json({ error: 'offerAddress, askAddress and units are required' });
+          return;
+        }
+        const built = await buildStonfiSwapMessages({
+          senderAddress,
+          offerAddress,
+          askAddress,
+          offerUnits: units,
+          slippageTolerance: String(slippage),
+        });
+        res.json(built);
+        return;
+      }
+      if (!Array.isArray(body.paths) || body.paths.length === 0) {
+        res.status(400).json({ error: 'route paths are required' });
+        return;
+      }
       const built = (await fetchJsonWithTimeout('https://backend.swap.coffee/v2/route/transactions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sender_address: senderAddress,
-          slippage: Math.max(0.001, Math.min(0.25, Number(slippage) || 0.01)),
-          paths,
-        }),
-      })) as {
-        route_id?: number;
-        transactions?: Array<{
-          address: string;
-          value: string;
-          cell: string;
-        }>;
-      };
+        body: JSON.stringify({ sender_address: senderAddress, slippage, paths: body.paths }),
+      })) as { route_id?: number; transactions?: Array<{ address: string; value: string; cell: string }> };
       const messages = (built.transactions || []).map((tx) => ({
         address: tx.address,
         amount: tx.value,
@@ -1185,260 +1161,221 @@ export async function createApp() {
     }
   });
 
-  // Live Multi-Chain EVM DEX Aggregator Quote (KyberSwap across BSC/Arbitrum/Base/Optimism/Ethereum + DexScreener fallback)
-  app.get('/api/swap/evm/quote', async (req: Request, res: Response) => {
-    const offerSymbol = String(req.query.offerSymbol || 'ETH').toUpperCase();
-    const askSymbol = String(req.query.askSymbol || 'USDC').toUpperCase();
-    let offerAddress = String(req.query.offerAddress || '0x0000000000000000000000000000000000000000');
-    let askAddress = String(req.query.askAddress || '');
-    const amount = Number(req.query.amount || 0);
-    const offerDecimals = Number(req.query.offerDecimals || 18);
-    let askDecimals = Number(req.query.askDecimals || 18);
-    let chainId = Number(req.query.chainId || 42161);
+  // EVM swap quote. Primary: 0x Swap API v2 (needs ZEROX_API_KEY). Fallback: KyberSwap Aggregator.
+  // In both cases the platform fee is set here on the server (0x swapFeeRecipient/swapFeeBps,
+  // Kyber feeReceiver/feeAmount) and paid on-chain by the router. No CoinGecko or other price feed
+  // is used: every number comes from an executable on-chain route.
+  const EVM_CHAIN_SLUGS: Record<number, string> = {
+    1: 'ethereum',
+    10: 'optimism',
+    56: 'bsc',
+    8453: 'base',
+    42161: 'arbitrum',
+  };
+  const EVM_NATIVE_SENTINEL = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE';
+  const EVM_ZERO_ADDR = '0x0000000000000000000000000000000000000000';
+  const kyberRequest = (chainSlug: string, pathAndQuery: string, init?: RequestInit) => {
+    const fee = getSwapFeeConfig();
+    const base = fee.kyberApiKey ? 'https://api.kyberswap.com/swap' : 'https://aggregator-api.kyberswap.com';
+    const headers: Record<string, string> = { 'x-client-id': fee.kyberClientId };
+    if (fee.kyberApiKey) headers['X-Api-Key'] = fee.kyberApiKey;
+    return fetchJsonWithTimeout(
+      `${base}/${encodeURIComponent(chainSlug)}${pathAndQuery}`,
+      { ...init, headers: { ...headers, ...((init?.headers as Record<string, string>) || {}) } },
+      8000,
+    );
+  };
 
-    if (!amount || amount <= 0) {
-      res.status(400).json({ error: 'Positive amount required' });
+  app.get('/api/swap/evm/quote', async (req: Request, res: Response) => {
+    const offerAddress = String(req.query.offerAddress || EVM_ZERO_ADDR);
+    const askAddress = String(req.query.askAddress || '');
+    const units = String(req.query.units || '');
+    const askDecimals = Number(req.query.askDecimals || 18);
+    const chainId = Number(req.query.chainId || 56);
+    const chainSlug = EVM_CHAIN_SLUGS[chainId];
+
+    const isAddr = (a: string) => /^0x[0-9a-fA-F]{40}$/.test(a);
+    if (!chainSlug || !isAddr(offerAddress) || !isAddr(askAddress) || !/^\d+$/.test(units) || units === '0') {
+      res.status(400).json({ error: 'chainId, offerAddress, askAddress and units are required' });
+      return;
+    }
+    const norm = (a: string) => (a.toLowerCase() === EVM_ZERO_ADDR ? EVM_NATIVE_SENTINEL : a);
+    const tokenIn = norm(offerAddress);
+    const tokenOut = norm(askAddress);
+    if (tokenIn.toLowerCase() === tokenOut.toLowerCase()) {
+      res.status(400).json({ error: 'Choose two different tokens' });
       return;
     }
 
-    const chainSlugMap: Record<number, string> = {
-      1: 'ethereum',
-      10: 'optimism',
-      56: 'bsc',
-      8453: 'base',
-      42161: 'arbitrum',
-    };
-    const slugToChainId: Record<string, number> = {
-      ethereum: 1,
-      optimism: 10,
-      bsc: 56,
-      base: 8453,
-      arbitrum: 42161,
-    };
-    const chainNameMap: Record<number, string> = {
-      1: 'Ethereum',
-      10: 'Optimism',
-      56: 'BNB Chain',
-      8453: 'Base',
-      42161: 'Arbitrum',
-    };
-    const evmNativeSentinel = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE';
-    const zeroAddr = '0x0000000000000000000000000000000000000000';
+    const fee = getSwapFeeConfig();
 
-    const normalizeForKyber = (addr: string) =>
-      !addr || addr.toLowerCase() === zeroAddr ? evmNativeSentinel : addr;
-
-    // Auto-resolve if an admin accidentally pasted a DEX pair address instead of token address
-    const resolvePairIfNeeded = async (addr: string): Promise<string> => {
-      if (!addr || addr.toLowerCase() === zeroAddr || addr.toLowerCase() === evmNativeSentinel.toLowerCase()) {
-        return addr;
-      }
+    // Primary: 0x Swap API v2 (fee added server-side). Kyber is the fallback when 0x has no key or no route.
+    if (fee.zeroXApiKey && ZEROX_CHAINS.has(chainId)) {
       try {
-        const dsTok = (await fetchJsonWithTimeout(
-          `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(addr)}`,
-          undefined,
-          3500,
-        )) as { pairs?: Array<{ chainId?: string }> };
-        if (dsTok.pairs && dsTok.pairs.length > 0) {
-          return addr; // valid token contract
+        const taker = String(req.query.taker || '');
+        const px = await zeroXPrice({
+          chainId,
+          sellToken: offerAddress,
+          buyToken: askAddress,
+          sellAmount: units,
+          taker: isAddr(taker) ? taker : undefined,
+        });
+        if (px.liquidityAvailable && px.buyAmount && px.buyAmount !== '0') {
+          res.json({
+            engine: '0x',
+            provider: zeroXSources(px),
+            chainId,
+            askUnits: px.buyAmount,
+            askAmount: Number(px.buyAmount) / 10 ** askDecimals,
+            minAskAmount: px.minBuyAmount ? Number(px.minBuyAmount) / 10 ** askDecimals : undefined,
+            priceImpact: null,
+            networkFeeNative: px.totalNetworkFee ? Number(px.totalNetworkFee) / 1e18 : null,
+          });
+          return;
         }
-        const slugs = Array.from(new Set([chainSlugMap[chainId], 'bsc', 'arbitrum', 'base', 'ethereum', 'optimism'].filter(Boolean)));
-        for (const s of slugs) {
-          const dsPair = (await fetchJsonWithTimeout(
-            `https://api.dexscreener.com/latest/dex/pairs/${s}/${encodeURIComponent(addr)}`,
-            undefined,
-            3500,
-          )) as { pairs?: Array<{ chainId?: string; baseToken?: { address?: string } }> };
-          const base = dsPair.pairs?.[0]?.baseToken?.address;
-          const cSlug = dsPair.pairs?.[0]?.chainId;
-          if (base) {
-            if (cSlug && slugToChainId[cSlug]) chainId = slugToChainId[cSlug];
-            return base;
-          }
-        }
-      } catch {
-        // leave as-is
+      } catch (err) {
+        console.warn('[swap] 0x price failed, falling back to KyberSwap:', err instanceof Error ? err.message : err);
       }
-      return addr;
-    };
+    }
+
+    const qs = new URLSearchParams({ tokenIn, tokenOut, amountIn: units });
+    if (fee.evmFeeWallet && fee.evmFeeBps > 0) {
+      qs.set('feeAmount', String(fee.evmFeeBps));
+      qs.set('isInBps', 'true');
+      qs.set('chargeFeeBy', 'currency_in');
+      qs.set('feeReceiver', fee.evmFeeWallet);
+    }
 
     try {
-      const tokenIn = normalizeForKyber(await resolvePairIfNeeded(offerAddress));
-      const tokenOut = normalizeForKyber(await resolvePairIfNeeded(askAddress));
-      const chainSlug = chainSlugMap[chainId] || 'arbitrum';
-
-      const amountInUnits = (() => {
-        const [wholePart = '0', fracPart = ''] = String(amount).split('.');
-        const paddedFrac = (fracPart + '0'.repeat(offerDecimals)).slice(0, offerDecimals);
-        return BigInt(wholePart || '0') * 10n ** BigInt(offerDecimals) + BigInt(paddedFrac || '0');
-      })();
-
-      if (tokenIn && tokenOut && tokenIn.toLowerCase() !== tokenOut.toLowerCase() && amountInUnits > 0n) {
-        try {
-          const kyberRes = (await fetchJsonWithTimeout(
-            `https://aggregator-api.kyberswap.com/${chainSlug}/api/v1/routes?tokenIn=${encodeURIComponent(tokenIn)}&tokenOut=${encodeURIComponent(tokenOut)}&amountIn=${amountInUnits.toString()}`,
-            undefined,
-            7000,
-          )) as {
-            code?: number;
-            data?: {
-              routerAddress?: string;
-              routeSummary?: {
-                amountInUsd?: string;
-                amountOut?: string;
-                amountOutUsd?: string;
-                gasUsd?: string;
-                route?: Array<Array<{ exchange?: string }>>;
-              };
-            };
+      const kyberRes = (await kyberRequest(chainSlug, `/api/v1/routes?${qs.toString()}`)) as {
+        code?: number;
+        message?: string;
+        data?: {
+          routerAddress?: string;
+          routeSummary?: {
+            amountInUsd?: string;
+            amountOut?: string;
+            amountOutUsd?: string;
+            gasUsd?: string;
+            route?: Array<Array<{ exchange?: string }>>;
           };
-
-          const rs = kyberRes.data?.routeSummary;
-          if (rs?.amountOut) {
-            const outHuman = Number(rs.amountOut) / 10 ** askDecimals;
-            const inUsd = Number(rs.amountInUsd || 0);
-            const outUsd = Number(rs.amountOutUsd || 0);
-            const impactPct =
-              inUsd > 0 && outUsd > 0 ? Math.max(0, ((inUsd - outUsd) / inUsd) * 100).toFixed(2) : '0.15';
-            const exchanges = Array.from(
-              new Set(
-                (rs.route || [])
-                  .flat()
-                  .map((hop) => hop.exchange)
-                  .filter(Boolean),
-              ),
-            ).slice(0, 3);
-
-            res.json({
-              provider: `${chainNameMap[chainId] || chainSlug} Aggregator (${exchanges.join(' + ') || 'KyberSwap'})`,
-              chainId,
-              chainSlug,
-              offerSymbol,
-              askSymbol,
-              resolvedOfferAddress: tokenIn,
-              resolvedAskAddress: tokenOut,
-              rate: outHuman / amount,
-              askAmount: outHuman.toFixed(6),
-              feeBps: 25,
-              priceImpact: impactPct,
-              routerAddress: kyberRes.data?.routerAddress || '',
-              routeSummary: rs,
-            });
-            return;
-          }
-        } catch {
-          // fallback to DexScreener/CoinGecko USD pricing below
-        }
-      }
-
-      // Secondary fallback: live USD valuation via DexScreener + CoinGecko
-      const getTokenUsd = async (sym: string, addr: string): Promise<number> => {
-        if (addr && addr.toLowerCase() !== zeroAddr && addr.toLowerCase() !== evmNativeSentinel.toLowerCase()) {
-          try {
-            const ds = (await fetchJsonWithTimeout(
-              `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(addr)}`,
-              undefined,
-              4500,
-            )) as { pairs?: Array<{ priceUsd?: string; liquidity?: { usd?: number } }> };
-            const best = (ds.pairs || []).sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))[0];
-            if (best?.priceUsd && Number(best.priceUsd) > 0) return Number(best.priceUsd);
-          } catch {
-            // fallback
-          }
-        }
-        const cgMap: Record<string, string> = {
-          ETH: 'ethereum',
-          WETH: 'ethereum',
-          BNB: 'binancecoin',
-          WBNB: 'binancecoin',
-          ARB: 'arbitrum',
-          USDC: 'usd-coin',
-          USDT: 'tether',
-          WBTC: 'wrapped-bitcoin',
-          OP: 'optimism',
-          TON: 'the-open-network',
         };
-        const cgId = cgMap[sym];
-        if (cgId) {
-          const p = (await fetchJsonWithTimeout(
-            `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(cgId)}&vs_currencies=usd`,
-            undefined,
-            4500,
-          )) as Record<string, { usd?: number }>;
-          if (p[cgId]?.usd) return Number(p[cgId].usd);
-        }
-        return sym.includes('USD') ? 1 : 0;
       };
-
-      const [offerUsd, askUsd] = await Promise.all([
-        getTokenUsd(offerSymbol, tokenIn),
-        getTokenUsd(askSymbol, tokenOut),
-      ]);
-
-      if (!offerUsd || !askUsd) {
-        res.status(422).json({
-          error: `No DEX liquidity found on ${chainNameMap[chainId] || 'selected EVM chain'} for ${offerSymbol}/${askSymbol}. Verify network & token contract address.`,
-        });
+      const rs = kyberRes.data?.routeSummary;
+      if (!rs?.amountOut || rs.amountOut === '0') {
+        res.status(422).json({ error: kyberRes.message || 'No DEX liquidity route for this pair on the selected network' });
         return;
       }
-
-      const feeBps = 25;
-      const grossOut = (amount * offerUsd) / askUsd;
-      const askAmount = grossOut * (1 - feeBps / 10000);
+      const askHuman = Number(rs.amountOut) / 10 ** askDecimals;
+      const inUsd = Number(rs.amountInUsd || 0);
+      const outUsd = Number(rs.amountOutUsd || 0);
+      const exchanges = Array.from(
+        new Set((rs.route || []).flat().map((hop) => hop.exchange).filter(Boolean) as string[]),
+      ).slice(0, 3);
       res.json({
-        provider: `${chainNameMap[chainId] || 'EVM'} Market Quote`,
+        engine: 'kyber',
+        provider: exchanges.length ? exchanges.join(' + ') : 'KyberSwap',
         chainId,
         chainSlug,
-        offerSymbol,
-        askSymbol,
-        offerUsd,
-        askUsd,
-        rate: offerUsd / askUsd,
-        askAmount: askAmount.toFixed(6),
-        feeBps,
-        priceImpact: '0.12',
+        askUnits: rs.amountOut,
+        askAmount: askHuman,
+        offerUsd: inUsd || null,
+        askUsd: outUsd || null,
+        // The fee is in amountInUsd but not amountOutUsd, so take it out before measuring impact.
+        priceImpact:
+          inUsd > 0 && outUsd > 0
+            ? Math.max(0, ((inUsd * (1 - (fee.evmFeeWallet ? fee.evmFeeBps : 0) / 10000) - outUsd) / inUsd) * 100)
+            : null,
+        networkFeeUsd: Number(rs.gasUsd || 0) || null,
+        routerAddress: kyberRes.data?.routerAddress || '',
+        routeSummary: rs,
       });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch EVM quote' });
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch EVM route' });
     }
   });
 
-  // Build executable EVM DEX Swap calldata via KyberSwap
+  // 0x: firm quote for the connected wallet. Returns the AllowanceHolder spender when an ERC-20
+  // approval is still needed; the client approves it and calls this again for a fresh transaction.
+  app.post('/api/swap/evm/0x/build', async (req: Request, res: Response) => {
+    const { chainId, offerAddress, askAddress, units, taker, slippageBps = 100 } = req.body as {
+      chainId?: number;
+      offerAddress?: string;
+      askAddress?: string;
+      units?: string;
+      taker?: string;
+      slippageBps?: number;
+    };
+    const isAddr = (a: unknown) => typeof a === 'string' && /^0x[0-9a-fA-F]{40}$/.test(a);
+    if (!ZEROX_CHAINS.has(Number(chainId)) || !isAddr(offerAddress) || !isAddr(askAddress) || !isAddr(taker) || !/^\d+$/.test(String(units || ''))) {
+      res.status(400).json({ error: 'chainId, offerAddress, askAddress, units and taker are required' });
+      return;
+    }
+    try {
+      const q = await zeroXQuote({
+        chainId: Number(chainId),
+        sellToken: offerAddress as string,
+        buyToken: askAddress as string,
+        sellAmount: String(units),
+        taker: taker as string,
+        slippageBps: Number(slippageBps) || 100,
+      });
+      if (!q.liquidityAvailable || !q.transaction?.to || !q.transaction.data) {
+        res.status(422).json({ error: 'No liquidity route for this pair right now' });
+        return;
+      }
+      res.json({
+        allowanceSpender: q.issues?.allowance?.spender || null,
+        to: q.transaction.to,
+        data: q.transaction.data,
+        value: q.transaction.value || '0',
+        gas: q.transaction.gas || undefined,
+        buyAmount: q.buyAmount,
+      });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to build 0x swap' });
+    }
+  });
+
   app.post('/api/swap/evm/build', async (req: Request, res: Response) => {
-    const { chainSlug = 'arbitrum', routeSummary, sender, recipient, slippageBps = 100 } = req.body as {
+    const { chainSlug = 'bsc', routeSummary, sender, recipient, slippageBps = 100 } = req.body as {
       chainSlug?: string;
-      routeSummary?: unknown;
+      routeSummary?: { extraFee?: { feeReceiver?: string; feeAmount?: string } };
       sender?: string;
       recipient?: string;
       slippageBps?: number;
     };
-    if (!routeSummary || !sender) {
-      res.status(400).json({ error: 'routeSummary and sender are required' });
+    if (!routeSummary || !sender || !Object.values(EVM_CHAIN_SLUGS).includes(chainSlug)) {
+      res.status(400).json({ error: 'routeSummary, sender and a supported chain are required' });
       return;
     }
+    // The route summary round-trips through the browser; make sure the fee in it is still ours.
+    const fee = getSwapFeeConfig();
+    if (fee.evmFeeWallet && fee.evmFeeBps > 0) {
+      const extra = routeSummary.extraFee;
+      if (
+        !extra ||
+        String(extra.feeReceiver || '').toLowerCase() !== fee.evmFeeWallet.toLowerCase() ||
+        String(extra.feeAmount || '') !== String(fee.evmFeeBps)
+      ) {
+        res.status(409).json({ error: 'Quote expired, please refresh the price' });
+        return;
+      }
+    }
     try {
-      const built = (await fetchJsonWithTimeout(
-        `https://aggregator-api.kyberswap.com/${encodeURIComponent(chainSlug)}/api/v1/route/build`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            routeSummary,
-            sender,
-            recipient: recipient || sender,
-            slippageTolerance: Math.max(10, Math.min(2000, Number(slippageBps) || 100)),
-          }),
-        },
-        8000,
-      )) as {
-        code?: number;
+      const built = (await kyberRequest(chainSlug, '/api/v1/route/build', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          routeSummary,
+          sender,
+          recipient: recipient || sender,
+          slippageTolerance: Math.max(10, Math.min(2000, Number(slippageBps) || 100)),
+          source: fee.kyberClientId,
+        }),
+      })) as {
         message?: string;
-        data?: {
-          data?: string;
-          routerAddress?: string;
-          transactionValue?: string;
-          gas?: string;
-        };
+        data?: { data?: string; routerAddress?: string; transactionValue?: string; gas?: string };
       };
       if (!built.data?.data || !built.data?.routerAddress) {
         throw new Error(built.message || 'Aggregator failed to build swap calldata');
