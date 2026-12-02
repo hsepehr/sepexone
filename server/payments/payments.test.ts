@@ -16,6 +16,8 @@ import { createProofPayload, verifyTonProof, type TonProofInput } from '../chain
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import {
+  isNativeTon,
+  nativeAssetCode,
   claimUnmatchedDeposits,
   detectJettonDeposit,
   detectTonDeposit,
@@ -370,6 +372,7 @@ const chain = {
   txByHash: new Map<string, V3Transaction>(),
   tonBalance: 1000n * TON,
   jettonBalance: 0n,
+  state: 'active',
 };
 
 async function linked(uid: string) {
@@ -450,6 +453,7 @@ describe('signer', () => {
   const client = new TonClient({
     fetchJson: async (u, init) => {
       if (u.includes('getAddressBalance')) return { ok: true, result: chain.tonBalance.toString() };
+      if (u.includes('getAddressInformation')) return { ok: true, result: { state: chain.state } };
       if (u.includes('sendBoc')) {
         chain.sent.push(JSON.parse(String(init?.body)).boc);
         return { ok: true };
@@ -564,6 +568,7 @@ describe('hot wallet: emergency stop, balance and alerts', () => {
   const client = new TonClient({
     fetchJson: async (u, init) => {
       if (u.includes('getAddressBalance')) return { ok: true, result: chain.tonBalance.toString() };
+      if (u.includes('getAddressInformation')) return { ok: true, result: { state: chain.state } };
       if (u.includes('sendBoc')) {
         chain.sent.push(JSON.parse(String(init?.body)).boc);
         return { ok: true };
@@ -653,5 +658,85 @@ describe('hot wallet: emergency stop, balance and alerts', () => {
     assert.equal(alerts.length, 2);
     chain.tonBalance = 10n * TON;
     assert.deepEqual(await checkLowBalances(pool, client, hot.address, notify, t + 20 * 3600), []);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+describe('native coin listed as GRAM', () => {
+  let hot: HotWallet;
+  const client = new TonClient({
+    fetchJson: async (u, init) => {
+      if (u.includes('getAddressBalance')) return { ok: true, result: chain.tonBalance.toString() };
+      if (u.includes('getAddressInformation')) return { ok: true, result: { state: chain.state } };
+      if (u.includes('sendBoc')) {
+        chain.sent.push(JSON.parse(String(init?.body)).boc);
+        return { ok: true };
+      }
+      if (u.includes('runGetMethod')) {
+        const body = JSON.parse(String(init?.body));
+        if (body.method === 'seqno') return { exit_code: 0, stack: [{ type: 'num', value: `0x${chain.seqno.toString(16)}` }] };
+        // A jetton call for the native coin would be a bug: make it fail loudly.
+        throw new Error(`unexpected get method ${body.method}`);
+      }
+      return { transactions: [] };
+    },
+  });
+
+  before(async () => {
+    hot = await loadHotWallet((await mnemonicNew()).join(' '));
+    const inflight = await pool.query(`SELECT id FROM withdrawals WHERE status = 'signing'`);
+    for (const r of inflight.rows) await completeWithdrawal(r.id, 'tx-cleanup2', pool);
+    await pool.query(
+      `INSERT INTO assets (code, name, chain, decimals, contract_address, deposits_enabled, withdrawals_enabled,
+                           min_withdrawal, withdrawal_fee, daily_withdrawal_cap, auto_approve_max, hot_daily_cap)
+       VALUES ('GRAM', 'Gram', 'TON', 9, 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c', true, true,
+               100000000, 10000000, 100000000000, 10000000000, 10000000000)`,
+    );
+    await setPaused(pool, false, 'admin1');
+  });
+
+  test('TON, GRAM, no contract and the zero address are native; jettons are not', () => {
+    assert.ok(isNativeTon({ code: 'TON', contract_address: null }));
+    assert.ok(isNativeTon({ code: 'GRAM', contract_address: null }));
+    assert.ok(isNativeTon({ code: 'XYZ', contract_address: 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c' }));
+    assert.ok(isNativeTon({ code: 'XYZ', contract_address: '' }));
+    assert.ok(!isNativeTon({ code: 'USDT', contract_address: USDT_MASTER.toString() }));
+    const row = (c: string, dep: boolean) => ({ code: c, contract_address: null, deposits_enabled: dep, withdrawals_enabled: false });
+    assert.equal(nativeAssetCode([row('TON', false), row('GRAM', true)]), 'GRAM');
+    assert.equal(nativeAssetCode([]), 'TON');
+  });
+
+  test('native deposits are credited to the listing with deposits on', () => {
+    const d = detectTonDeposit(
+      {
+        hash: 'h',
+        lt: '5',
+        now: 0,
+        account: randomAddress().toRawString(),
+        in_msg: { source: randomAddress().toRawString(), value: '1000000000' },
+        description: { aborted: false, compute_ph: { success: true }, action: { success: true } },
+      },
+      'GRAM',
+    );
+    assert.equal(d?.asset, 'GRAM');
+  });
+
+  test('GRAM payout: reads the native balance and deploys an inactive hot wallet with the first payout', async () => {
+    await fund('gr', 'GRAM', 5n * TON);
+    const dest = await linked('gr');
+    const w = await requestWithdrawal({ uid: 'gr', asset: 'GRAM', amount: '0.5', toAddress: dest }, pool);
+    assert.equal(w.status, 'approved');
+    chain.state = 'uninitialized';
+    chain.seqno = 99; // must be ignored: an inactive wallet starts at 0
+    chain.tonBalance = 999_999_999n;
+    assert.equal(await signerTick({ pool, client, hot, log: () => {} }), 'signed');
+    const row = (await pool.query(`SELECT * FROM withdrawals WHERE id = $1`, [w.id])).rows[0];
+    assert.equal(Number(row.seqno), 0);
+    const ext = loadMessage(Cell.fromBase64(row.signed_boc).beginParse());
+    assert.ok(ext.init, 'first payout carries the wallet state init');
+    assert.ok(ext.init?.code?.equals(hot.wallet.init.code));
+    await completeWithdrawal(w.id, 'tx-gr', pool);
+    await healthy();
+    chain.state = 'active';
   });
 });

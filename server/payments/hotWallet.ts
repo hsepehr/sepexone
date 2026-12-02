@@ -5,6 +5,7 @@
 import { Address, toNano } from '@ton/core';
 import type pg from 'pg';
 import type { TonClient } from '../chain/tonClient.ts';
+import { isNativeTon } from './deposits.ts';
 
 /** TON kept aside for network fees when paying out TON. */
 export const TON_FEE_RESERVE = toNano('0.05');
@@ -34,13 +35,15 @@ export async function hotBalance(
   asset: { code: string; contract_address: string | null },
   cache: Map<string, bigint> = new Map(),
 ): Promise<bigint> {
-  const hit = cache.get(asset.code);
+  // One slot for the native coin, whatever its listing is called (TON / GRAM).
+  const key = isNativeTon(asset) ? '#native' : asset.code;
+  const hit = cache.get(key);
   if (hit !== undefined) return hit;
   let v: bigint;
-  if (asset.code === 'TON') v = await client.getTonBalance(hot);
+  if (isNativeTon(asset)) v = await client.getTonBalance(hot);
   else if (asset.contract_address) v = await client.getJettonBalance(Address.parse(asset.contract_address), hot);
   else v = 0n;
-  cache.set(asset.code, v);
+  cache.set(key, v);
   return v;
 }
 
@@ -53,7 +56,7 @@ export async function canAfford(
   cache: Map<string, bigint> = new Map(),
 ): Promise<boolean> {
   const ton = await hotBalance(client, hot, { code: 'TON', contract_address: null }, cache);
-  if (asset.code === 'TON') return ton >= net + TON_FEE_RESERVE;
+  if (isNativeTon(asset)) return ton >= net + TON_FEE_RESERVE;
   if (ton < TON_FOR_JETTON_PAYOUT) return false;
   return (await hotBalance(client, hot, asset, cache)) >= net;
 }

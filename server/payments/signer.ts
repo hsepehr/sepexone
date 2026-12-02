@@ -20,6 +20,7 @@ import { mnemonicToPrivateKey, type KeyPair } from '@ton/crypto';
 import { WalletContractV5R1 } from '@ton/ton';
 import type pg from 'pg';
 import { TonClient, txSucceeded } from '../chain/tonClient.ts';
+import { isNativeTon } from './deposits.ts';
 import { alertOnce, canAfford, isPaused, type Notify } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
 import { completeWithdrawal, failWithdrawal, type WithdrawalRow } from './withdrawals.ts';
@@ -57,7 +58,7 @@ export async function buildPayoutMessage(
 ): Promise<MessageRelaxed> {
   const to = Address.parseRaw(w.to_address);
   // Plain transfers, no comment: commented transfers get flagged as spam by explorers/wallets.
-  if (asset.code === 'TON') {
+  if (isNativeTon(asset)) {
     return internal({ to, value: BigInt(w.net_amount), bounce: false });
   }
   if (!asset.contract_address) throw new Error(`Asset ${asset.code} has no jetton master`);

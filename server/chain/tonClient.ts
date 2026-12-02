@@ -103,7 +103,19 @@ export class TonClient {
     return addr;
   }
 
+  /** 'active' | 'uninitialized' | 'frozen' (Toncenter v2 getAddressInformation). */
+  async getAccountState(account: Address): Promise<string> {
+    const url = `${this.v2}/getAddressInformation?address=${encodeURIComponent(account.toString())}`;
+    const res = (await this.fetchJson(url, { headers: this.headers })) as { ok?: boolean; result?: { state?: string } };
+    const state = res.result?.state;
+    if (res.ok === false || !state) throw new Error('getAddressInformation failed');
+    return state;
+  }
+
   async getSeqno(wallet: Address): Promise<number> {
+    // A funded wallet that never sent anything is "uninitialized" (explorers show "Inactive"): seqno 0,
+    // and the first payout carries the wallet code (state init) and deploys it.
+    if ((await this.getAccountState(wallet)) !== 'active') return 0;
     try {
       const stack = await this.runGetMethod(wallet, 'seqno');
       return Number(BigInt(stack[0]?.value || '0'));
