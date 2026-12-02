@@ -303,7 +303,7 @@ async function fetchOrderlyOrderbookViaWs(symbol: string, accountId?: string): P
   });
 }
 
-async function createApp() {
+export async function createApp() {
   const app = express();
   const jsonParser = express.json({ limit: '1mb' });
   app.use((req, res, next) => {
@@ -2129,7 +2129,7 @@ async function createApp() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -2149,12 +2149,20 @@ async function createApp() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Sepex One server listening on http://0.0.0.0:${PORT}`);
-  });
+  return app;
 }
 
-createApp().catch((err) => {
-  console.error('Failed to start Sepex One server:', err);
-  process.exit(1);
-});
+// On Vercel the app runs as a serverless function (see api/index.ts), which imports createApp()
+// and never listens on a port. Everywhere else (Cloud Run, App Hosting, local) start the server.
+if (!process.env.VERCEL) {
+  createApp()
+    .then((app) => {
+      app.listen(PORT, '0.0.0.0', () => {
+        console.log(`Sepex One server listening on http://0.0.0.0:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start Sepex One server:', err);
+      process.exit(1);
+    });
+}

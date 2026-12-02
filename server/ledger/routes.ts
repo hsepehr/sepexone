@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
+import pg from 'pg';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { getPool, isLedgerConfigured } from './db.ts';
 import { getUserBalances, reconcile } from './ledger.ts';
@@ -19,7 +20,20 @@ export async function initLedger(): Promise<void> {
     return;
   }
   if ((process.env.RUN_MIGRATIONS || '').toLowerCase() === 'true') {
-    await runMigrations(getPool());
+    // Neon's pooler (PgBouncer, transaction mode) can't hold the session advisory lock the migrator
+    // uses, so migrate over the direct connection when one is given (the Neon integration names it
+    // DATABASE_URL_UNPOOLED). Otherwise use the normal pool, as before.
+    const direct = (process.env.DATABASE_URL_UNPOOLED || '').trim();
+    if (direct) {
+      const migrationPool = new pg.Pool({ connectionString: direct, max: 1, application_name: 'sepex-one-migrate' });
+      try {
+        await runMigrations(migrationPool);
+      } finally {
+        await migrationPool.end();
+      }
+    } else {
+      await runMigrations(getPool());
+    }
   }
 }
 
