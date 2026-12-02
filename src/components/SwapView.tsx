@@ -130,6 +130,11 @@ export function SwapView() {
   const [offerAddress, setOfferAddress] = useState(DEFAULT_TON_ASSETS[0].address);
   const [askAddress, setAskAddress] = useState(DEFAULT_TON_ASSETS[1].address);
   const [amountIn, setAmountIn] = useState('');
+  // Exact-output mode: the user typed how much they want to receive and we solve for the send amount.
+  const [amountOut, setAmountOut] = useState('');
+  const [exactOut, setExactOut] = useState(false);
+  const [solving, setSolving] = useState(false);
+  const solveSeq = useRef(0);
   const [slippage, setSlippage] = useState('1');
   const [picker, setPicker] = useState<'offer' | 'ask' | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -278,6 +283,65 @@ export function SwapView() {
   const askBalance = balanceOf(askAsset);
   const units = offerAsset ? toUnits(amountIn, offerAsset.decimals) : '0';
 
+  const fetchQuote = async (offerUnits: string): Promise<Omit<Quote, 'units'>> => {
+    if (!offerAsset || !askAsset) throw new Error(tx.noRoute);
+    const url =
+      chain === 'TON'
+        ? `/api/swap/stonfi/quote?offerAddress=${encodeURIComponent(offerAsset.address)}&askAddress=${encodeURIComponent(askAsset.address)}&units=${offerUnits}&offerDecimals=${offerAsset.decimals}&askDecimals=${askAsset.decimals}&slippageTolerance=${Number(slippage) / 100}`
+        : `/api/swap/evm/quote?chainId=${evmChainId}&offerAddress=${encodeURIComponent(offerAsset.address)}&askAddress=${encodeURIComponent(askAsset.address)}&units=${offerUnits}&askDecimals=${askAsset.decimals}${evmAddress ? `&taker=${evmAddress}` : ''}`;
+    const res = await fetch(url);
+    const data = (await res.json()) as Omit<Quote, 'units'> & { error?: string };
+    if (!res.ok || !data.askAmount) throw new Error(data.error || tx.noRoute);
+    return data;
+  };
+
+  // Exact output: the DEX quotes here are forward-only (with our fee applied), so solve for the send
+  // amount with forward quotes. Start from the current rate (or a 1-token probe), then rescale by
+  // wanted/received until the quote covers the wanted amount; a few rounds converge even with price impact.
+  useEffect(() => {
+    if (!exactOut) return;
+    const want = Number(amountOut);
+    const seq = ++solveSeq.current;
+    if (!offerAsset || !askAsset || !(want > 0) || sameAddress(offerAsset.address, askAsset.address)) {
+      setSolving(false);
+      if (!(want > 0)) setAmountIn('');
+      return;
+    }
+    setSolving(true);
+    const f = 10 ** Math.min(offerAsset.decimals, 8);
+    const fmt = (n: number) => String(Math.ceil(n * f) / f);
+    const timer = setTimeout(async () => {
+      try {
+        const target = want * 1.002;
+        let rate = 0;
+        const curIn = Number(amountIn);
+        if (quote && curIn > 0 && quote.askAmount > 0) rate = quote.askAmount / curIn;
+        if (!(rate > 0)) {
+          const probe = await fetchQuote(toUnits('1', offerAsset.decimals));
+          if (seq !== solveSeq.current) return;
+          rate = probe.askAmount;
+        }
+        let guess = target / rate;
+        for (let i = 0; i < 4; i++) {
+          const q = await fetchQuote(toUnits(fmt(guess), offerAsset.decimals));
+          if (seq !== solveSeq.current) return;
+          if (q.askAmount >= want && q.askAmount <= target * 1.004) break;
+          guess = guess * (target / q.askAmount);
+        }
+        setAmountIn(fmt(guess));
+        setQuoteError('');
+      } catch (err) {
+        if (seq !== solveSeq.current) return;
+        setAmountIn('');
+        setQuoteError(err instanceof Error ? err.message : tx.noRoute);
+      } finally {
+        if (seq === solveSeq.current) setSolving(false);
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exactOut, amountOut, chain, evmChainId, offerAsset?.address, askAsset?.address, slippage]);
+
   // Live quote, refreshed every 15 s while the pair and amount stay the same.
   useEffect(() => {
     if (!offerAsset || !askAsset || units === '0' || sameAddress(offerAsset.address, askAsset.address)) {
@@ -290,14 +354,8 @@ export function SwapView() {
     setQuoteLoading(true);
     const timer = setTimeout(async () => {
       try {
-        const url =
-          chain === 'TON'
-            ? `/api/swap/stonfi/quote?offerAddress=${encodeURIComponent(offerAsset.address)}&askAddress=${encodeURIComponent(askAsset.address)}&units=${units}&offerDecimals=${offerAsset.decimals}&askDecimals=${askAsset.decimals}&slippageTolerance=${Number(slippage) / 100}`
-            : `/api/swap/evm/quote?chainId=${evmChainId}&offerAddress=${encodeURIComponent(offerAsset.address)}&askAddress=${encodeURIComponent(askAsset.address)}&units=${units}&askDecimals=${askAsset.decimals}${evmAddress ? `&taker=${evmAddress}` : ''}`;
-        const res = await fetch(url);
-        const data = (await res.json()) as Omit<Quote, 'units'> & { error?: string };
+        const data = await fetchQuote(units);
         if (seq !== quoteSeq.current) return;
-        if (!res.ok || !data.askAmount) throw new Error(data.error || tx.noRoute);
         setQuote({ ...data, units });
         setQuoteError('');
       } catch (err) {
@@ -321,7 +379,9 @@ export function SwapView() {
   const handleFlip = () => {
     setOfferAddress(askAddress);
     setAskAddress(offerAddress);
-    if (quote) setAmountIn(String(Number(quote.askAmount.toPrecision(8))));
+    setExactOut(false);
+    if (exactOut && amountOut) setAmountIn(amountOut);
+    else if (quote) setAmountIn(String(Number(quote.askAmount.toPrecision(8))));
   };
 
   const handleFill = (ratio: number) => {
@@ -329,6 +389,7 @@ export function SwapView() {
     const isNative = sameAddress(offerAsset.address, chain === 'TON' ? TON_NATIVE : EVM_NATIVE);
     let v = offerBalance * ratio;
     if (isNative && ratio === 1) v = Math.max(0, offerBalance - (chain === 'TON' ? 0.3 : 0.002));
+    setExactOut(false);
     setAmountIn(String(Number(v.toFixed(Math.min(6, offerAsset.decimals)))));
   };
 
@@ -355,7 +416,7 @@ export function SwapView() {
       setAuthModalOpen(true);
       return;
     }
-    if (!quote || quote.units !== units) {
+    if (solving || !quote || quote.units !== units) {
       setExecError(tx.waitQuote);
       return;
     }
@@ -502,6 +563,8 @@ export function SwapView() {
       }
       setExecMessage(tx.sent);
       setAmountIn('');
+      setAmountOut('');
+      setExactOut(false);
       refreshBalances();
     } catch (err) {
       setExecMessage('');
@@ -522,7 +585,10 @@ export function SwapView() {
   let cta = tx.swapBtn;
   let ctaDisabled = false;
   if (!connected) cta = tx.connect;
-  else if (!amountNum) {
+  else if (solving) {
+    cta = tx.fetching;
+    ctaDisabled = true;
+  } else if (!amountNum) {
     cta = tx.enterAmount;
     ctaDisabled = true;
   } else if (insufficient) {
@@ -705,10 +771,15 @@ export function SwapView() {
                 value={amountIn}
                 onChange={(e) => {
                   const v = e.target.value.replace(',', '.');
-                  if (/^\d*\.?\d*$/.test(v)) setAmountIn(v);
+                  if (/^\d*\.?\d*$/.test(v)) {
+                    setExactOut(false);
+                    setAmountIn(v);
+                  }
                 }}
                 placeholder="0"
-                className="w-full min-w-0 bg-transparent text-[32px] leading-tight font-semibold text-white placeholder:text-slate-600 font-mono-num focus:outline-none"
+                className={`w-full min-w-0 bg-transparent text-[32px] leading-tight font-semibold text-white placeholder:text-slate-600 font-mono-num focus:outline-none transition-opacity ${
+                  solving ? 'opacity-50' : ''
+                }`}
               />
               {renderTokenButton(offerAsset, 'offer')}
             </div>
@@ -739,14 +810,23 @@ export function SwapView() {
               )}
             </div>
             <div className="flex items-center gap-3">
-              <div
+              <input
                 dir="ltr"
-                className={`w-full min-w-0 truncate text-[32px] leading-tight font-semibold font-mono-num transition-opacity ${
-                  quote ? 'text-white' : 'text-slate-600'
-                } ${quoteLoading ? 'opacity-50' : ''}`}
-              >
-                {quote ? formatAmount(quote.askAmount) : '0'}
-              </div>
+                inputMode="decimal"
+                autoComplete="off"
+                value={exactOut ? amountOut : quote ? String(Number(quote.askAmount.toFixed(Math.min(askAsset?.decimals ?? 6, 6)))) : ''}
+                onChange={(e) => {
+                  const v = e.target.value.replace(',', '.');
+                  if (/^\d*\.?\d*$/.test(v)) {
+                    setExactOut(true);
+                    setAmountOut(v);
+                  }
+                }}
+                placeholder="0"
+                className={`w-full min-w-0 bg-transparent text-[32px] leading-tight font-semibold text-white placeholder:text-slate-600 font-mono-num focus:outline-none transition-opacity ${
+                  quoteLoading && !exactOut ? 'opacity-50' : ''
+                }`}
+              />
               {renderTokenButton(askAsset, 'ask')}
             </div>
             <div dir="ltr" className="mt-1.5 h-5 text-sm text-slate-500 font-mono-num">{formatUsd(askUsd)}</div>
