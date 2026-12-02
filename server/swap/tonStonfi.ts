@@ -50,6 +50,26 @@ export async function simulateStonfiSwap(params: {
   });
 }
 
+/** Spot price of 1 token in TON from STON.fi pools (no fee). Used to show a USD price for jettons
+ *  STON.fi has no USD price for (e.g. small pools), as the STON.fi UI shows "$-" for those. */
+export async function spotPriceInTon(tokenAddress: string, decimals: number): Promise<number | null> {
+  const units = (10n ** BigInt(Math.max(0, Math.min(18, decimals)))).toString();
+  try {
+    const sim = await getApi().simulateSwap({
+      offerAddress: tokenAddress,
+      askAddress: TON_NATIVE_ADDRESS,
+      offerUnits: units,
+      slippageTolerance: '0.01',
+    });
+    const rate = Number(sim.swapRate);
+    if (Number.isFinite(rate) && rate > 0) return rate;
+    const ask = Number(sim.askUnits) / 1e9;
+    return ask > 0 ? ask : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface TonConnectMessage {
   address: string;
   amount: string;
