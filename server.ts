@@ -13,7 +13,7 @@ import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
 import { registerPaymentRoutes } from './server/payments/routes.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
-import { buildStonfiSwapMessages, simulateStonfiSwap } from './server/swap/tonStonfi.ts';
+import { buildStonfiSwapMessages, simulateStonfiSwap, spotPriceInTon } from './server/swap/tonStonfi.ts';
 import { ZEROX_CHAINS, zeroXPrice, zeroXQuote, zeroXSources } from './server/swap/evmZeroX.ts';
 
 
@@ -1025,6 +1025,7 @@ export async function createApp() {
     return stonAssetsCache;
   };
   const publicAsset = ({ rank: _rank, ...rest }: StonAssetOut) => rest;
+  const derivedPriceCache = new Map<string, { at: number; usd: number | null }>();
 
   app.get('/api/swap/stonfi/assets', async (req: Request, res: Response) => {
     try {
@@ -1049,6 +1050,25 @@ export async function createApp() {
           aliased.push({ ...publicAsset(hit), alias: raw.trim() });
           seen.add(hit.address);
         }
+      }
+      // STON.fi has no USD price for small pools. Derive one from the pool rate: 1 token -> TON x TON/USD.
+      const tonUsd = cache.byAddr.get(TON_NATIVE_SENTINEL)?.usdPrice || 0;
+      if (tonUsd > 0) {
+        await Promise.all(
+          aliased
+            .filter((a) => !a.usdPrice && a.address !== TON_NATIVE_SENTINEL)
+            .map(async (a) => {
+              const cached = derivedPriceCache.get(a.address);
+              if (cached && Date.now() - cached.at < 2 * 60_000) {
+                a.usdPrice = cached.usd;
+                return;
+              }
+              const inTon = await spotPriceInTon(a.address, a.decimals);
+              const usd = inTon ? inTon * tonUsd : null;
+              derivedPriceCache.set(a.address, { at: Date.now(), usd });
+              a.usdPrice = usd;
+            }),
+        );
       }
       res.json({ assets: [...aliased, ...top.filter((a) => !seen.has(a.address)).map(publicAsset)] });
     } catch (err) {
