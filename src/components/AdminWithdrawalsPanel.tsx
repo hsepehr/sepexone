@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPost } from '../firebase';
+import { formatUnits } from '../lib/units';
 
 interface Row {
   id: string;
@@ -12,11 +13,14 @@ interface Row {
   status: string;
   error: string | null;
   createdAt: string;
+  decimals: number;
 }
+
+type Status = 'review' | 'failed' | 'pending_delay' | 'approved' | 'signing';
 
 /** Admin queue for withdrawals that need a human: large amounts (review) and signer failures. */
 export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
-  const [status, setStatus] = useState<'review' | 'failed' | 'pending_delay'>('review');
+  const [status, setStatus] = useState<Status>('review');
   const [rows, setRows] = useState<Row[]>([]);
   const [msg, setMsg] = useState('');
 
@@ -50,6 +54,8 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
           <option value="review">{fa ? 'نیاز به تأیید' : 'Needs approval'}</option>
           <option value="failed">{fa ? 'خطای پرداخت' : 'Failed payouts'}</option>
           <option value="pending_delay">{fa ? 'در تأخیر ۲۴ ساعته' : 'In 24h delay'}</option>
+          <option value="approved">{fa ? 'در صف پرداخت خودکار' : 'Queued for payout'}</option>
+          <option value="signing">{fa ? 'در حال پرداخت' : 'Paying now'}</option>
         </select>
       </div>
       {status === 'failed' && (
@@ -71,12 +77,19 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
             <tr key={w.id} className="border-t border-slate-800 text-slate-200">
               <td className="py-2 font-mono-num">{w.id}</td>
               <td className="py-2">{w.asset}</td>
-              <td className="py-2 font-mono-num">{w.amount}</td>
+              <td className="py-2 font-mono-num" title={fa ? 'خالص پس از کارمزد' : 'net after fee'}>
+                {formatUnits(w.amount, w.decimals)}
+                <span className="text-slate-500"> ({fa ? 'خالص' : 'net'} {formatUnits(w.netAmount, w.decimals)})</span>
+              </td>
               <td className="py-2 font-mono-num">{w.toAddress.slice(0, 8)}… {w.toVerified ? '✓' : ''}</td>
               <td className="py-2 text-rose-300">{w.error || ''}</td>
               <td className="py-2 text-end space-x-2 whitespace-nowrap">
-                <button type="button" onClick={() => decide(w.id, 'approve')} className="text-emerald-300 cursor-pointer">{fa ? 'تأیید' : 'Approve'}</button>
-                <button type="button" onClick={() => decide(w.id, 'reject')} className="text-rose-300 cursor-pointer">{fa ? 'رد و بازگشت' : 'Reject & refund'}</button>
+                {['review', 'failed', 'pending_delay'].includes(w.status) && (
+                  <button type="button" onClick={() => decide(w.id, 'approve')} className="text-emerald-300 cursor-pointer">{fa ? 'تأیید' : 'Approve'}</button>
+                )}
+                {w.status !== 'signing' && (
+                  <button type="button" onClick={() => decide(w.id, 'reject')} className="text-rose-300 cursor-pointer">{fa ? 'رد و بازگشت' : 'Reject & refund'}</button>
+                )}
                 {w.status === 'failed' && (
                   <button type="button" onClick={() => decide(w.id, 'mark_paid')} className="text-sky-300 cursor-pointer">{fa ? 'پرداخت‌شده' : 'Mark paid'}</button>
                 )}

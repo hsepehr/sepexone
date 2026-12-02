@@ -25,7 +25,7 @@ import {
   recordDeposit,
   scanDeposits,
 } from './deposits.ts';
-import { checkLowBalances, setPaused } from './hotWallet.ts';
+import { checkLowBalances, readHeartbeat, setPaused, writeHeartbeat } from './hotWallet.ts';
 import { loadHotWallet, signerTick, type HotWallet } from './signer.ts';
 import { buildInternalTransfer, buildJettonTransfer, buildTextComment, parseInternalTransfer, parseTextComment } from './tonPayloads.ts';
 import {
@@ -738,5 +738,17 @@ describe('native coin listed as GRAM', () => {
     await completeWithdrawal(w.id, 'tx-gr', pool);
     await healthy();
     chain.state = 'active';
+  });
+});
+
+describe('signer heartbeat', () => {
+  test('is written and read back, errors are trimmed', async () => {
+    assert.equal(await readHeartbeat(pool), null);
+    await writeHeartbeat(pool, { at: '2026-12-02T00:00:00.000Z', address: 'UQx', result: 'error', error: 'e'.repeat(1000) });
+    const hb = await readHeartbeat(pool);
+    assert.equal(hb?.result, 'error');
+    assert.equal(hb?.error?.length, 300);
+    await writeHeartbeat(pool, { at: '2026-12-02T00:00:10.000Z', address: 'UQx', result: 'idle', error: null });
+    assert.equal((await readHeartbeat(pool))?.result, 'idle');
   });
 });

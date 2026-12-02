@@ -8,7 +8,7 @@ import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 
 import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits } from './deposits.ts';
-import { hotAssets, hotBalance, isPaused, setPaused } from './hotWallet.ts';
+import { hotAssets, hotBalance, isPaused, readHeartbeat, setPaused } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
 import {
   adminDecide,
@@ -315,8 +315,11 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!needLedger(res)) return;
       await requireAdmin(req, deps);
       const status = String(req.query.status || 'review');
-      const r = await getPool().query<WithdrawalRow>('SELECT * FROM withdrawals WHERE status = $1 ORDER BY id LIMIT 200', [status]);
-      res.json({ withdrawals: r.rows.map((w) => ({ ...publicView(w), uid: w.uid, error: w.error })) });
+      const r = await getPool().query<WithdrawalRow & { decimals: number }>(
+        `SELECT w.*, a.decimals FROM withdrawals w JOIN assets a ON a.code = w.asset WHERE w.status = $1 ORDER BY w.id LIMIT 200`,
+        [status],
+      );
+      res.json({ withdrawals: r.rows.map((w) => ({ ...publicView(w), uid: w.uid, error: w.error, decimals: w.decimals })) });
     } catch (err) {
       fail(res, err, 'Could not load withdrawals');
     }
@@ -389,9 +392,26 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
           queued: Number(waiting.rows.find((r) => r.asset === a.code)?.n || 0),
         });
       }
+      const hb = await readHeartbeat(pool);
       res.json({
         address: address ? address.toString({ bounceable: false, urlSafe: true }) : null,
         paused: settings.rows[0]?.paused ?? true,
+        signer: hb
+          ? {
+              lastSeen: hb.at,
+              secondsAgo: Math.max(0, Math.round((Date.now() - new Date(hb.at).getTime()) / 1000)),
+              result: hb.result,
+              error: hb.error,
+              address: hb.address,
+              addressMatches: !address || (() => {
+                try {
+                  return Address.parse(hb.address).equals(address);
+                } catch {
+                  return false;
+                }
+              })(),
+            }
+          : null,
         updatedBy: settings.rows[0]?.updated_by || null,
         updatedAt: settings.rows[0]?.updated_at || null,
         balanceError,
