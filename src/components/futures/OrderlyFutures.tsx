@@ -1,0 +1,102 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { LocaleProvider, type LocaleCode } from '@orderly.network/i18n';
+import { OrderlyAppProvider } from '@orderly.network/react-app';
+import { TradingPage } from '@orderly.network/trading';
+import type { NetworkId } from '@orderly.network/types';
+import { useAuthBridge } from '../../context/AuthBridgeContext';
+import { FuturesLoading } from './FuturesLoading';
+import { WagmiWalletConnector } from './WagmiWalletConnector';
+import './orderly.css';
+
+/**
+ * Broker "paisa" is the Kabuli Paisa broker. Orderly accounts are keyed by
+ * (wallet, broker), so with the same broker this page shows the same balance,
+ * positions and orders as the Kabuli Paisa site, and fees go to the same broker.
+ */
+const BROKER_ID = (import.meta.env.VITE_ORDERLY_FUTURES_BROKER_ID || 'paisa').trim();
+const BROKER_NAME = 'Sepex One';
+const NETWORK_ID: NetworkId = import.meta.env.VITE_ORDERLY_NETWORK === 'testnet' ? 'testnet' : 'mainnet';
+/** TradingView Advanced Charts files (licensed separately) served from public/. */
+const TRADINGVIEW_LIBRARY_PATH = (
+  import.meta.env.VITE_TRADINGVIEW_LIBRARY_PATH || '/tradingview/charting_library/'
+).trim();
+
+const SYMBOL_KEY = 'sepex_futures_symbol';
+const DEFAULT_SYMBOL = 'PERP_BTC_USDC';
+
+/** Chains the site's wallet config knows about; Orderly keeps only those it supports. */
+const MAINNET_CHAINS = [42161, 8453, 10, 1, 56, 137, 43114].map((id) => ({ id }));
+
+function readSymbol(): string {
+  try {
+    return localStorage.getItem(SYMBOL_KEY) || DEFAULT_SYMBOL;
+  } catch {
+    return DEFAULT_SYMBOL;
+  }
+}
+
+function usePersianResource(locale: LocaleCode) {
+  const [resource, setResource] = useState<Record<string, string> | undefined>();
+  useEffect(() => {
+    if (locale !== 'fa') {
+      setResource(undefined);
+      return;
+    }
+    let cancelled = false;
+    import('@orderly.network/i18n/locales/fa.json').then((mod) => {
+      if (!cancelled) setResource((mod.default ?? mod) as Record<string, string>);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
+  return resource;
+}
+
+export default function OrderlyFutures() {
+  const { language, setAuthModalOpen } = useAuthBridge();
+  const locale = (language === 'fa' ? 'fa' : 'en') as LocaleCode;
+  const faResource = usePersianResource(locale);
+  const [symbol, setSymbol] = useState(readSymbol);
+
+  const onSymbolChange = useCallback((next: { symbol: string }) => {
+    setSymbol(next.symbol);
+    try {
+      localStorage.setItem(SYMBOL_KEY, next.symbol);
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+
+  const openWalletModal = useCallback(() => setAuthModalOpen(true), [setAuthModalOpen]);
+
+  // Wait for the Persian strings so the page does not flash English first.
+  if (locale === 'fa' && !faResource) return <FuturesLoading />;
+
+  return (
+    <div className="sepex-futures overflow-x-auto" dir="ltr">
+      <LocaleProvider locale={locale} resource={locale === 'fa' ? faResource : undefined}>
+        <WagmiWalletConnector onRequestConnect={openWalletModal}>
+          <OrderlyAppProvider
+            brokerId={BROKER_ID}
+            brokerName={BROKER_NAME}
+            networkId={NETWORK_ID}
+            chainFilter={{ mainnet: MAINNET_CHAINS }}
+            appIcons={{ main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-icon.svg' } }}
+          >
+            <TradingPage
+              symbol={symbol}
+              onSymbolChange={onSymbolChange}
+              tradingViewConfig={{
+                library_path: TRADINGVIEW_LIBRARY_PATH,
+                scriptSRC: `${TRADINGVIEW_LIBRARY_PATH}charting_library.js`,
+                // TradingView ships a Persian UI ('fa'); the SDK's type list just omits it.
+                locale: (locale === 'fa' ? 'fa' : 'en') as 'en',
+              }}
+            />
+          </OrderlyAppProvider>
+        </WagmiWalletConnector>
+      </LocaleProvider>
+    </div>
+  );
+}

@@ -1,0 +1,50 @@
+/*
+ * Orderly SDK styles. They go in their own cascade layer, placed between Tailwind's
+ * base and utilities (see the @layer order at the top of src/index.css), so the SDK's
+ * own reset cannot override the site's utility classes.
+ */
+@import '@orderly.network/ui/dist/styles.css' layer(orderly);
+@import '@orderly.network/react-app/dist/styles.css' layer(orderly);
+
+/* Sepex colors for the Orderly UI (also applies to its dialogs, which render under <body>). */
+:root {
+  --oui-font-family: 'Plus Jakarta Sans', 'Vazirmatn', system-ui, -apple-system, sans-serif;
+  --oui-color-primary: 16 185 129;
+  --oui-color-primary-light: 52 211 153;
+  --oui-color-primary-darken: 5 150 105;
+  --oui-color-primary-contrast: 255 255 255;
+  --oui-color-link: 52 211 153;
+  --oui-color-link-light: 110 231 183;
+  --oui-color-success: 16 185 129;
+  --oui-color-success-light: 52 211 153;
+  --oui-color-success-darken: 5 150 105;
+  --oui-color-danger: 244 63 94;
+  --oui-color-danger-light: 251 113 133;
+  --oui-color-danger-darken: 225 29 72;
+  --oui-color-trading-profit: 16 185 129;
+  --oui-color-trading-loss: 244 63 94;
+  --oui-color-fill: 21 28 44;
+  --oui-color-fill-active: 30 39 58;
+  --oui-color-base-1: 71 85 105;
+  --oui-color-base-2: 60 71 94;
+  --oui-color-base-3: 51 61 82;
+  --oui-color-base-4: 45 55 75;
+  --oui-color-base-5: 36 45 64;
+  --oui-color-base-6: 27 35 52;
+  --oui-color-base-7: 21 28 44;
+  --oui-color-base-8: 17 24 39;
+  --oui-color-base-9: 15 20 32;
+  --oui-color-base-10: 11 15 25;
+  --oui-gradient-primary-start: 16 185 129;
+  --oui-gradient-primary-end: 20 184 166;
+  --oui-gradient-secondary-start: 16 185 129;
+  --oui-gradient-secondary-end: 20 184 166;
+  --oui-gradient-brand-start: 16 185 129;
+  --oui-gradient-brand-end: 20 184 166;
+  --oui-gradient-success-start: 16 185 129;
+  --oui-gradient-success-end: 16 185 129;
+  --oui-gradient-danger-start: 244 63 94;
+  --oui-gradient-danger-end: 244 63 94;
+  --oui-gradient-neutral-start: 21 28 44;
+  --oui-gradient-neutral-end: 21 28 44;
+}
