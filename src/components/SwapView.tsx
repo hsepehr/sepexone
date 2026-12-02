@@ -251,14 +251,47 @@ export function SwapView() {
     [chain, evmBalances, evmChainId, jettonBalances, tonBalance],
   );
 
+  // EVM USD prices from DEX pools, refreshed every minute for the tokens of the selected chain.
+  const [evmPrices, setEvmPrices] = useState<Record<string, number | null>>({});
+  const evmPriceAddrs = useMemo(
+    () =>
+      chain === 'EVM'
+        ? Array.from(new Set([...assets, ...extraAssets].map((a) => a.address.toLowerCase()))).sort().join(',')
+        : '',
+    [chain, assets, extraAssets],
+  );
+  useEffect(() => {
+    if (!evmPriceAddrs) return;
+    let cancelled = false;
+    const load = () =>
+      fetch(`/api/swap/evm/prices?chainId=${evmChainId}&addresses=${evmPriceAddrs}`)
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((d: { chainId?: number; prices?: Record<string, number | null> }) => {
+          if (cancelled || !d.prices) return;
+          setEvmPrices((prev) => {
+            const next = { ...prev };
+            for (const [k, v] of Object.entries(d.prices!)) next[`${evmChainId}:${k}`] = v;
+            return next;
+          });
+        })
+        .catch(() => {});
+    load();
+    const id = setInterval(load, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [evmChainId, evmPriceAddrs]);
+
   const usdPriceOf = useCallback(
     (asset: SwapAsset | undefined): number | null => {
       if (!asset) return null;
       if (asset.usdPrice) return asset.usdPrice;
       if (chain === 'TON' && sameAddress(asset.address, TON_NATIVE) && tonBalance?.usdPrice) return tonBalance.usdPrice;
+      if (chain === 'EVM') return evmPrices[`${evmChainId}:${asset.address.toLowerCase()}`] ?? null;
       return null;
     },
-    [chain, tonBalance],
+    [chain, tonBalance, evmPrices, evmChainId],
   );
 
   const pickerRows: PickerRow[] = useMemo(

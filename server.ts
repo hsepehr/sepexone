@@ -1260,6 +1260,69 @@ export async function createApp() {
     );
   };
 
+  // USD prices for EVM tokens from DEX pools (DexScreener, no key). The native coin is priced through its
+  // wrapped token. Each price comes from the token's deepest pool; cached for 60 s per chain+token.
+  const EVM_WRAPPED_NATIVE: Record<number, string> = {
+    1: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
+    10: '0x4200000000000000000000000000000000000006',
+    56: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
+    8453: '0x4200000000000000000000000000000000000006',
+    42161: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
+  };
+  const evmPriceCache = new Map<string, { price: number | null; at: number }>();
+  app.get('/api/swap/evm/prices', async (req: Request, res: Response) => {
+    const chainId = Number(req.query.chainId || 56);
+    const slug = EVM_CHAIN_SLUGS[chainId];
+    const addrs = Array.from(
+      new Set(
+        String(req.query.addresses || '')
+          .split(',')
+          .map((a) => a.trim().toLowerCase())
+          .filter((a) => /^0x[0-9a-f]{40}$/.test(a)),
+      ),
+    ).slice(0, 90);
+    if (!slug || addrs.length === 0) {
+      res.status(400).json({ error: 'chainId and addresses are required' });
+      return;
+    }
+    const wrapped = EVM_WRAPPED_NATIVE[chainId]?.toLowerCase();
+    const lookupOf = (a: string) => (a === EVM_ZERO_ADDR || a === EVM_NATIVE_SENTINEL.toLowerCase() ? wrapped || a : a);
+    const now = Date.now();
+    const prices: Record<string, number | null> = {};
+    const missing = new Set<string>();
+    for (const a of addrs) {
+      const c = evmPriceCache.get(`${chainId}:${lookupOf(a)}`);
+      if (c && now - c.at < 60_000) prices[a] = c.price;
+      else missing.add(lookupOf(a));
+    }
+    const todo = Array.from(missing);
+    const found = new Map<string, { price: number; liq: number }>();
+    await Promise.all(
+      Array.from({ length: Math.ceil(todo.length / 30) }, (_, i) => todo.slice(i * 30, i * 30 + 30)).map(async (batch) => {
+        try {
+          const pairs = (await fetchJsonWithTimeout(
+            `https://api.dexscreener.com/tokens/v1/${slug}/${batch.join(',')}`,
+            undefined,
+            6000,
+          )) as Array<{ baseToken?: { address?: string }; priceUsd?: string; liquidity?: { usd?: number } }>;
+          for (const pair of Array.isArray(pairs) ? pairs : []) {
+            const addr = pair.baseToken?.address?.toLowerCase();
+            const p = Number(pair.priceUsd || 0);
+            const liq = Number(pair.liquidity?.usd || 0);
+            if (!addr || !(p > 0) || !missing.has(addr)) continue;
+            const prev = found.get(addr);
+            if (!prev || liq > prev.liq) found.set(addr, { price: p, liq });
+          }
+        } catch (err) {
+          console.warn('[swap] DexScreener EVM prices failed:', err instanceof Error ? err.message : err);
+        }
+      }),
+    );
+    for (const t of todo) evmPriceCache.set(`${chainId}:${t}`, { price: found.get(t)?.price ?? null, at: now });
+    for (const a of addrs) if (!(a in prices)) prices[a] = found.get(lookupOf(a))?.price ?? null;
+    res.json({ chainId, prices });
+  });
+
   app.get('/api/swap/evm/quote', async (req: Request, res: Response) => {
     const offerAddress = String(req.query.offerAddress || EVM_ZERO_ADDR);
     const askAddress = String(req.query.askAddress || '');
