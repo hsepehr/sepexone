@@ -23,9 +23,18 @@ import {
   recordDeposit,
   scanDeposits,
 } from './deposits.ts';
+import { checkLowBalances, setPaused } from './hotWallet.ts';
 import { loadHotWallet, signerTick, type HotWallet } from './signer.ts';
 import { buildInternalTransfer, buildJettonTransfer, buildTextComment, parseInternalTransfer, parseTextComment } from './tonPayloads.ts';
-import { adminDecide, cancelWithdrawal, parseAmount, promoteDelayed, requestWithdrawal, WithdrawalError } from './withdrawals.ts';
+import {
+  adminDecide,
+  cancelWithdrawal,
+  completeWithdrawal,
+  parseAmount,
+  promoteDelayed,
+  requestWithdrawal,
+  WithdrawalError,
+} from './withdrawals.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -63,6 +72,12 @@ before(async () => {
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await runMigrations(pool, () => {});
   await pool.query(`UPDATE assets SET deposits_enabled = true, withdrawals_enabled = true WHERE code IN ('TON', 'USDT')`);
+  // Migration 005 ships small hot-wallet limits; check them, then use generous ones for the older tests.
+  const t = (await pool.query(`SELECT auto_approve_max::text, hot_daily_cap::text FROM assets WHERE code = 'TON'`)).rows[0];
+  assert.deepEqual(t, { auto_approve_max: String(5n * TON), hot_daily_cap: String(30n * TON) });
+  assert.equal((await pool.query(`SELECT paused FROM hot_wallet_settings`)).rows[0].paused, true, 'hot wallet starts paused');
+  await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'TON'`, [String(100n * TON), String(100_000n * TON)]);
+  await pool.query(`UPDATE hot_wallet_settings SET paused = false`);
 });
 after(async () => {
   await pool.end();
@@ -349,15 +364,92 @@ describe('withdrawals', () => {
 });
 
 /* ------------------------------------------------------------------ */
+const chain = {
+  seqno: 7,
+  sent: [] as string[],
+  txByHash: new Map<string, V3Transaction>(),
+  tonBalance: 1000n * TON,
+  jettonBalance: 0n,
+};
+
+async function linked(uid: string) {
+  const dest = randomAddress();
+  await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ($1, 'TON', $2)`, [uid, dest.toRawString()]);
+  return dest.toString();
+}
+
+describe('hot wallet limits', () => {
+  before(async () => {
+    // auto-approve up to 5 TON each, at most 8 TON net per 24h for ALL users together
+    await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'TON'`, [String(5n * TON), String(8n * TON)]);
+    // Earlier suites' payouts must not count toward today's shared cap.
+    await pool.query(`UPDATE withdrawals SET auto_approved_at = now() - interval '25 hours' WHERE auto_approved_at IS NOT NULL`);
+  });
+  after(async () => {
+    const left = await pool.query(`SELECT public_id FROM withdrawals WHERE status IN ('approved', 'review', 'pending_delay')`);
+    for (const r of left.rows) await adminDecide(r.public_id, 'reject', 'test', 'cleanup', pool);
+    await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'TON'`, [String(100n * TON), String(100_000n * TON)]);
+  });
+
+  test('above the per-withdrawal limit: waits for an admin', async () => {
+    await fund('hw1', 'TON', 50n * TON);
+    const w = await requestWithdrawal({ uid: 'hw1', asset: 'TON', amount: '6', toAddress: await linked('hw1') }, pool);
+    assert.equal(w.status, 'review');
+    assert.equal(w.auto_approved_at, null);
+  });
+
+  test('daily cap is shared by all users; admin-approved payouts do not use it', async () => {
+    await fund('hw2', 'TON', 50n * TON);
+    await fund('hw3', 'TON', 50n * TON);
+    await fund('hw4', 'TON', 50n * TON);
+    const a = await requestWithdrawal({ uid: 'hw2', asset: 'TON', amount: '5', toAddress: await linked('hw2') }, pool); // net 4.95
+    assert.equal(a.status, 'approved');
+    assert.ok(a.auto_approved_at);
+    const b = await requestWithdrawal({ uid: 'hw3', asset: 'TON', amount: '4', toAddress: await linked('hw3') }, pool); // +3.95 > 8
+    assert.equal(b.status, 'review');
+    const c = await requestWithdrawal({ uid: 'hw4', asset: 'TON', amount: '3', toAddress: await linked('hw4') }, pool); // +2.95 = 7.9
+    assert.equal(c.status, 'approved');
+    await adminDecide(b.public_id, 'approve', 'admin1', 'ok', pool);
+    // A cancelled/rejected auto payout frees its share again.
+    await adminDecide(c.public_id, 'reject', 'admin1', 'test', pool);
+    const d = await requestWithdrawal({ uid: 'hw4', asset: 'TON', amount: '3', toAddress: await linked('hw4') }, pool);
+    assert.equal(d.status, 'approved');
+    await healthy();
+  });
+
+  test('parallel requests from many users cannot overshoot the daily cap', async () => {
+    await pool.query(`UPDATE withdrawals SET auto_approved_at = now() - interval '25 hours' WHERE auto_approved_at IS NOT NULL`);
+    const users = Array.from({ length: 10 }, (_, i) => `hwp${i}`);
+    const dests: string[] = [];
+    for (const u of users) {
+      await fund(u, 'TON', 10n * TON);
+      dests.push(await linked(u));
+    }
+    const out = await Promise.all(users.map((u, i) => requestWithdrawal({ uid: u, asset: 'TON', amount: '2', toAddress: dests[i] }, pool)));
+    // net 1.95 each: 4 fit in 8 TON (7.8), the rest need an admin
+    assert.equal(out.filter((w) => w.status === 'approved').length, 4);
+    assert.equal(out.filter((w) => w.status === 'review').length, 6);
+  });
+
+  test('after the security delay, promotion also respects the shared cap', async () => {
+    await pool.query(`UPDATE withdrawals SET auto_approved_at = now() - interval '25 hours' WHERE auto_approved_at IS NOT NULL`);
+    await fund('hw5', 'TON', 50n * TON);
+    const ws = [];
+    for (let i = 0; i < 3; i++) ws.push(await requestWithdrawal({ uid: 'hw5', asset: 'TON', amount: '4', toAddress: randomAddress().toString() }, pool));
+    assert.ok(ws.every((w) => w.status === 'pending_delay'));
+    await pool.query(`UPDATE withdrawals SET available_at = now() - interval '1 minute' WHERE uid = 'hw5'`);
+    assert.equal(await promoteDelayed(pool), 3);
+    const st = await pool.query(`SELECT status FROM withdrawals WHERE uid = 'hw5' ORDER BY id`);
+    assert.deepEqual(st.rows.map((r) => r.status), ['approved', 'approved', 'review']); // 3.95 + 3.95 = 7.9, third would be 11.85
+  });
+});
+
+/* ------------------------------------------------------------------ */
 describe('signer', () => {
   let hot: HotWallet;
-  const chain = {
-    seqno: 7,
-    sent: [] as string[],
-    txByHash: new Map<string, V3Transaction>(),
-  };
   const client = new TonClient({
     fetchJson: async (u, init) => {
+      if (u.includes('getAddressBalance')) return { ok: true, result: chain.tonBalance.toString() };
       if (u.includes('sendBoc')) {
         chain.sent.push(JSON.parse(String(init?.body)).boc);
         return { ok: true };
@@ -365,6 +457,7 @@ describe('signer', () => {
       if (u.includes('runGetMethod')) {
         const body = JSON.parse(String(init?.body));
         if (body.method === 'seqno') return { exit_code: 0, stack: [{ type: 'num', value: `0x${chain.seqno.toString(16)}` }] };
+        if (body.method === 'get_wallet_data') return { exit_code: 0, stack: [{ type: 'num', value: `0x${chain.jettonBalance.toString(16)}` }] };
         return { exit_code: 0, stack: [{ type: 'slice', value: beginCell().storeAddress(randomAddress()).endCell().toBoc().toString('base64') }] };
       }
       if (u.includes('transactionsByMessage')) {
@@ -458,5 +551,107 @@ describe('signer', () => {
     await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('kim', 'TON', $1)`, [dest.toRawString()]);
     const w = await requestWithdrawal({ uid: 'kim', asset: 'TON', amount: '2', toAddress: dest.toString() }, pool);
     await assert.rejects(pool.query(`UPDATE withdrawals SET status = 'signing' WHERE public_id = $1`, [w.public_id]), /duplicate key/);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+describe('hot wallet: emergency stop, balance and alerts', () => {
+  let hot: HotWallet;
+  const alerts: string[] = [];
+  const notify = async (t: string) => {
+    alerts.push(t);
+  };
+  const client = new TonClient({
+    fetchJson: async (u, init) => {
+      if (u.includes('getAddressBalance')) return { ok: true, result: chain.tonBalance.toString() };
+      if (u.includes('sendBoc')) {
+        chain.sent.push(JSON.parse(String(init?.body)).boc);
+        return { ok: true };
+      }
+      if (u.includes('runGetMethod')) {
+        const body = JSON.parse(String(init?.body));
+        if (body.method === 'seqno') return { exit_code: 0, stack: [{ type: 'num', value: `0x${chain.seqno.toString(16)}` }] };
+        if (body.method === 'get_wallet_data') return { exit_code: 0, stack: [{ type: 'num', value: `0x${chain.jettonBalance.toString(16)}` }] };
+        return { exit_code: 0, stack: [{ type: 'slice', value: beginCell().storeAddress(randomAddress()).endCell().toBoc().toString('base64') }] };
+      }
+      return { transactions: [] };
+    },
+  });
+  const tick = (now?: () => number) => signerTick({ pool, client, hot, notify, now, log: () => {} });
+
+  before(async () => {
+    hot = await loadHotWallet((await mnemonicNew()).join(' '));
+    // Settle what earlier suites left: the in-flight payout and anything queued.
+    const inflight = await pool.query(`SELECT id FROM withdrawals WHERE status = 'signing'`);
+    for (const r of inflight.rows) await completeWithdrawal(r.id, 'tx-cleanup', pool);
+    const left = await pool.query(`SELECT public_id FROM withdrawals WHERE status IN ('approved', 'review', 'pending_delay')`);
+    for (const r of left.rows) await adminDecide(r.public_id, 'reject', 'test', 'cleanup', pool);
+  });
+
+  test('emergency stop: nothing new is signed while paused', async () => {
+    await fund('pz', 'TON', 10n * TON);
+    await requestWithdrawal({ uid: 'pz', asset: 'TON', amount: '2', toAddress: await linked('pz') }, pool);
+    await setPaused(pool, true, 'admin1');
+    const sent = chain.sent.length;
+    assert.equal(await tick(), 'paused');
+    assert.equal(chain.sent.length, sent);
+    await setPaused(pool, false, 'admin1');
+    assert.equal(await tick(), 'signed');
+    const row = (await pool.query(`SELECT id FROM withdrawals WHERE status = 'signing'`)).rows[0];
+    await completeWithdrawal(row.id, 'tx-pz', pool);
+  });
+
+  test('not enough in the hot wallet: payout waits (not failed), admin is alerted once, then paid after refill', async () => {
+    await fund('sh', 'TON', 10n * TON);
+    const w = await requestWithdrawal({ uid: 'sh', asset: 'TON', amount: '3', toAddress: await linked('sh') }, pool); // net 2.95
+    chain.tonBalance = 2n * TON;
+    const t0 = 1_900_000_000;
+    assert.equal(await tick(() => t0), 'insufficient_funds');
+    assert.equal(await tick(() => t0 + 60), 'insufficient_funds');
+    assert.equal(alerts.length, 1, 'alert is rate-limited');
+    assert.match(alerts[0], /refill/);
+    assert.equal((await pool.query(`SELECT status FROM withdrawals WHERE id = $1`, [w.id])).rows[0].status, 'approved');
+    assert.equal(await getBalance(userAccount('sh', 'TON', 'locked', 'withdrawal'), pool), 3n * TON);
+    chain.tonBalance = 2_950_000_000n + 50_000_000n; // exactly net + fee reserve
+    assert.equal(await tick(() => t0 + 120), 'signed');
+    const row = (await pool.query(`SELECT id FROM withdrawals WHERE status = 'signing'`)).rows[0];
+    await completeWithdrawal(row.id, 'tx-sh', pool);
+    await healthy();
+  });
+
+  test('a jetton payout needs both the jetton and TON for fees; a short asset does not block others', async () => {
+    await fund('jt', 'USDT', 100_000_000n);
+    await fund('jt', 'TON', 10n * TON);
+    const to = await linked('jt');
+    const usdt = await requestWithdrawal({ uid: 'jt', asset: 'USDT', amount: '10', toAddress: to }, pool);
+    const ton = await requestWithdrawal({ uid: 'jt', asset: 'TON', amount: '1', toAddress: to }, pool);
+    chain.jettonBalance = 50_000_000n;
+    chain.tonBalance = 50_000_000n; // 0.05 TON: too little for jetton fees and for the TON payout
+    assert.equal(await tick(() => 1_900_100_000), 'insufficient_funds');
+    chain.tonBalance = 2n * TON;
+    chain.jettonBalance = 1_000_000n; // 1 USDT < 9.7 needed: USDT waits, TON goes first
+    assert.equal(await tick(), 'signed');
+    assert.equal((await pool.query(`SELECT status FROM withdrawals WHERE id = $1`, [ton.id])).rows[0].status, 'signing');
+    assert.equal((await pool.query(`SELECT status FROM withdrawals WHERE id = $1`, [usdt.id])).rows[0].status, 'approved');
+    await completeWithdrawal(ton.id, 'tx-jt', pool);
+    chain.jettonBalance = 50_000_000n;
+    assert.equal(await tick(), 'signed');
+    await completeWithdrawal(usdt.id, 'tx-jt2', pool);
+    await healthy();
+  });
+
+  test('low-balance alert goes to the admin, at most once per 6 hours', async () => {
+    alerts.length = 0;
+    await pool.query(`UPDATE assets SET hot_low_balance = $1 WHERE code = 'TON'`, [String(5n * TON)]);
+    chain.tonBalance = 1n * TON;
+    const t = 1_900_200_000;
+    assert.deepEqual(await checkLowBalances(pool, client, hot.address, notify, t), ['TON']);
+    await checkLowBalances(pool, client, hot.address, notify, t + 3600);
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0], /TON balance is low/);
+    await checkLowBalances(pool, client, hot.address, notify, t + 7 * 3600);
+    assert.equal(alerts.length, 2);
+    chain.tonBalance = 10n * TON;
+    assert.deepEqual(await checkLowBalances(pool, client, hot.address, notify, t + 20 * 3600), []);
   });
 });

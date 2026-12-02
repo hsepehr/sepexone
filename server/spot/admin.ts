@@ -68,7 +68,15 @@ export async function createAsset(input: NewAssetInput, adminUid: string, pool: 
   }
 }
 
-const ASSET_AMOUNT_FIELDS = ['min_deposit', 'min_withdrawal', 'withdrawal_fee', 'daily_withdrawal_cap', 'auto_approve_max'] as const;
+const ASSET_AMOUNT_FIELDS = [
+  'min_deposit',
+  'min_withdrawal',
+  'withdrawal_fee',
+  'daily_withdrawal_cap',
+  'auto_approve_max',
+  'hot_daily_cap',
+  'hot_low_balance',
+] as const;
 const ASSET_FLAG_FIELDS = ['is_active', 'deposits_enabled', 'withdrawals_enabled'] as const;
 
 /** patch keys: name, is_active, deposits_enabled, withdrawals_enabled, and amounts in whole tokens. */
@@ -103,7 +111,7 @@ export async function listAssetsAdmin(pool: pg.Pool = getPool()) {
   const r = await pool.query(
     `SELECT code, name, chain, decimals, contract_address, is_active, deposits_enabled, withdrawals_enabled,
             min_deposit::text, min_withdrawal::text, withdrawal_fee::text, daily_withdrawal_cap::text,
-            auto_approve_max::text, updated_by
+            auto_approve_max::text, hot_daily_cap::text, hot_low_balance::text, updated_by
        FROM assets ORDER BY code`,
   );
   return r.rows;

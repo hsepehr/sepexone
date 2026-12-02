@@ -2,6 +2,9 @@
  * Hot-wallet withdrawal signer. Runs as its OWN process (npm run worker:signer), never inside the
  * public web server, and is the only place the hot-wallet mnemonic is loaded.
  *
+ * Payouts start only while the admin switch (hot_wallet_settings.paused) is off, and only when the
+ * hot wallet holds enough; otherwise they stay `approved` and the admin gets a Telegram alert to refill.
+ *
  * Safety model (one payout in flight at a time):
  *  1. Pick one `approved` withdrawal, read the wallet seqno, sign, and STORE the signed BOC with
  *     status `signing` before broadcasting. A crash after that point only ever re-broadcasts the
@@ -17,6 +20,7 @@ import { mnemonicToPrivateKey, type KeyPair } from '@ton/crypto';
 import { WalletContractV5R1 } from '@ton/ton';
 import type pg from 'pg';
 import { TonClient, txSucceeded } from '../chain/tonClient.ts';
+import { alertOnce, canAfford, isPaused, type Notify } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
 import { completeWithdrawal, failWithdrawal, type WithdrawalRow } from './withdrawals.ts';
 
@@ -91,6 +95,8 @@ export interface SignerDeps {
   hot: HotWallet;
   now?: () => number;
   log?: (msg: string) => void;
+  /** Admin alert (Telegram). Optional so tests and local runs stay quiet. */
+  notify?: Notify;
 }
 
 /** One step of the signer loop. Returns what it did (for logs and tests). */
@@ -143,19 +149,48 @@ export async function signerTick(deps: SignerDeps): Promise<string> {
     return 'waiting';
   }
 
-  // 2) Start the next approved payout.
+  // 2) Start the next approved payout, unless the admin pressed the emergency stop.
+  if (await isPaused(pool)) return 'paused';
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
-    const next = await c.query<WithdrawalRow & AssetInfo>(
+    const queue = await c.query<WithdrawalRow & AssetInfo>(
       `SELECT w.*, a.code, a.contract_address FROM withdrawals w JOIN assets a ON a.code = w.asset
-        WHERE w.status = 'approved' ORDER BY w.id LIMIT 1 FOR UPDATE OF w SKIP LOCKED`,
+        WHERE w.status = 'approved' ORDER BY w.id LIMIT 25 FOR UPDATE OF w SKIP LOCKED`,
     );
-    if (!next.rowCount) {
+    if (!queue.rowCount) {
       await c.query('ROLLBACK');
       return 'idle';
     }
-    const w = next.rows[0];
+    // Oldest payout the hot wallet can cover now. The rest stay 'approved' (never failed) until a refill.
+    const balances = new Map<string, bigint>();
+    let picked: (WithdrawalRow & AssetInfo) | undefined;
+    const short = new Set<string>();
+    for (const row of queue.rows) {
+      if (short.has(row.asset)) continue;
+      if (await canAfford(client, hot.address, row, BigInt(row.net_amount), balances)) {
+        picked = row;
+        break;
+      }
+      short.add(row.asset);
+    }
+    if (!picked) {
+      await c.query('ROLLBACK');
+      const assets = [...short].sort().join(', ');
+      log(`waiting for a refill: not enough ${assets} in the hot wallet`);
+      if (deps.notify) {
+        await alertOnce(
+          pool,
+          deps.notify,
+          `short:${assets}`,
+          `⚠️ Sepex hot wallet: ${queue.rowCount} approved withdrawal(s) are waiting because the hot wallet has not enough ${assets} ` +
+            `(or TON for fees). Please refill from the cold wallet: ${hot.address.toString({ bounceable: false })}`,
+          now(),
+        );
+      }
+      return 'insufficient_funds';
+    }
+    const w = picked;
     const seqno = await client.getSeqno(hot.address);
     const msg = await buildPayoutMessage(w, w, hot, client);
     const validUntil = now() + MESSAGE_TTL_SECONDS;

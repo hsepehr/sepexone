@@ -28,13 +28,14 @@ export interface AssetRow {
   withdrawal_fee: string;
   daily_withdrawal_cap: string;
   auto_approve_max: string;
+  hot_daily_cap: string;
 }
 
 export async function loadAssets(pool: pg.Pool | pg.PoolClient): Promise<AssetRow[]> {
   const r = await pool.query<AssetRow>(
     `SELECT code, decimals, contract_address, deposits_enabled, withdrawals_enabled,
             min_deposit::text, min_withdrawal::text, withdrawal_fee::text,
-            daily_withdrawal_cap::text, auto_approve_max::text
+            daily_withdrawal_cap::text, auto_approve_max::text, hot_daily_cap::text
        FROM assets WHERE chain = 'TON' AND is_active ORDER BY code`,
   );
   return r.rows;

@@ -7,6 +7,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { t } from '../i18n/translations';
 import type { StakingPlan, StakingWithdrawal } from '../types/exchange';
 import { AdminSpotPanel } from './AdminSpotPanel';
+import { AdminHotWalletPanel } from './AdminHotWalletPanel';
 import { AdminWithdrawalsPanel } from './AdminWithdrawalsPanel';
 
 const DEFAULT_PAISA_MASTER = 'EQAu7zBy4Th0fZ5qe8jRZhFn0bh_XV1CFEdUQqEhUfwKy9LY';
@@ -766,6 +767,7 @@ export function AdminPanelView() {
         <p className="text-xs text-slate-400 mt-1">{labels.subtitle}</p>
       </div>
 
+      <AdminHotWalletPanel fa={language === 'fa'} />
       <AdminWithdrawalsPanel fa={language === 'fa'} />
       <AdminSpotPanel fa={language === 'fa'} />
 

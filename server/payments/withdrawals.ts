@@ -41,6 +41,7 @@ export interface WithdrawalRow {
   ext_msg_hash: string | null;
   tx_hash: string | null;
   error: string | null;
+  auto_approved_at: Date | null;
   created_at: Date;
 }
 
@@ -128,15 +129,16 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
         destRaw,
       ]);
       const toVerified = Boolean(verified.rowCount);
-      const needsReview = amount > BigInt(asset.auto_approve_max);
-      const status = !toVerified ? 'pending_delay' : needsReview ? 'review' : 'approved';
+      const auto = toVerified && (await autoApprovable(c, asset.code, amount - fee, amount, asset.auto_approve_max, asset.hot_daily_cap));
+      const status = !toVerified ? 'pending_delay' : auto ? 'approved' : 'review';
       const availableAt = toVerified ? new Date() : new Date(Date.now() + UNVERIFIED_DESTINATION_DELAY_HOURS * 3600_000);
 
       const publicId = `W${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       const row = await c.query<WithdrawalRow>(
-        `INSERT INTO withdrawals (public_id, uid, asset, amount, fee, net_amount, to_address, to_verified, status, available_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-        [publicId, input.uid, asset.code, amount.toString(), fee.toString(), (amount - fee).toString(), destRaw, toVerified, status, availableAt],
+        `INSERT INTO withdrawals (public_id, uid, asset, amount, fee, net_amount, to_address, to_verified, status, available_at, auto_approved_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+        [publicId, input.uid, asset.code, amount.toString(), fee.toString(), (amount - fee).toString(), destRaw, toVerified, status, availableAt,
+         status === 'approved' ? new Date() : null],
       );
       const w = row.rows[0];
       await addEvent(c, w.id, null, status, input.uid);
@@ -220,16 +222,43 @@ export async function adminDecide(
   });
 }
 
-/** Moves pending_delay withdrawals whose delay has passed to approved (or review if large). */
+/**
+ * Can the hot wallet pay this withdrawal without an admin? Both limits must hold:
+ *  - the withdrawal is at most `auto_approve_max` (gross), and
+ *  - everything auto-approved for this asset in the last 24h, ALL users together, plus this
+ *    payout stays within `hot_daily_cap` (net, what actually leaves the hot wallet).
+ * Takes a per-asset lock so parallel requests from different users cannot overshoot the cap.
+ */
+export async function autoApprovable(
+  c: pg.PoolClient,
+  asset: string,
+  net: bigint,
+  gross: bigint,
+  autoApproveMax: string | bigint,
+  hotDailyCap: string | bigint,
+): Promise<boolean> {
+  if (gross > BigInt(autoApproveMax) || net > BigInt(hotDailyCap)) return false;
+  await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`wd_hot:${asset}`]);
+  const used = await c.query<{ total: string }>(
+    `SELECT coalesce(sum(net_amount), 0)::text AS total FROM withdrawals
+      WHERE asset = $1 AND auto_approved_at > now() - interval '24 hours'
+        AND status NOT IN ('cancelled', 'rejected')`,
+    [asset],
+  );
+  return BigInt(used.rows[0].total) + net <= BigInt(hotDailyCap);
+}
+
+/** Moves pending_delay withdrawals whose delay has passed to approved (or review if over the hot-wallet limits). */
 export async function promoteDelayed(pool: pg.Pool = getPool()): Promise<number> {
   return withTx(pool, async (c) => {
-    const due = await c.query<WithdrawalRow & { auto_approve_max: string }>(
-      `SELECT w.*, a.auto_approve_max::text FROM withdrawals w JOIN assets a ON a.code = w.asset
-        WHERE w.status = 'pending_delay' AND w.available_at <= now() FOR UPDATE OF w SKIP LOCKED`,
+    const due = await c.query<WithdrawalRow & { auto_approve_max: string; hot_daily_cap: string }>(
+      `SELECT w.*, a.auto_approve_max::text, a.hot_daily_cap::text FROM withdrawals w JOIN assets a ON a.code = w.asset
+        WHERE w.status = 'pending_delay' AND w.available_at <= now() ORDER BY w.id FOR UPDATE OF w SKIP LOCKED`,
     );
     for (const w of due.rows) {
-      const next = BigInt(w.amount) > BigInt(w.auto_approve_max) ? 'review' : 'approved';
-      await c.query('UPDATE withdrawals SET status = $2 WHERE id = $1', [w.id, next]);
+      const auto = await autoApprovable(c, w.asset, BigInt(w.net_amount), BigInt(w.amount), w.auto_approve_max, w.hot_daily_cap);
+      const next = auto ? 'approved' : 'review';
+      await c.query(`UPDATE withdrawals SET status = $2::text, auto_approved_at = CASE WHEN $2::text = 'approved' THEN now() END WHERE id = $1`, [w.id, next]);
       await addEvent(c, w.id, 'pending_delay', next, 'system', 'security delay passed');
     }
     return due.rowCount || 0;

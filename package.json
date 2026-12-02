@@ -13,6 +13,7 @@
     "db:migrate": "tsx server/ledger/cli-migrate.ts",
     "test:ledger": "tsx --test server/ledger/ledger.test.ts",
     "worker:signer": "tsx server/payments/signerMain.ts",
+    "start:signer": "node server/payments/signerMain.ts",
     "test:payments": "tsx --test server/payments/payments.test.ts",
     "test:spot": "tsx --test server/spot/spot.test.ts",
     "test:amm": "tsx --test server/spot/amm.test.ts",
