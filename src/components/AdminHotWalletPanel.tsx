@@ -13,9 +13,18 @@ interface HotAsset {
   usedToday: string;
   queued: number;
 }
+interface SignerInfo {
+  lastSeen: string;
+  secondsAgo: number;
+  result: string;
+  error: string | null;
+  address: string;
+  addressMatches: boolean;
+}
 interface HotInfo {
   address: string | null;
   paused: boolean;
+  signer: SignerInfo | null;
   updatedBy: string | null;
   updatedAt: string | null;
   balanceError: string | null;
@@ -112,6 +121,7 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
               <span className="text-amber-300">{L('تنظیم نشده (HOT_WALLET_ADDRESS)', 'Not set (HOT_WALLET_ADDRESS)')}</span>
             )}
           </p>
+          <SignerLine fa={fa} signer={info.signer} />
           {info.balanceError && <p className="text-rose-300">{L('خطای خواندن موجودی: ', 'Balance error: ')}{info.balanceError}</p>}
         </div>
       )}
@@ -163,5 +173,48 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
         )}
       </p>
     </section>
+  );
+}
+
+/** Is the separate signer service running? It writes a heartbeat after every loop (every ~10 s). */
+function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | null }) {
+  const L = (f: string, e: string) => (fa ? f : e);
+  if (!signer) {
+    return (
+      <p className="text-rose-300">
+        {L(
+          'سرویس امضا (sepex-signer): هیچ‌وقت اجرا نشده. بدون آن هیچ برداشتی پرداخت نمی‌شود؛ فرمان Cloud Shell را اجرا کنید.',
+          'Signer (sepex-signer): has never run. Without it no withdrawal is paid; run the Cloud Shell setup.',
+        )}
+      </p>
+    );
+  }
+  const offline = signer.secondsAgo > 120;
+  const ago = signer.secondsAgo < 120 ? `${signer.secondsAgo}s` : signer.secondsAgo < 7200 ? `${Math.round(signer.secondsAgo / 60)}m` : `${Math.round(signer.secondsAgo / 3600)}h`;
+  const labels: Record<string, string> = {
+    idle: L('آماده، چیزی در صف نیست', 'ready, nothing queued'),
+    signed: L('یک پرداخت فرستاده شد', 'sent a payout'),
+    waiting: L('منتظر تأیید شبکه', 'waiting for the network'),
+    waiting_index: L('منتظر تأیید شبکه', 'waiting for the network'),
+    resigned: L('دوباره فرستاد', 're-sent'),
+    completed: L('پرداخت انجام شد', 'payout completed'),
+    failed: L('پرداخت ناموفق (صف «خطای پرداخت»)', 'payout failed (see Failed payouts)'),
+    paused: L('متوقف توسط ادمین', 'paused by admin'),
+    insufficient_funds: L('موجودی کافی نیست، شارژ کنید', 'not enough balance, refill'),
+    error: L('خطا', 'error'),
+  };
+  return (
+    <div className={offline || signer.error || !signer.addressMatches ? 'text-rose-300' : 'text-emerald-300'}>
+      <p>
+        {L('سرویس امضا: ', 'Signer: ')}
+        {offline ? L(`خاموش (آخرین بار ${ago} پیش)`, `offline (last seen ${ago} ago)`) : L(`روشن (${ago} پیش)`, `running (${ago} ago)`)}
+        {' · '}
+        {labels[signer.result] || signer.result}
+      </p>
+      {signer.error && <p className="break-all">{signer.error}</p>}
+      {!signer.addressMatches && (
+        <p>{L(`سرویس امضا کیف پول دیگری دارد: ${signer.address}`, `The signer uses a different wallet: ${signer.address}`)}</p>
+      )}
+    </div>
   );
 }

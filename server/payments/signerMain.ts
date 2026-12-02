@@ -5,7 +5,7 @@ import http from 'node:http';
 import { TonClient } from '../chain/tonClient.ts';
 import { getPool } from '../ledger/db.ts';
 import { runMigrations } from '../ledger/migrate.ts';
-import { checkLowBalances, telegramNotifier } from './hotWallet.ts';
+import { checkLowBalances, telegramNotifier, writeHeartbeat } from './hotWallet.ts';
 import { loadHotWallet, signerTick } from './signer.ts';
 import { promoteDelayed } from './withdrawals.ts';
 
@@ -27,7 +27,9 @@ if (process.env.PORT) {
   http.createServer((_req, res) => res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok')).listen(Number(process.env.PORT));
 }
 
+const hotText = hot.address.toString({ bounceable: false });
 let stopping = false;
+let lastErrorLogged = '';
 process.on('SIGTERM', () => (stopping = true));
 while (!stopping) {
   try {
@@ -37,12 +39,17 @@ while (!stopping) {
     while (!stopping && (result === 'completed' || result === 'failed')) result = await signerTick({ pool, client, hot, notify });
     if (result === 'paused' && lastResult !== 'paused') console.log('[signer] paused by admin: no new payouts');
     lastResult = result;
+    await writeHeartbeat(pool, { at: new Date().toISOString(), address: hotText, result, error: null }).catch(() => {});
+    lastErrorLogged = '';
     if (Date.now() - lastLowCheck > LOW_BALANCE_CHECK_MS) {
       lastLowCheck = Date.now();
       await checkLowBalances(pool, client, hot.address, notify, Math.floor(Date.now() / 1000));
     }
   } catch (err) {
-    console.error('[signer] tick error', err);
+    const message = err instanceof Error ? err.message : String(err);
+    if (message !== lastErrorLogged) console.error('[signer] tick error', err);
+    lastErrorLogged = message;
+    await writeHeartbeat(pool, { at: new Date().toISOString(), address: hotText, result: 'error', error: message }).catch(() => {});
   }
   await new Promise((r) => setTimeout(r, interval));
 }

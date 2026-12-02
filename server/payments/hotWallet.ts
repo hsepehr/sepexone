@@ -76,6 +76,36 @@ export async function setPaused(db: pg.Pool, paused: boolean, adminUid: string):
   );
 }
 
+/* ---------------- signer heartbeat ---------------- */
+
+export interface SignerHeartbeat {
+  at: string; // ISO time of the last loop
+  address: string; // hot wallet the signer is using
+  result: string; // last tick result: idle, signed, paused, insufficient_funds, error, ...
+  error: string | null; // last error message, if the last loop failed
+}
+
+const HEARTBEAT_KEY = 'signer:heartbeat';
+
+/** Written by the signer after every loop, so the admin panel can show whether it runs and why it is stuck. */
+export async function writeHeartbeat(pool: pg.Pool, hb: SignerHeartbeat): Promise<void> {
+  await pool.query(
+    `INSERT INTO chain_cursors (name, value, updated_at) VALUES ($1, $2, now())
+     ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [HEARTBEAT_KEY, JSON.stringify({ ...hb, error: hb.error ? hb.error.slice(0, 300) : null })],
+  );
+}
+
+export async function readHeartbeat(db: pg.Pool | pg.PoolClient): Promise<SignerHeartbeat | null> {
+  const r = await db.query<{ value: string }>('SELECT value FROM chain_cursors WHERE name = $1', [HEARTBEAT_KEY]);
+  if (!r.rowCount) return null;
+  try {
+    return JSON.parse(r.rows[0].value) as SignerHeartbeat;
+  } catch {
+    return null;
+  }
+}
+
 /* ---------------- admin alerts ---------------- */
 
 export type Notify = (text: string) => Promise<void>;
