@@ -114,6 +114,26 @@ export class TonClient {
     }
   }
 
+  /** TON balance in nanotons (0 for an account that does not exist yet). */
+  async getTonBalance(account: Address): Promise<bigint> {
+    const url = `${this.v2}/getAddressBalance?address=${encodeURIComponent(account.toString())}`;
+    const res = (await this.fetchJson(url, { headers: this.headers })) as { ok?: boolean; result?: string | number };
+    if (res.ok === false || res.result === undefined) throw new Error('getAddressBalance failed');
+    return BigInt(res.result);
+  }
+
+  /** Jetton balance of `owner` in the jetton's smallest units (0 if its jetton wallet is not deployed). */
+  async getJettonBalance(master: Address, owner: Address): Promise<bigint> {
+    const jw = await this.jettonWalletOf(master, owner);
+    try {
+      const stack = await this.runGetMethod(jw, 'get_wallet_data');
+      return BigInt(stack[0]?.value || '0');
+    } catch (err) {
+      if (String(err).includes('exited with') || String(err).includes('exit_code')) return 0n; // not deployed yet
+      throw err;
+    }
+  }
+
   async sendBoc(bocBase64: string): Promise<void> {
     await this.fetchJson(`${this.v2}/sendBoc`, {
       method: 'POST',

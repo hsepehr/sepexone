@@ -53,18 +53,21 @@ Need an empty throwaway database:
 TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/sepex_test npm run test:ledger
 ```
 
-## 7. Withdrawal signer (separate service)
-The hot-wallet key must never live in the public web service. Deploy the signer on its own:
+## 7. Withdrawal signer and hot wallet (separate service)
+The hot-wallet key must never live in the public web service. One command in Cloud Shell creates a
+fresh V5R1 wallet, stores its 24 words straight in Secret Manager (`hot-wallet-mnemonic`, never printed),
+creates the `sepex-signer` service account as the only reader, deploys the signer and tells the website
+the wallet address:
 ```bash
-gcloud run deploy sepex-signer --source . --region=REGION --no-allow-unauthenticated \
-  --min-instances=1 --max-instances=1 --no-cpu-throttling \
-  --command=npm --args=run,worker:signer \
-  --add-cloudsql-instances=PROJECT:REGION:sepex-db \
-  --set-env-vars=HOT_WALLET_ADDRESS=UQ... \
-  --set-secrets=DATABASE_URL=sepex-database-url:latest,HOT_WALLET_MNEMONIC=hot-wallet-mnemonic:latest,TONCENTER_API_KEY=toncenter-key:latest
+bash <(curl -fsSL https://raw.githubusercontent.com/hsepehr/sepexone/main/scripts/hot-wallet-setup.sh) ADMIN_TELEGRAM_CHAT_ID
 ```
 - `max-instances=1`: one signer only (the database also allows only one payout in flight).
-- Keep only a small float in the hot wallet (5-10% of assets). Refill it by hand from the cold multisig.
+- Payouts start **paused**. Fund the wallet from the cold wallet, then press "Turn on payouts" in the admin panel.
+  "Emergency stop" there stops new payouts at once.
+- Keep only a small float in the hot wallet (~$100-200). Refill it by hand from the cold wallet; the signer sends a
+  Telegram alert (to `ADMIN_TELEGRAM_CHAT_ID`) when a payout is waiting for funds or a balance is under `hot_low_balance`.
+- Limits per asset: `auto_approve_max` (per withdrawal) and `hot_daily_cap` (automatic payouts per rolling 24h, all
+  users together). Anything above waits in "Needs approval". Approved payouts the wallet cannot cover stay queued, never failed.
 - The hot wallet is a **V5R1** wallet; `HOT_WALLET_ADDRESS` must match the mnemonic or the signer refuses to start.
 
 ## 8. Enabling deposits and withdrawals

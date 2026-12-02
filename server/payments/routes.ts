@@ -8,6 +8,7 @@ import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 
 import { claimUnmatchedDeposits, loadAssets, scanDeposits } from './deposits.ts';
+import { hotAssets, hotBalance, isPaused, setPaused } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
 import {
   adminDecide,
@@ -333,6 +334,85 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       res.json({ ok: true });
     } catch (err) {
       fail(res, err, 'Decision failed');
+    }
+  });
+
+  /** Hot wallet overview for the admin: address, emergency stop, balances, limits and today's usage. No key here. */
+  app.get('/api/admin/hot-wallet', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      await requireAdmin(req, deps);
+      const pool = getPool();
+      const addrText = (process.env.HOT_WALLET_ADDRESS || '').trim();
+      let address: Address | null = null;
+      try {
+        address = addrText ? Address.parse(addrText) : null;
+      } catch {
+        address = null;
+      }
+      const settings = await pool.query<{ paused: boolean; updated_by: string | null; updated_at: Date }>(
+        'SELECT paused, updated_by, updated_at FROM hot_wallet_settings WHERE id',
+      );
+      const limits = await pool.query<{ code: string; auto_approve_max: string; hot_daily_cap: string }>(
+        `SELECT code, auto_approve_max::text, hot_daily_cap::text FROM assets WHERE chain = 'TON' AND is_active`,
+      );
+      const usage = await pool.query<{ asset: string; used: string }>(
+        `SELECT asset, coalesce(sum(net_amount), 0)::text AS used FROM withdrawals
+          WHERE auto_approved_at > now() - interval '24 hours' AND status NOT IN ('cancelled', 'rejected') GROUP BY asset`,
+      );
+      const waiting = await pool.query<{ asset: string; n: string }>(
+        `SELECT asset, count(*)::text AS n FROM withdrawals WHERE status IN ('approved', 'signing') GROUP BY asset`,
+      );
+      const client = tonClient();
+      const cache = new Map<string, bigint>();
+      let balanceError: string | null = null;
+      const assets = [];
+      for (const a of await hotAssets(pool)) {
+        let balance: string | null = null;
+        if (address && !balanceError) {
+          try {
+            balance = (await hotBalance(client, address, a, cache)).toString();
+          } catch (err) {
+            balanceError = String((err as Error).message || err).slice(0, 200);
+          }
+        }
+        const l = limits.rows.find((r) => r.code === a.code);
+        assets.push({
+          code: a.code,
+          decimals: a.decimals,
+          withdrawalsEnabled: a.withdrawals_enabled,
+          balance,
+          autoApproveMax: l?.auto_approve_max || '0',
+          hotDailyCap: l?.hot_daily_cap || '0',
+          lowBalance: a.hot_low_balance,
+          usedToday: usage.rows.find((r) => r.asset === a.code)?.used || '0',
+          queued: Number(waiting.rows.find((r) => r.asset === a.code)?.n || 0),
+        });
+      }
+      res.json({
+        address: address ? address.toString({ bounceable: false, urlSafe: true }) : null,
+        paused: settings.rows[0]?.paused ?? true,
+        updatedBy: settings.rows[0]?.updated_by || null,
+        updatedAt: settings.rows[0]?.updated_at || null,
+        balanceError,
+        assets,
+      });
+    } catch (err) {
+      fail(res, err, 'Could not load hot wallet');
+    }
+  });
+
+  /** Emergency stop: paused = true stops NEW payouts at once (one already in flight still finishes). */
+  app.post('/api/admin/hot-wallet/pause', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const paused = (req.body as { paused?: unknown }).paused;
+      if (typeof paused !== 'boolean') throw new WithdrawalError(400, 'paused must be true or false');
+      await setPaused(getPool(), paused, admin.uid);
+      res.json({ paused: await isPaused(getPool()) });
+    } catch (err) {
+      fail(res, err, 'Could not change the hot wallet switch');
     }
   });
 
