@@ -17,6 +17,16 @@ env:
   - variable: SERVER_ENV_JSON
     secret: sepex-server-env
     availability: [RUNTIME]
+  # The three secrets you created earlier keep working and win over sepex-server-env.
+  - variable: DATABASE_URL
+    secret: sepex-database-url
+    availability: [RUNTIME]
+  - variable: TELEGRAM_BOT_TOKEN
+    secret: telegram-bot-token
+    availability: [RUNTIME]
+  - variable: CRON_SECRET
+    secret: cron-secret
+    availability: [RUNTIME]
   - variable: APP_URL
     value: https://sepexone--sepex-one.us-central1.hosted.app
     availability: [RUNTIME]
