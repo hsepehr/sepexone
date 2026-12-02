@@ -7,7 +7,7 @@ import { createProofPayload, verifyTonProof, type TonProofInput } from '../chain
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 
-import { claimUnmatchedDeposits, loadAssets, scanDeposits } from './deposits.ts';
+import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits } from './deposits.ts';
 import { hotAssets, hotBalance, isPaused, setPaused } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
 import {
@@ -210,7 +210,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       const amount = parseAmount(String(body.amount || ''), asset.decimals);
       if (amount < BigInt(asset.min_deposit)) throw new WithdrawalError(400, 'Amount is below the minimum deposit');
       const dest = depositAddress();
-      if (asset.code === 'TON') {
+      if (isNativeTon(asset)) {
         res.json({ message: { address: dest.toString({ bounceable: false, urlSafe: true }), amount: amount.toString() } });
         return;
       }

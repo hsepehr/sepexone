@@ -31,6 +31,34 @@ export interface AssetRow {
   hot_daily_cap: string;
 }
 
+/** The "zero" jetton master some listings use for the native coin (0:000...0). */
+const NATIVE_ZERO_ADDRESS = '0:' + '0'.repeat(64);
+
+/**
+ * The native coin of the TON network (Toncoin, now also shown as GRAM by wallets and explorers),
+ * as opposed to a jetton: code TON or GRAM, or no contract, or the zero-address "contract".
+ */
+export function isNativeTon(a: { code: string; contract_address: string | null }): boolean {
+  if (a.code === 'TON' || a.code === 'GRAM') return true;
+  if (!a.contract_address || !a.contract_address.trim()) return true;
+  try {
+    return Address.parse(a.contract_address.trim()).toRawString() === NATIVE_ZERO_ADDRESS;
+  } catch {
+    return false;
+  }
+}
+
+/** Ledger code that native-coin deposits are credited to (prefers the listing with deposits on). */
+export function nativeAssetCode(assets: Array<Pick<AssetRow, 'code' | 'contract_address' | 'deposits_enabled' | 'withdrawals_enabled'>>): string {
+  const natives = assets.filter(isNativeTon);
+  return (
+    natives.find((a) => a.deposits_enabled)?.code ||
+    natives.find((a) => a.withdrawals_enabled)?.code ||
+    natives[0]?.code ||
+    'TON'
+  );
+}
+
 export async function loadAssets(pool: pg.Pool | pg.PoolClient): Promise<AssetRow[]> {
   const r = await pool.query<AssetRow>(
     `SELECT code, decimals, contract_address, deposits_enabled, withdrawals_enabled,
@@ -103,7 +131,7 @@ export async function recordDeposit(pool: pg.Pool, d: DetectedDeposit, assets: A
 
 /* ------------------------------ detection ------------------------------ */
 
-export function detectTonDeposit(tx: V3Transaction): DetectedDeposit | null {
+export function detectTonDeposit(tx: V3Transaction, asset = 'TON'): DetectedDeposit | null {
   const m = tx.in_msg;
   if (!m || !m.source || m.bounced) return null; // external or bounced message
   if (!txSucceeded(tx)) return null;
@@ -122,7 +150,7 @@ export function detectTonDeposit(tx: V3Transaction): DetectedDeposit | null {
   } catch {
     return null;
   }
-  return { txHash: tx.hash, lt: BigInt(tx.lt), asset: 'TON', amount: value, from };
+  return { txHash: tx.hash, lt: BigInt(tx.lt), asset, amount: value, from };
 }
 
 export function detectJettonDeposit(tx: V3Transaction, asset: string): DetectedDeposit | null {
@@ -205,11 +233,12 @@ export async function scanDeposits(pool: pg.Pool, client: TonClient, depositAddr
   }
   try {
     const assets = await loadAssets(pool);
+    const native = nativeAssetCode(assets);
     const sources: Array<{ cursor: string; account: Address; detect: (tx: V3Transaction) => DetectedDeposit | null }> = [
-      { cursor: `ton:${depositAddress.toRawString()}`, account: depositAddress, detect: detectTonDeposit },
+      { cursor: `ton:${depositAddress.toRawString()}`, account: depositAddress, detect: (tx) => detectTonDeposit(tx, native) },
     ];
     for (const a of assets) {
-      if (a.code === 'TON' || !a.contract_address) continue;
+      if (isNativeTon(a) || !a.contract_address) continue;
       const master = Address.parse(a.contract_address);
       const key = `${master.toRawString()}|${depositAddress.toRawString()}`;
       let jw = jettonWalletCache.get(key);
