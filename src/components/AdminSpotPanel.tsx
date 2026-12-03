@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPatch, authedPost } from '../firebase';
 import { formatUnits, parseUnits } from '../lib/units';
+import { AdminMarketMakerPanel } from './AdminMarketMakerPanel';
 
 interface AssetRow {
   code: string;
@@ -168,6 +169,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
       {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
 
       {markets.length > 0 && <PoolPanel fa={fa} markets={markets} />}
+      {markets.length > 0 && <AdminMarketMakerPanel fa={fa} />}
 
       {/* assets */}
       <div className="overflow-x-auto">
