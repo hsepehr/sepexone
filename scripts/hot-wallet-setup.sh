@@ -6,17 +6,15 @@
 #    Secret Manager (secret hot-wallet-mnemonic). The words are never printed or saved anywhere else.
 #    If that secret already exists, it is reused and nothing new is created.
 # 2. Creates a service account that is the ONLY reader of that secret.
-# 3. Builds the signer with its own Node 22 Dockerfile and deploys it as its own Cloud Run service
-#    (sepex-signer, exactly one instance).
-# 4. Gives the wallet ADDRESS (not the key) to the website: sepex-server-env (App Hosting) and the
-#    sepex-one Cloud Run service.
+# 3. Builds the signer from Dockerfile.signer and deploys it as its own Cloud Run service
+#    (sepex-signer, exactly one instance). It never touches the website services.
+# 4. Gives the wallet ADDRESS (not the key) to the website (sepex-server-env, read by App Hosting).
 # Safe to run again. Payouts stay OFF until the admin presses "Turn on payouts" in the admin panel.
 set -euo pipefail
 
 PROJECT=sepex-one
 REGION=us-west2
 SERVICE=sepex-signer
-WEB_SERVICE=sepex-one
 SECRET=hot-wallet-mnemonic
 SA_NAME=sepex-signer
 SA="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
@@ -77,54 +75,53 @@ for s in "$SECRET" sepex-database-url telegram-bot-token toncenter-key; do
 done
 
 echo "4/5  Building and deploying $SERVICE on Cloud Run (a few minutes)..."
-# Own Dockerfile (Node 22) instead of buildpacks, which pick a Node version that fails here.
-# The Dockerfile only lives in the temporary clone and is deleted with it.
-cat > "$WORK/src/Dockerfile" <<'DOCKER'
-FROM node:22-slim
-WORKDIR /app
-ENV NODE_ENV=production
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-COPY server ./server
-COPY db ./db
-CMD ["node", "server/payments/signerMain.ts"]
-DOCKER
+# Dockerfile.signer from the repository (Node 22, runs server/payments/signerMain.ts).
+# gcloud builds submit --tag only reads a file named "Dockerfile", so it is copied in the temp clone.
+VERSION=$(git -C "$WORK/src" rev-parse --short HEAD)
+cp "$WORK/src/Dockerfile.signer" "$WORK/src/Dockerfile"
 printf 'node_modules\ndist\n.git\n' > "$WORK/src/.dockerignore"
 AR_REPO=cloud-run-source-deploy
-gcloud services enable artifactregistry.googleapis.com cloudbuild.googleapis.com >/dev/null
+gcloud services enable artifactregistry.googleapis.com cloudbuild.googleapis.com run.googleapis.com >/dev/null
 gcloud artifacts repositories describe "$AR_REPO" --location="$REGION" >/dev/null 2>&1 \
   || gcloud artifacts repositories create "$AR_REPO" --repository-format=docker --location="$REGION" >/dev/null
-IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${AR_REPO}/${SERVICE}:$(date +%Y%m%d-%H%M%S)"
+IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${AR_REPO}/${SERVICE}:${VERSION}-$(date +%Y%m%d%H%M%S)"
 gcloud builds submit "$WORK/src" --tag "$IMAGE" --quiet >/dev/null
-rm -f "$WORK/src/Dockerfile" "$WORK/src/.dockerignore"
 
-ENVS="HOT_WALLET_ADDRESS=$ADDRESS"
+ENVS="HOT_WALLET_ADDRESS=$ADDRESS,SIGNER_VERSION=$VERSION"
 [ -n "$CHAT_ID" ] && ENVS="$ENVS,ADMIN_TELEGRAM_CHAT_ID=$CHAT_ID"
+# --command= / --args= clear any start command set by an earlier manual deploy, so the image's CMD runs.
 gcloud run deploy "$SERVICE" --image "$IMAGE" --region="$REGION" --quiet \
+  --command= --args= \
   --service-account="$SA" --no-allow-unauthenticated \
   --min-instances=1 --max-instances=1 --no-cpu-throttling --memory=512Mi \
   --update-env-vars="$ENVS" \
   --update-secrets="$SECRETS" >/dev/null
 
 echo "5/5  Telling the website the hot wallet ADDRESS (not the key)..."
-# App Hosting reads it from sepex-server-env ...
+# App Hosting reads it from sepex-server-env. (The website never calls the signer: no SIGNER_URL is needed.)
 if gcloud secrets describe sepex-server-env >/dev/null 2>&1; then
   gcloud secrets versions access latest --secret sepex-server-env > "$WORK/env.json"
-  python3 - "$WORK/env.json" "$ADDRESS" <<'PY'
+  # Only add a new secret version when the address actually changed.
+  if python3 - "$WORK/env.json" "$ADDRESS" <<'PY'
 import json, sys
 p, addr = sys.argv[1], sys.argv[2]
 env = json.load(open(p))
+if env.get("HOT_WALLET_ADDRESS") == addr:
+    sys.exit(1)
 env["HOT_WALLET_ADDRESS"] = addr
 env.pop("HOT_WALLET_MNEMONIC", None)
 json.dump(env, open(p, "w"))
 PY
-  gcloud secrets versions add sepex-server-env --data-file="$WORK/env.json" >/dev/null
+  then
+    gcloud secrets versions add sepex-server-env --data-file="$WORK/env.json" >/dev/null
+    echo "     address saved; start a new App Hosting rollout so the website reads it."
+  fi
 fi
-# ... and the Cloud Run web service (sepex-one) gets it as a plain variable (no rebuild).
-if gcloud run services describe "$WEB_SERVICE" --region="$REGION" >/dev/null 2>&1; then
-  gcloud run services update "$WEB_SERVICE" --region="$REGION" --quiet \
-    --update-env-vars="HOT_WALLET_ADDRESS=$ADDRESS" >/dev/null
-fi
+
+echo
+echo "Waiting 40 s for the signer to start, then its last log lines:"
+sleep 40
+gcloud run services logs read "$SERVICE" --region="$REGION" --limit=15 2>/dev/null || true
 
 echo
 echo "Done. Hot wallet address:"

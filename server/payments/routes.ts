@@ -402,8 +402,10 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
               secondsAgo: Math.max(0, Math.round((Date.now() - new Date(hb.at).getTime()) / 1000)),
               result: hb.result,
               error: hb.error,
+              version: hb.version || null,
+              startedAt: hb.startedAt || null,
               address: hb.address,
-              addressMatches: !address || (() => {
+              addressMatches: !address || !hb.address || (() => {
                 try {
                   return Address.parse(hb.address).equals(address);
                 } catch {
