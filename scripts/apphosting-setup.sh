@@ -55,6 +55,10 @@ done
 echo "3/4  Firestore access and Telegram login signing for App Hosting..."
 gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role=roles/datastore.user --condition=None >/dev/null
 gcloud iam service-accounts add-iam-policy-binding "$SA" --member="serviceAccount:$SA" --role=roles/iam.serviceAccountTokenCreator >/dev/null
+# Telegram login: token signing goes through the IAM Credentials API, and the Firebase Auth admin role
+# lets the server store the Telegram name and photo on the user record.
+gcloud services enable iamcredentials.googleapis.com >/dev/null
+gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role=roles/firebaseauth.admin --condition=None >/dev/null
 
 echo "4/4  Allowing Google sign-in on $HOST..."
 TOKEN=$(gcloud auth print-access-token)

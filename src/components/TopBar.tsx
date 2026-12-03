@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Wallet,
-  ShieldCheck,
   ArrowLeftRight,
   CandlestickChart,
   Droplets,
@@ -12,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
+import { Avatar, shortAddr } from './account/AccountBits';
 import type { NavSection } from '../types/exchange';
 
 interface TopBarProps {
@@ -23,11 +23,13 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
   const {
     language,
     setLanguage,
-    user,
     isAdmin,
-    tonAddress,
-    evmAddress,
+    liveTonAddress: tonAddress,
+    liveEvmAddress: evmAddress,
     setAuthModalOpen,
+    accountKind,
+    accountName,
+    avatarUrl,
   } = useAuthBridge();
   const labels = t(language);
 
@@ -69,12 +71,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
     });
   }
 
-  const shortWallet = tonAddress
-    ? `${tonAddress.slice(0, 4)}...${tonAddress.slice(-4)}`
-    : evmAddress
-      ? `${evmAddress.slice(0, 6)}...${evmAddress.slice(-4)}`
-      : user?.displayName || user?.email?.split('@')[0] || '';
-
+  const guestWallet = tonAddress ? shortAddr(tonAddress, 4, 4) : evmAddress ? shortAddr(evmAddress, 6, 4) : '';
   return (
     <>
       <header className="sticky top-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-b border-slate-800/90">
@@ -122,16 +119,31 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
               {language === 'fa' ? 'EN' : 'فا'}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setAuthModalOpen(true)}
-              className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 min-h-[36px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white"
-            >
-              {shortWallet ? <ShieldCheck className="w-4 h-4 shrink-0" /> : <Wallet className="w-4 h-4 shrink-0" />}
-              <span dir="ltr" className="font-mono-num max-w-[110px] sm:max-w-none truncate">
-                {shortWallet || labels.connectAccount}
-              </span>
-            </button>
+            {accountKind === 'member' ? (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="flex items-center gap-2 ps-1 pe-3 py-1 min-h-[36px] rounded-full bg-slate-900 border border-slate-700 hover:border-emerald-500/60 transition-colors shrink-0 cursor-pointer max-w-[170px] sm:max-w-[220px]"
+              >
+                <Avatar name={accountName} src={avatarUrl} size={28} />
+                <span className="text-xs font-semibold text-white truncate">{accountName}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 min-h-[36px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white"
+              >
+                <Wallet className="w-4 h-4 shrink-0" />
+                {guestWallet ? (
+                  <span dir="ltr" className="font-mono-num max-w-[110px] sm:max-w-none truncate">
+                    {guestWallet}
+                  </span>
+                ) : (
+                  <span>{language === 'fa' ? 'ورود / اتصال' : 'Sign in'}</span>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </header>

@@ -7,7 +7,8 @@ import { StakingView } from './components/StakingView';
 import { SpotView } from './components/SpotView';
 import { SwapView } from './components/SwapView';
 import { TopBar } from './components/TopBar';
-import { UnifiedAuthModal } from './components/UnifiedAuthModal';
+import { AccountSheet } from './components/account/AccountSheet';
+import { ProfileView } from './components/ProfileView';
 import { AuthBridgeProvider } from './context/AuthBridgeContext';
 import { Web3Provider } from './providers/Web3Provider';
 import { FuturesLoading } from './components/futures/FuturesLoading';
@@ -34,10 +35,11 @@ function ExchangeShell() {
         {activeSection === 'pools' && <PoolsView />}
         {activeSection === 'staking' && <StakingView />}
         {activeSection === 'portfolio' && <PortfolioView />}
+        {activeSection === 'profile' && <ProfileView onNavigate={setActiveSection} />}
         {activeSection === 'admin' && <AdminPanelView />}
       </main>
 
-      <UnifiedAuthModal />
+      <AccountSheet onOpenProfile={() => setActiveSection('profile')} />
     </div>
   );
 }

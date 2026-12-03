@@ -1,6 +1,6 @@
 export type Language = 'fa' | 'en';
 
-export type NavSection = 'swap' | 'spot' | 'futures' | 'pools' | 'staking' | 'portfolio' | 'admin';
+export type NavSection = 'swap' | 'spot' | 'futures' | 'pools' | 'staking' | 'portfolio' | 'profile' | 'admin';
 
 export interface UserProfile {
   uid: string;

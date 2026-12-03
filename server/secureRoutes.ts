@@ -169,6 +169,133 @@ export function verifyTelegramInitDataStrict(
   return { valid: true, user };
 }
 
+/** Checks the data the Telegram Login Widget returns (secret key = SHA256(bot token), unlike Mini Apps). */
+export function verifyTelegramLoginWidget(
+  body: unknown,
+  botToken: string,
+  maxAgeSeconds: number,
+): { valid: true; user: Record<string, unknown> } | { valid: false; reason: string } {
+  if (!body || typeof body !== 'object') return { valid: false, reason: 'Missing Telegram login data' };
+  const data = body as Record<string, unknown>;
+  const hash = typeof data.hash === 'string' ? data.hash : '';
+  if (!/^[a-f0-9]{64}$/i.test(hash)) return { valid: false, reason: 'Missing hash in Telegram login data' };
+  const allowed = ['id', 'first_name', 'last_name', 'username', 'photo_url', 'auth_date'];
+  const fields: Record<string, string> = {};
+  for (const key of allowed) {
+    const v = data[key];
+    if (v === undefined || v === null || v === '') continue;
+    if (typeof v !== 'string' && typeof v !== 'number') return { valid: false, reason: 'Invalid Telegram login data' };
+    fields[key] = String(v);
+  }
+  const dataCheckString = Object.keys(fields)
+    .sort()
+    .map((k) => `${k}=${fields[k]}`)
+    .join('\n');
+  const secretKey = crypto.createHash('sha256').update(botToken).digest();
+  const computed = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+  if (!safeEqualHex(computed, hash.toLowerCase())) return { valid: false, reason: 'Invalid Telegram signature' };
+  const authDate = Number(fields.auth_date || 0);
+  const age = Math.floor(Date.now() / 1000) - authDate;
+  if (!authDate || age > maxAgeSeconds || age < -60) {
+    return { valid: false, reason: 'Telegram login expired. Please try again.' };
+  }
+  if (!fields.id) return { valid: false, reason: 'Telegram user missing from login data' };
+  return { valid: true, user: { ...fields, id: fields.id } };
+}
+
+let botInfoCache: { at: number; value: { id: number; username: string } | null } | null = null;
+/** Bot id + username from getMe, so the website login button needs no extra setting. */
+async function telegramBotInfo(): Promise<{ id: number; username: string } | null> {
+  const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  if (!token) return null;
+  if (botInfoCache && Date.now() - botInfoCache.at < 60 * 60 * 1000) return botInfoCache.value;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: ctrl.signal });
+    const j = (await r.json()) as { ok?: boolean; result?: { id?: number; username?: string } };
+    const value = j.ok && j.result?.id && j.result.username ? { id: j.result.id, username: j.result.username } : null;
+    botInfoCache = { at: Date.now(), value };
+    return value;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function cleanText(v: unknown, max: number): string {
+  return typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, '').trim().slice(0, max) : '';
+}
+
+/**
+ * Turns a verified Telegram user into a Firebase sign-in token.
+ * Only createCustomToken is required (it needs token signing rights). Creating/updating the
+ * Firebase Auth user record is best-effort, so a missing Firebase Auth admin role can no longer
+ * break the login; the name and photo also travel as token claims.
+ */
+async function issueTelegramToken(deps: SecureRouteDeps, tgUser: Record<string, unknown>) {
+  const tgId = String(tgUser.id);
+  if (!/^\d{1,20}$/.test(tgId)) throw new HttpError(401, 'Invalid Telegram user id');
+  const uid = `tg_${tgId}`;
+  const username = cleanText(tgUser.username, 64);
+  const fullName = [cleanText(tgUser.first_name, 64), cleanText(tgUser.last_name, 64)].filter(Boolean).join(' ');
+  const displayName = (fullName || username || `Telegram ${tgId}`).slice(0, 80);
+  const photo = cleanText(tgUser.photo_url, 300);
+  const photoUrl = /^https:\/\/[a-z0-9.-]*(t\.me|telegram\.org|telesco\.pe)\//i.test(photo) ? photo : '';
+
+  const auth = adminAuth(deps);
+  try {
+    const existing = await auth.getUser(uid);
+    if (existing.disabled) throw new HttpError(403, 'This account is disabled');
+    if (existing.displayName !== displayName || (photoUrl && existing.photoURL !== photoUrl)) {
+      await auth.updateUser(uid, { displayName, ...(photoUrl ? { photoURL: photoUrl } : {}) });
+    }
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    if ((err as { code?: string }).code === 'auth/user-not-found') {
+      try {
+        await auth.createUser({ uid, displayName, ...(photoUrl ? { photoURL: photoUrl } : {}) });
+      } catch (createErr) {
+        console.warn('[auth/telegram] createUser skipped:', (createErr as Error).message);
+      }
+    } else {
+      console.warn('[auth/telegram] user record lookup skipped:', (err as Error).message);
+    }
+  }
+
+  const claims: Record<string, string> = { telegramId: tgId, tgName: displayName };
+  if (username) claims.tgUsername = username;
+  if (photoUrl) claims.tgPhoto = photoUrl;
+  const customToken = await auth.createCustomToken(uid, claims);
+  return {
+    verified: true,
+    customToken,
+    telegramUser: { id: Number(tgId), username, first_name: cleanText(tgUser.first_name, 64), last_name: cleanText(tgUser.last_name, 64), photo_url: photoUrl },
+  };
+}
+
+/** Explains the usual server setup problems instead of a bare "Telegram sign-in failed". */
+function sendTelegramError(res: Response, err: unknown) {
+  if (err instanceof HttpError) {
+    res.status(err.status).json({ error: err.message });
+    return;
+  }
+  const msg = String((err as Error)?.message || err);
+  console.error('[auth/telegram] sign-in failed:', err);
+  let hint = 'Telegram sign-in failed on the server.';
+  let code = 'server_error';
+  if (/iamcredentials|Service Account Credentials API/i.test(msg)) {
+    code = 'iam_api_disabled';
+    hint = 'The server cannot sign login tokens: the IAM Service Account Credentials API is disabled. Run scripts/apphosting-setup.sh again.';
+  } else if (/signBlob|serviceAccountTokenCreator|iam\.serviceAccounts|Permission .*denied|insufficient-permission/i.test(msg)) {
+    code = 'token_signing_denied';
+    hint = 'The server is not allowed to sign login tokens (Service Account Token Creator role missing). Run scripts/apphosting-setup.sh again.';
+  } else if (/credential|service account|client_email|private key/i.test(msg)) {
+    code = 'no_service_account';
+    hint = 'The server has no service account to sign login tokens. Set FIREBASE_SERVICE_ACCOUNT_EMAIL or FIREBASE_SERVICE_ACCOUNT_JSON.';
+  }
+  res.status(500).json({ error: hint, code });
+}
+
 /* ------------------------------------------------------------------ */
 /* TON on-chain helpers                                                */
 /* ------------------------------------------------------------------ */
@@ -263,7 +390,16 @@ async function loadStakingConfig(db: AdminFirestore) {
 /* ------------------------------------------------------------------ */
 
 export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void {
-  /* ---------- Telegram Mini App -> Firebase custom token ---------- */
+  /* ---------- Telegram (Mini App + website login) -> Firebase custom token ---------- */
+  app.get('/api/auth/telegram/config', async (_req: Request, res: Response) => {
+    try {
+      const bot = await telegramBotInfo();
+      res.json(bot ? { enabled: true, botId: bot.id, botUsername: bot.username } : { enabled: false });
+    } catch {
+      res.json({ enabled: false });
+    }
+  });
+
   app.post('/api/auth/telegram', async (req: Request, res: Response) => {
     try {
       rateLimit(`tg:${clientIp(req)}`, 30, 10 * 60 * 1000);
@@ -275,28 +411,24 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
       const maxAge = Number(process.env.TELEGRAM_AUTH_MAX_AGE_SECONDS || 86400);
       const result = verifyTelegramInitDataStrict(initData, botToken, maxAge);
       if (!result.valid) throw new HttpError(401, result.reason);
-
-      const tgId = String(result.user.id);
-      if (!/^\d{1,20}$/.test(tgId)) throw new HttpError(401, 'Invalid Telegram user id');
-      const uid = `tg_${tgId}`;
-      const displayName =
-        [result.user.first_name, result.user.last_name].filter((v) => typeof v === 'string' && v).join(' ').slice(0, 80) ||
-        (typeof result.user.username === 'string' ? result.user.username : '') ||
-        `Telegram ${tgId}`;
-
-      const auth = adminAuth(deps);
-      try {
-        const existing = await auth.getUser(uid);
-        if (existing.disabled) throw new HttpError(403, 'This account is disabled');
-      } catch (err) {
-        if (err instanceof HttpError) throw err;
-        if ((err as { code?: string }).code !== 'auth/user-not-found') throw err;
-        await auth.createUser({ uid, displayName });
-      }
-      const customToken = await auth.createCustomToken(uid, { telegramId: tgId });
-      res.json({ verified: true, customToken, telegramUser: result.user });
+      res.json(await issueTelegramToken(deps, result.user));
     } catch (err) {
-      sendError(res, err, 'Telegram sign-in failed');
+      sendTelegramError(res, err);
+    }
+  });
+
+  // Website "Log in with Telegram" (oauth.telegram.org popup). Needs the site domain set with @BotFather /setdomain.
+  app.post('/api/auth/telegram/widget', async (req: Request, res: Response) => {
+    try {
+      rateLimit(`tg:${clientIp(req)}`, 30, 10 * 60 * 1000);
+      const botToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+      if (!botToken) throw new HttpError(503, 'TELEGRAM_BOT_TOKEN is not configured on the server yet.');
+      const maxAge = Number(process.env.TELEGRAM_AUTH_MAX_AGE_SECONDS || 86400);
+      const result = verifyTelegramLoginWidget(req.body, botToken, maxAge);
+      if (!result.valid) throw new HttpError(401, result.reason);
+      res.json(await issueTelegramToken(deps, result.user));
+    } catch (err) {
+      sendTelegramError(res, err);
     }
   });
 

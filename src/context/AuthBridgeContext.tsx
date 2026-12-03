@@ -68,6 +68,41 @@ interface TelegramUser {
   username?: string;
   first_name?: string;
   last_name?: string;
+  photo_url?: string;
+}
+
+/** member = signed in (Google or Telegram, has a stored profile); guest = only a wallet connected. */
+export type AccountKind = 'member' | 'guest' | 'none';
+
+interface TelegramLoginApi {
+  auth: (
+    options: { bot_id: number; request_access?: string | boolean; lang?: string },
+    callback: (data: Record<string, unknown> | false) => void,
+  ) => void;
+}
+
+let telegramWidgetScript: Promise<TelegramLoginApi> | null = null;
+function loadTelegramLoginApi(): Promise<TelegramLoginApi> {
+  const existing = (window as unknown as { Telegram?: { Login?: TelegramLoginApi } }).Telegram?.Login;
+  if (existing) return Promise.resolve(existing);
+  if (!telegramWidgetScript) {
+    telegramWidgetScript = new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = 'https://telegram.org/js/telegram-widget.js?22';
+      el.async = true;
+      el.onload = () => {
+        const api = (window as unknown as { Telegram?: { Login?: TelegramLoginApi } }).Telegram?.Login;
+        if (api) resolve(api);
+        else reject(new Error('Telegram login could not load'));
+      };
+      el.onerror = () => {
+        telegramWidgetScript = null;
+        reject(new Error('Telegram login could not load. Check your connection.'));
+      };
+      document.head.appendChild(el);
+    });
+  }
+  return telegramWidgetScript;
 }
 
 interface AuthBridgeContextValue {
@@ -79,6 +114,9 @@ interface AuthBridgeContextValue {
   isAdmin: boolean;
   evmAddress: string;
   tonAddress: string;
+  /** Wallets connected right now (evmAddress/tonAddress also fall back to the addresses saved in the profile). */
+  liveEvmAddress: string;
+  liveTonAddress: string;
   orderlyAccountId: string;
   orderlyKeyPublic: string;
   hasOrderlySecret: boolean;
@@ -91,6 +129,13 @@ interface AuthBridgeContextValue {
   telegramInitData: string;
   signInWithGoogle: () => Promise<void>;
   verifyTelegramSession: () => Promise<{ ok: boolean; message: string }>;
+  /** Telegram sign-in on the website (popup); inside the Mini App it uses the Mini App session. */
+  signInWithTelegram: () => Promise<{ ok: boolean; message: string }>;
+  accountKind: AccountKind;
+  accountName: string;
+  accountHandle: string;
+  avatarUrl: string;
+  signInMethod: 'google' | 'telegram' | 'other' | '';
   signOutUser: () => Promise<void>;
   syncWalletsToProfile: () => Promise<void>;
   tonBalance: TonBalanceInfo | null;
@@ -156,6 +201,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
 
   const [telegramUser, setTelegramUser] = useState<TelegramUser | null>(null);
   const [telegramInitData, setTelegramInitData] = useState('');
+  const [tokenClaims, setTokenClaims] = useState<Record<string, unknown>>({});
 
   // Live Multi-Chain Wallet Balances State
   const [tonBalance, setTonBalance] = useState<TonBalanceInfo | null>(null);
@@ -330,6 +376,14 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
+      if (firebaseUser) {
+        firebaseUser
+          .getIdTokenResult()
+          .then((r) => setTokenClaims(r.claims as Record<string, unknown>))
+          .catch(() => setTokenClaims({}));
+      } else {
+        setTokenClaims({});
+      }
 
       if (!firebaseUser) {
         setProfile(null);
@@ -347,7 +401,15 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
           const initialProviders = firebaseUser.providerData.map((p) => p.providerId).slice(0, 5);
           const newProfile: Record<string, unknown> = {
             uid: firebaseUser.uid,
-            displayName: (firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Trader').slice(0, 80),
+            displayName: (
+              firebaseUser.displayName ||
+              (await firebaseUser
+                .getIdTokenResult()
+                .then((r) => (typeof r.claims.tgName === 'string' ? r.claims.tgName : ''))
+                .catch(() => '')) ||
+              firebaseUser.email?.split('@')[0] ||
+              'Trader'
+            ).slice(0, 80),
             role: 'user',
             authProviders: initialProviders,
             createdAt: serverTimestamp(),
@@ -575,6 +637,14 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     }
   }, [orderlyAccountId, telegramUser, tonConnectAddress, user, wagmiAddress]);
 
+  // Members: wallets they connect are saved to their profile automatically.
+  useEffect(() => {
+    if (!user || !profile) return;
+    const evmChanged = Boolean(wagmiAddress) && wagmiAddress !== profile.evmAddress;
+    const tonChanged = Boolean(tonConnectAddress) && tonConnectAddress !== profile.tonAddress;
+    if (evmChanged || tonChanged) void syncWalletsToProfile();
+  }, [profile, syncWalletsToProfile, tonConnectAddress, user, wagmiAddress]);
+
   const signInWithGoogle = useCallback(async () => {
     await signInWithPopup(auth, googleProvider);
   }, []);
@@ -607,6 +677,36 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
       return { ok: false, message: err instanceof Error ? err.message : 'Telegram sign-in failed' };
     }
   }, [telegramInitData]);
+
+  const signInWithTelegram = useCallback(async () => {
+    if (telegramInitData) return verifyTelegramSession();
+    try {
+      const cfg = (await fetch('/api/auth/telegram/config').then((r) => r.json())) as {
+        enabled?: boolean;
+        botId?: number;
+      };
+      if (!cfg.enabled || !cfg.botId) {
+        return { ok: false, message: 'Telegram login is not set up on the server yet.' };
+      }
+      const api = await loadTelegramLoginApi();
+      const tgData = await new Promise<Record<string, unknown> | false>((resolve) =>
+        api.auth({ bot_id: cfg.botId as number, request_access: 'write', lang: language }, resolve),
+      );
+      if (!tgData) return { ok: false, message: 'Telegram login was cancelled.' };
+      const res = await fetch('/api/auth/telegram/widget', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(tgData),
+      });
+      const data = (await res.json()) as { error?: string; customToken?: string; telegramUser?: TelegramUser };
+      if (!res.ok || !data.customToken) return { ok: false, message: data.error || 'Telegram sign-in failed' };
+      if (data.telegramUser) setTelegramUser(data.telegramUser);
+      await signInWithCustomToken(auth, data.customToken);
+      return { ok: true, message: 'Signed in with Telegram.' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : 'Telegram sign-in failed' };
+    }
+  }, [language, telegramInitData, verifyTelegramSession]);
 
   // Inside the Telegram Mini App, sign in automatically once.
   const [tgAutoTried, setTgAutoTried] = useState(false);
@@ -660,6 +760,37 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     [user],
   );
 
+  const isTelegramAccount = Boolean(user?.uid.startsWith('tg_'));
+  const signInMethod: '' | 'google' | 'telegram' | 'other' = !user
+    ? ''
+    : isTelegramAccount
+      ? 'telegram'
+      : user.providerData.some((p) => p.providerId === 'google.com')
+        ? 'google'
+        : 'other';
+  const accountKind: AccountKind = user ? 'member' : tonConnectAddress || wagmiAddress ? 'guest' : 'none';
+  const claimName = typeof tokenClaims.tgName === 'string' ? tokenClaims.tgName : '';
+  const claimPhoto = typeof tokenClaims.tgPhoto === 'string' ? tokenClaims.tgPhoto : '';
+  const claimUsername = typeof tokenClaims.tgUsername === 'string' ? tokenClaims.tgUsername : '';
+  const tgFullName = [telegramUser?.first_name, telegramUser?.last_name].filter(Boolean).join(' ');
+  const accountName = user
+    ? (isTelegramAccount ? claimName || tgFullName : '') ||
+      user.displayName ||
+      profile?.displayName ||
+      user.email?.split('@')[0] ||
+      'Trader'
+    : '';
+  const accountHandle = !user
+    ? ''
+    : isTelegramAccount
+      ? claimUsername || telegramUser?.username
+        ? `@${claimUsername || telegramUser?.username}`
+        : `Telegram ID ${user.uid.slice(3)}`
+      : user.email || '';
+  const avatarUrl = user
+    ? (isTelegramAccount ? claimPhoto || telegramUser?.photo_url || '' : '') || user.photoURL || ''
+    : '';
+
   const orderlyUsdcBalance = orderlyHoldings.reduce((acc, h) => {
     const avail = Math.max(0, Number(h.holding || 0) - Math.max(0, Number(h.frozen || 0)));
     const tok = h.token.toUpperCase();
@@ -680,6 +811,8 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         isAdmin,
         evmAddress,
         tonAddress,
+        liveEvmAddress: wagmiAddress || '',
+        liveTonAddress: tonConnectAddress || '',
         orderlyAccountId,
         orderlyKeyPublic,
         hasOrderlySecret: hasStoredOrderlySecret(),
@@ -692,6 +825,12 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         telegramInitData,
         signInWithGoogle,
         verifyTelegramSession,
+        signInWithTelegram,
+        accountKind,
+        accountName,
+        accountHandle,
+        avatarUrl,
+        signInMethod,
         signOutUser,
         syncWalletsToProfile,
         tonBalance,
