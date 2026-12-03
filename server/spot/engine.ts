@@ -172,7 +172,8 @@ export async function getMarket(symbol: string, db: pg.Pool | pg.PoolClient = ge
 
 export async function listMarkets(db: pg.Pool | pg.PoolClient = getPool(), includeHalted = false): Promise<MarketRow[]> {
   const r = await db.query<MarketRow>(
-    `${MARKET_SQL} ${includeHalted ? '' : "WHERE m.status <> 'halted'"} ORDER BY m.display_order, m.symbol`,
+    `${MARKET_SQL} WHERE b.delisted_at IS NULL AND q.delisted_at IS NULL ${includeHalted ? '' : "AND m.status <> 'halted'"}
+      ORDER BY m.display_order, m.symbol`,
   );
   return r.rows;
 }

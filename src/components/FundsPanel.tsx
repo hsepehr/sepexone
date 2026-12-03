@@ -58,7 +58,7 @@ export function FundsPanel() {
   const [tonConnectUI] = useTonConnectUI();
 
   const [depositInfo, setDepositInfo] = useState<{ address: string; assets: AssetInfo[] } | null>(null);
-  const [depAsset, setDepAsset] = useState('TON');
+  const [depAsset, setDepAsset] = useState('GRAM');
   const [depAmount, setDepAmount] = useState('');
   const [wdAssets, setWdAssets] = useState<AssetInfo[]>([]);
   const [balances, setBalances] = useState<BalanceRow[]>([]);
@@ -69,7 +69,7 @@ export function FundsPanel() {
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState('');
 
-  const [wdAsset, setWdAsset] = useState('TON');
+  const [wdAsset, setWdAsset] = useState('GRAM');
   const [wdAmount, setWdAmount] = useState('');
   const [wdAddress, setWdAddress] = useState('');
 
@@ -106,6 +106,17 @@ export function FundsPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The dropdowns show the first enabled asset when the current choice is not offered (e.g. a
+  // disabled or deleted token), so keep the state in step; otherwise the form sends an asset the
+  // user never sees and the server answers "Deposits of this asset are not enabled".
+  useEffect(() => {
+    const list = depositInfo?.assets || [];
+    if (list.length && !list.some((a) => a.code === depAsset)) setDepAsset(list[0].code);
+  }, [depositInfo, depAsset]);
+  useEffect(() => {
+    if (wdAssets.length && !wdAssets.some((a) => a.code === wdAsset)) setWdAsset(wdAssets[0].code);
+  }, [wdAssets, wdAsset]);
 
   // TON Connect ton_proof: verify ownership as soon as the wallet returns a proof.
   useEffect(() => {

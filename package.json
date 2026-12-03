@@ -20,7 +20,8 @@
     "test:amm": "tsx --test server/spot/amm.test.ts",
     "test:mm": "tsx --test server/spot/marketMaker.test.ts",
     "test:auth": "tsx --test server/auth/telegramAuth.test.ts",
-    "test:server": "tsx --test --test-concurrency=1 server/ledger/ledger.test.ts server/payments/payments.test.ts server/spot/spot.test.ts server/spot/amm.test.ts server/spot/marketMaker.test.ts server/auth/telegramAuth.test.ts"
+    "test:listing": "tsx --test server/spot/listing.test.ts",
+    "test:server": "tsx --test --test-concurrency=1 server/ledger/ledger.test.ts server/payments/payments.test.ts server/spot/spot.test.ts server/spot/amm.test.ts server/spot/marketMaker.test.ts server/spot/listing.test.ts server/auth/telegramAuth.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

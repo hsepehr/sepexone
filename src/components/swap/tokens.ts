@@ -53,7 +53,7 @@ export function guessLogo(chain: 'TON' | 'EVM', address: string, chainId?: numbe
 }
 
 export const DEFAULT_TON_ASSETS: SwapAsset[] = [
-  { address: TON_NATIVE, symbol: 'TON', name: 'Toncoin', decimals: 9, verified: true },
+  { address: TON_NATIVE, symbol: 'GRAM', name: 'Gram', decimals: 9, verified: true },
   {
     address: 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs',
     symbol: 'USD₮',
