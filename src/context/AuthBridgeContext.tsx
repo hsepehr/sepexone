@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  linkWithPopup,
   onAuthStateChanged,
   signInWithCustomToken,
   signInWithPopup,
@@ -8,6 +9,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   onSnapshot,
@@ -81,6 +83,17 @@ interface TelegramLoginApi {
   ) => void;
 }
 
+/** Website Telegram login popup. Returns the signed Telegram data, or an error message. */
+async function telegramWidgetLogin(language: string): Promise<Record<string, unknown> | string> {
+  const cfg = (await fetch('/api/auth/telegram/config').then((r) => r.json())) as { enabled?: boolean; botId?: number };
+  if (!cfg.enabled || !cfg.botId) return 'Telegram login is not set up on the server yet.';
+  const api = await loadTelegramLoginApi();
+  const data = await new Promise<Record<string, unknown> | false>((resolve) =>
+    api.auth({ bot_id: cfg.botId as number, request_access: 'write', lang: language }, resolve),
+  );
+  return data || 'Telegram login was cancelled.';
+}
+
 let telegramWidgetScript: Promise<TelegramLoginApi> | null = null;
 function loadTelegramLoginApi(): Promise<TelegramLoginApi> {
   const existing = (window as unknown as { Telegram?: { Login?: TelegramLoginApi } }).Telegram?.Login;
@@ -131,6 +144,11 @@ interface AuthBridgeContextValue {
   verifyTelegramSession: () => Promise<{ ok: boolean; message: string }>;
   /** Telegram sign-in on the website (popup); inside the Mini App it uses the Mini App session. */
   signInWithTelegram: () => Promise<{ ok: boolean; message: string }>;
+  linkTelegram: () => Promise<{ ok: boolean; message: string }>;
+  linkGoogle: () => Promise<{ ok: boolean; message: string }>;
+  forgetSavedWallet: (kind: 'ton' | 'evm') => Promise<void>;
+  /** Last automatic Telegram sign-in / link error inside the Mini App. */
+  telegramAuthError: string;
   accountKind: AccountKind;
   accountName: string;
   accountHandle: string;
@@ -681,18 +699,8 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
   const signInWithTelegram = useCallback(async () => {
     if (telegramInitData) return verifyTelegramSession();
     try {
-      const cfg = (await fetch('/api/auth/telegram/config').then((r) => r.json())) as {
-        enabled?: boolean;
-        botId?: number;
-      };
-      if (!cfg.enabled || !cfg.botId) {
-        return { ok: false, message: 'Telegram login is not set up on the server yet.' };
-      }
-      const api = await loadTelegramLoginApi();
-      const tgData = await new Promise<Record<string, unknown> | false>((resolve) =>
-        api.auth({ bot_id: cfg.botId as number, request_access: 'write', lang: language }, resolve),
-      );
-      if (!tgData) return { ok: false, message: 'Telegram login was cancelled.' };
+      const tgData = await telegramWidgetLogin(language);
+      if (typeof tgData === 'string') return { ok: false, message: tgData };
       const res = await fetch('/api/auth/telegram/widget', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -708,13 +716,95 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     }
   }, [language, telegramInitData, verifyTelegramSession]);
 
-  // Inside the Telegram Mini App, sign in automatically once.
+  // Inside the Telegram Mini App, sign in automatically once (a linked Telegram id opens the linked account).
   const [tgAutoTried, setTgAutoTried] = useState(false);
+  const [telegramAuthError, setTelegramAuthError] = useState('');
   useEffect(() => {
     if (!authReady || user || !telegramInitData || tgAutoTried) return;
     setTgAutoTried(true);
-    void verifyTelegramSession();
+    void verifyTelegramSession().then((r) => setTelegramAuthError(r.ok ? '' : r.message));
   }, [authReady, user, telegramInitData, tgAutoTried, verifyTelegramSession]);
+
+  /** Adds the Telegram id to the signed-in Google account (Mini App data, or the website popup). */
+  const linkTelegram = useCallback(async () => {
+    if (!user) return { ok: false, message: 'Sign in first.' };
+    try {
+      let payload: Record<string, unknown>;
+      if (telegramInitData) {
+        payload = { initData: telegramInitData };
+      } else {
+        const tgData = await telegramWidgetLogin(language);
+        if (typeof tgData === 'string') return { ok: false, message: tgData };
+        payload = { widget: tgData };
+      }
+      const token = await user.getIdToken();
+      const res = await fetch('/api/auth/telegram/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { error?: string; telegramId?: string };
+      if (!res.ok || !data.telegramId) return { ok: false, message: data.error || 'Could not link Telegram' };
+      setProfile((prev) => (prev ? { ...prev, telegramId: data.telegramId } : prev));
+      return { ok: true, message: 'Telegram linked.' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : 'Could not link Telegram' };
+    }
+  }, [language, telegramInitData, user]);
+
+  // Signed in with Google inside the Mini App: write this Telegram id into the same account, once.
+  const [tgLinkTried, setTgLinkTried] = useState(false);
+  useEffect(() => {
+    if (!user || user.uid.startsWith('tg_') || !profile || !telegramInitData || tgLinkTried) return;
+    const tgId = telegramUser?.id ? String(telegramUser.id) : '';
+    if (tgId && profile.telegramId === tgId) return;
+    setTgLinkTried(true);
+    void linkTelegram().then((r) => setTelegramAuthError(r.ok ? '' : r.message));
+  }, [linkTelegram, profile, telegramInitData, telegramUser, tgLinkTried, user]);
+
+  /** Removes a wallet address saved in the profile (the wallet itself is disconnected by the caller). */
+  const forgetSavedWallet = useCallback(
+    async (kind: 'ton' | 'evm') => {
+      if (!user) return;
+      const field = kind === 'ton' ? 'tonAddress' : 'evmAddress';
+      try {
+        await updateDoc(doc(db, 'users', user.uid), { [field]: deleteField(), updatedAt: serverTimestamp() });
+        setProfile((prev) => {
+          if (!prev) return prev;
+          const next = { ...prev };
+          delete next[field];
+          return next;
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+      }
+    },
+    [user],
+  );
+
+  /** Adds Google to a Telegram account, so both sign-ins open the same account. */
+  const linkGoogle = useCallback(async () => {
+    if (!auth.currentUser) return { ok: false, message: 'Sign in first.' };
+    try {
+      await linkWithPopup(auth.currentUser, googleProvider);
+      await auth.currentUser.reload();
+      setUser(auth.currentUser);
+      return { ok: true, message: 'Google linked.' };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not link Google';
+      if (msg.includes('credential-already-in-use') || msg.includes('email-already-in-use')) {
+        return {
+          ok: false,
+          message:
+            language === 'fa'
+              ? 'این حساب گوگل از قبل حساب جداگانه دارد. با گوگل وارد شوید و از پروفایل همان حساب، تلگرام را وصل کنید.'
+              : 'This Google account already has its own account. Sign in with Google and link Telegram from that profile.',
+        };
+      }
+      if (msg.includes('popup-closed') || msg.includes('cancelled-popup')) return { ok: false, message: '' };
+      return { ok: false, message: msg };
+    }
+  }, [language]);
 
   const signOutUser = useCallback(async () => {
     clearStoredOrderlySession();
@@ -826,6 +916,10 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         signInWithGoogle,
         verifyTelegramSession,
         signInWithTelegram,
+        linkTelegram,
+        linkGoogle,
+        forgetSavedWallet,
+        telegramAuthError,
         accountKind,
         accountName,
         accountHandle,

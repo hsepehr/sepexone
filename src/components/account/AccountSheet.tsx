@@ -203,7 +203,7 @@ export function WalletRow({
  * Two kinds of people: members sign in with Google or Telegram; guests only connect a wallet and trade.
  */
 export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
-  const { language, authModalOpen, setAuthModalOpen, accountKind, accountName, accountHandle, avatarUrl, signInMethod, isAdmin, liveTonAddress: tonAddress, liveEvmAddress: evmAddress, signOutUser } =
+  const { language, authModalOpen, setAuthModalOpen, accountKind, accountName, accountHandle, avatarUrl, signInMethod, isAdmin, liveTonAddress: tonAddress, liveEvmAddress: evmAddress, signOutUser, telegramAuthError } =
     useAuthBridge();
   const actions = useAccountActions();
   if (!authModalOpen) return null;
@@ -223,7 +223,9 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
         </div>
 
         <div className="px-5 pb-5 space-y-4">
-          {actions.error && <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-800/70 text-xs text-rose-200 leading-relaxed">{actions.error}</div>}
+          {(actions.error || telegramAuthError) && (
+            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-800/70 text-xs text-rose-200 leading-relaxed break-words">{actions.error || telegramAuthError}</div>
+          )}
 
           {accountKind === 'member' ? (
             <button

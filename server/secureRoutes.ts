@@ -17,6 +17,7 @@ import type { Express, Request, Response } from 'express';
 import { getApp as getAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, type Firestore as AdminFirestore } from 'firebase-admin/firestore';
+import { getPool, isLedgerConfigured } from './ledger/db.ts';
 
 export interface SecureRouteDeps {
   getAdminFirestoreDb: () => AdminFirestore;
@@ -235,7 +236,11 @@ function cleanText(v: unknown, max: number): string {
 async function issueTelegramToken(deps: SecureRouteDeps, tgUser: Record<string, unknown>) {
   const tgId = String(tgUser.id);
   if (!/^\d{1,20}$/.test(tgId)) throw new HttpError(401, 'Invalid Telegram user id');
-  const uid = `tg_${tgId}`;
+  const ownUid = `tg_${tgId}`;
+  // A Telegram id linked to a Google account signs in to that account, so one person has one account.
+  const link = await deps.getAdminFirestoreDb().doc(`telegram_links/${tgId}`).get().catch(() => null);
+  const linkedUid = link?.exists ? String(link.get('uid') || '') : '';
+  const uid = linkedUid || ownUid;
   const username = cleanText(tgUser.username, 64);
   const fullName = [cleanText(tgUser.first_name, 64), cleanText(tgUser.last_name, 64)].filter(Boolean).join(' ');
   const displayName = (fullName || username || `Telegram ${tgId}`).slice(0, 80);
@@ -246,7 +251,9 @@ async function issueTelegramToken(deps: SecureRouteDeps, tgUser: Record<string, 
   try {
     const existing = await auth.getUser(uid);
     if (existing.disabled) throw new HttpError(403, 'This account is disabled');
-    if (existing.displayName !== displayName || (photoUrl && existing.photoURL !== photoUrl)) {
+    if (linkedUid) {
+      // linked Google account: keep its own name and photo
+    } else if (existing.displayName !== displayName || (photoUrl && existing.photoURL !== photoUrl)) {
       await auth.updateUser(uid, { displayName, ...(photoUrl ? { photoURL: photoUrl } : {}) });
     }
   } catch (err) {
@@ -265,35 +272,82 @@ async function issueTelegramToken(deps: SecureRouteDeps, tgUser: Record<string, 
   const claims: Record<string, string> = { telegramId: tgId, tgName: displayName };
   if (username) claims.tgUsername = username;
   if (photoUrl) claims.tgPhoto = photoUrl;
-  const customToken = await auth.createCustomToken(uid, claims);
+  let customToken: string;
+  try {
+    customToken = await auth.createCustomToken(uid, claims);
+  } catch (err) {
+    throw new TokenSigningError(err);
+  }
   return {
     verified: true,
+    linked: Boolean(linkedUid),
     customToken,
     telegramUser: { id: Number(tgId), username, first_name: cleanText(tgUser.first_name, 64), last_name: cleanText(tgUser.last_name, 64), photo_url: photoUrl },
   };
 }
 
-/** Explains the usual server setup problems instead of a bare "Telegram sign-in failed". */
-function sendTelegramError(res: Response, err: unknown) {
+class TokenSigningError extends Error {
+  cause: unknown;
+  constructor(cause: unknown) {
+    super(String((cause as Error)?.message || cause));
+    this.cause = cause;
+  }
+}
+
+/** The service account this server really runs as (Cloud Run / App Hosting metadata server). */
+async function runtimeServiceAccount(): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 1500);
+  try {
+    const r = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email', {
+      headers: { 'Metadata-Flavor': 'Google' },
+      signal: ctrl.signal,
+    });
+    return r.ok ? (await r.text()).trim() : '';
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Explains the usual server setup problems, naming the service accounts involved. */
+async function sendTelegramError(res: Response, err: unknown) {
   if (err instanceof HttpError) {
     res.status(err.status).json({ error: err.message });
     return;
   }
   const msg = String((err as Error)?.message || err);
-  console.error('[auth/telegram] sign-in failed:', err);
-  let hint = 'Telegram sign-in failed on the server.';
-  let code = 'server_error';
+  console.error('[auth/telegram] sign-in failed:', err instanceof TokenSigningError ? err.cause : err);
+  if (!(err instanceof TokenSigningError)) {
+    res.status(500).json({ error: 'Telegram sign-in failed on the server.', code: 'server_error' });
+    return;
+  }
+  const signer = (process.env.FIREBASE_SERVICE_ACCOUNT_EMAIL || '').trim() || '(auto)';
+  const runtime = (await runtimeServiceAccount()) || 'unknown';
+  let code = 'token_signing_failed';
+  let hint = 'The server could not sign the login token.';
   if (/iamcredentials|Service Account Credentials API/i.test(msg)) {
     code = 'iam_api_disabled';
-    hint = 'The server cannot sign login tokens: the IAM Service Account Credentials API is disabled. Run scripts/apphosting-setup.sh again.';
+    hint = 'The IAM Service Account Credentials API is disabled.';
   } else if (/signBlob|serviceAccountTokenCreator|iam\.serviceAccounts|Permission .*denied|insufficient-permission/i.test(msg)) {
     code = 'token_signing_denied';
-    hint = 'The server is not allowed to sign login tokens (Service Account Token Creator role missing). Run scripts/apphosting-setup.sh again.';
-  } else if (/credential|service account|client_email|private key/i.test(msg)) {
+    hint = `${runtime} is not allowed to sign as ${signer} (needs Service Account Token Creator on ${signer}).`;
+  } else if (/credential|client_email|private key/i.test(msg)) {
     code = 'no_service_account';
-    hint = 'The server has no service account to sign login tokens. Set FIREBASE_SERVICE_ACCOUNT_EMAIL or FIREBASE_SERVICE_ACCOUNT_JSON.';
+    hint = 'The server has no service account to sign login tokens.';
   }
-  res.status(500).json({ error: hint, code });
+  res.status(500).json({ error: hint, code, signer, runtime, detail: msg.replace(/\s+/g, ' ').slice(0, 240) });
+}
+
+/** Ledger balances, locked order funds included. */
+async function hasLedgerFunds(uid: string): Promise<boolean> {
+  if (!isLedgerConfigured()) return false;
+  const r = await getPool().query(
+    `SELECT 1 FROM accounts WHERE owner_type = 'user' AND owner_id = $1 AND balance <> 0 LIMIT 1`,
+    [uid],
+  );
+  return Boolean(r.rowCount);
 }
 
 /* ------------------------------------------------------------------ */
@@ -413,7 +467,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
       if (!result.valid) throw new HttpError(401, result.reason);
       res.json(await issueTelegramToken(deps, result.user));
     } catch (err) {
-      sendTelegramError(res, err);
+      await sendTelegramError(res, err);
     }
   });
 
@@ -428,7 +482,67 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
       if (!result.valid) throw new HttpError(401, result.reason);
       res.json(await issueTelegramToken(deps, result.user));
     } catch (err) {
-      sendTelegramError(res, err);
+      await sendTelegramError(res, err);
+    }
+  });
+
+  /* ---------- Link a Telegram id to the signed-in (Google) account ---------- */
+  app.post('/api/auth/telegram/link', async (req: Request, res: Response) => {
+    try {
+      const user = await requireUser(req, deps);
+      rateLimit(`tglink:${user.uid}`, 20, 10 * 60 * 1000);
+      if (user.uid.startsWith('tg_')) throw new HttpError(400, 'This account already signs in with Telegram.');
+      const botToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+      if (!botToken) throw new HttpError(503, 'TELEGRAM_BOT_TOKEN is not configured on the server yet.');
+      const maxAge = Number(process.env.TELEGRAM_AUTH_MAX_AGE_SECONDS || 86400);
+      const body = req.body as { initData?: string; widget?: unknown };
+      const result = body.initData
+        ? verifyTelegramInitDataStrict(body.initData, botToken, maxAge)
+        : verifyTelegramLoginWidget(body.widget, botToken, maxAge);
+      if (!result.valid) throw new HttpError(401, result.reason);
+      const tgId = String(result.user.id);
+      if (!/^\d{1,20}$/.test(tgId)) throw new HttpError(401, 'Invalid Telegram user id');
+
+      const db = deps.getAdminFirestoreDb();
+      const linkRef = db.doc(`telegram_links/${tgId}`);
+      const current = await linkRef.get();
+      const currentUid = current.exists ? String(current.get('uid') || '') : '';
+      if (currentUid === user.uid) {
+        res.json({ linked: true, telegramId: tgId, already: true });
+        return;
+      }
+      if (currentUid) throw new HttpError(409, 'This Telegram account is already linked to another account.');
+
+      // A separate Telegram-only account may exist from earlier logins. It is folded in only when it is empty.
+      const oldUid = `tg_${tgId}`;
+      if (await hasLedgerFunds(oldUid)) {
+        throw new HttpError(
+          409,
+          'Your Telegram account still holds funds. Move them to this account first (internal transfer), then link again.',
+        );
+      }
+      const staking = await db.collection('staking_positions').where('uid', '==', oldUid).limit(1).get();
+      if (!staking.empty) {
+        throw new HttpError(409, 'Your Telegram account has staking positions. Finish or withdraw them first, then link again.');
+      }
+
+      // Wallets proven by the Telegram account move to this account.
+      if (isLedgerConfigured()) {
+        await getPool().query('UPDATE wallet_links SET uid = $1 WHERE uid = $2', [user.uid, oldUid]);
+      }
+      await linkRef.set({ uid: user.uid, linkedAt: FieldValue.serverTimestamp() });
+      await db
+        .doc(`users/${user.uid}`)
+        .update({ telegramId: tgId, updatedAt: FieldValue.serverTimestamp() })
+        .catch(() => undefined); // profile doc is created by the client on first sign-in
+      try {
+        await adminAuth(deps).updateUser(oldUid, { disabled: true });
+      } catch {
+        // the Telegram-only account may not exist
+      }
+      res.json({ linked: true, telegramId: tgId, telegramUser: { id: Number(tgId), username: cleanText(result.user.username, 64) } });
+    } catch (err) {
+      sendError(res, err, 'Could not link Telegram');
     }
   });
 
