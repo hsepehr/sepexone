@@ -1,0 +1,158 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuthBridge } from "../../context/AuthBridgeContext";
+import { authedGet } from "../../firebase";
+
+export interface AssetInfo {
+  code: string;
+  decimals: number;
+  fee?: string;
+  min?: string;
+  minDeposit?: string;
+}
+export interface Withdrawal {
+  id: string;
+  asset: string;
+  amount: string;
+  netAmount: string;
+  toAddress: string;
+  toVerified: boolean;
+  status: string;
+  availableAt: string;
+  txHash: string | null;
+  createdAt: string;
+}
+export interface BalanceRow {
+  asset: string;
+  kind: string;
+  sub: string;
+  balance: string;
+}
+export type RecipientType = "account" | "email" | "telegram" | "wallet";
+export interface TransferAsset {
+  code: string;
+  decimals: number;
+  minAmount: string;
+  dailyCap: string;
+}
+export interface TransferMe {
+  accountNo: string;
+  enabled: boolean;
+  maxPerDay: number;
+  assets: TransferAsset[];
+  usedToday: { count: number; byAsset: Record<string, string> };
+}
+export interface TransferRow {
+  id: string;
+  direction: "in" | "out";
+  asset: string;
+  decimals: number;
+  amount: string;
+  counterparty: { label: string; accountNo: string };
+  via: RecipientType;
+  note: string | null;
+  createdAt: string;
+}
+
+/** Everything the exchange account needs: balances, deposit/withdraw config, transfers, history. */
+export function useExchangeFunds() {
+  const { user } = useAuthBridge();
+  const [depositInfo, setDepositInfo] = useState<{
+    address: string;
+    assets: AssetInfo[];
+  } | null>(null);
+  const [depositUnavailable, setDepositUnavailable] = useState("");
+  const [wdAssets, setWdAssets] = useState<AssetInfo[]>([]);
+  const [balances, setBalances] = useState<BalanceRow[]>([]);
+  const [wallets, setWallets] = useState<
+    Array<{ address: string; raw: string }>
+  >([]);
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
+  const [transferMe, setTransferMe] = useState<TransferMe | null>(null);
+  const [transferUnavailable, setTransferUnavailable] = useState("");
+  const [transfers, setTransfers] = useState<TransferRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    const [dep, cfg, bal, wl, wds, me, trs] = await Promise.all([
+      authedGet<{ address: string; assets: AssetInfo[] }>("/api/deposit/info"),
+      authedGet<{ assets: AssetInfo[] }>("/api/withdrawal/config"),
+      authedGet<{ balances: BalanceRow[] }>("/api/ledger/balances"),
+      authedGet<{ wallets: Array<{ address: string; raw: string }> }>(
+        "/api/wallet/links"
+      ),
+      authedGet<{ withdrawals: Withdrawal[] }>("/api/withdrawals"),
+      authedGet<TransferMe>("/api/transfers/me"),
+      authedGet<{ transfers: TransferRow[] }>("/api/transfers"),
+    ]).catch(() => [] as never);
+    if (!dep) return;
+    if (dep.status === 503)
+      setDepositUnavailable(dep.data.error || "Deposits are not available yet");
+    else if (dep.ok) {
+      setDepositInfo(dep.data);
+      setDepositUnavailable("");
+    }
+    if (cfg.ok) setWdAssets(cfg.data.assets || []);
+    if (bal.ok) setBalances(bal.data.balances || []);
+    if (wl.ok) setWallets(wl.data.wallets || []);
+    if (wds.ok) setWithdrawals(wds.data.withdrawals || []);
+    if (me.ok) {
+      setTransferMe(me.data);
+      setTransferUnavailable("");
+    } else if (me.status === 503)
+      setTransferUnavailable(me.data.error || "Not available yet");
+    if (trs.ok) setTransfers(trs.data.transfers || []);
+    setLoaded(true);
+  }, [user]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const decimalsOf = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const a of [
+      ...(depositInfo?.assets || []),
+      ...wdAssets,
+      ...(transferMe?.assets || []),
+    ])
+      m.set(a.code, a.decimals);
+    return (code: string) => m.get(code) ?? 9;
+  }, [depositInfo, wdAssets, transferMe]);
+
+  /** Available (spendable) balance per asset, in smallest units. */
+  const available = useMemo(() => {
+    const m: Record<string, bigint> = {};
+    for (const b of balances)
+      if (b.kind === "available")
+        m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
+    return m;
+  }, [balances]);
+
+  const locked = useMemo(() => {
+    const m: Record<string, bigint> = {};
+    for (const b of balances)
+      if (b.kind === "locked")
+        m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
+    return m;
+  }, [balances]);
+
+  return {
+    loaded,
+    load,
+    depositInfo,
+    depositUnavailable,
+    wdAssets,
+    balances,
+    available,
+    locked,
+    wallets,
+    withdrawals,
+    transferMe,
+    transferUnavailable,
+    transfers,
+    decimalsOf,
+  };
+}
+
+export type ExchangeFunds = ReturnType<typeof useExchangeFunds>;

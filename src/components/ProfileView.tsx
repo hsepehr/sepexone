@@ -458,7 +458,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
                 onClick={() => setAdvancedOpen((v) => !v)}
                 className="w-full flex items-center justify-between gap-3 p-4 sm:px-5 text-sm text-slate-300 hover:text-white cursor-pointer"
               >
-                <span>{L('پیشرفته: کلید معاملاتی فیوچرز (Orderly)', 'Advanced: futures trading key (Orderly)')}</span>
+                <span>{L('پیشرفته: کلید معاملاتی فیوچرز', 'Advanced: futures trading key')}</span>
                 <ChevronDown className={`w-4 h-4 transition-transform ${advancedOpen ? 'rotate-180' : ''}`} />
               </button>
               {advancedOpen && (

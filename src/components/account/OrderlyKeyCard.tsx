@@ -145,11 +145,11 @@ export function OrderlyKeyCard() {
       await refreshBalances();
       setStatusMessage(
         language === 'fa'
-          ? 'کلید معاملاتی Orderly روی شبکه اصلی ثبت و فعال شد؛ موجودی‌ها بروزرسانی شدند.'
-          : 'Orderly Account & ed25519 key registered on Orderly mainnet and balances refreshed.',
+          ? 'کلید معاملاتی فیوچرز ثبت و فعال شد؛ موجودی‌ها بروزرسانی شدند.'
+          : 'Futures account & trading key registered; balances refreshed.',
       );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Orderly key registration cancelled or failed');
+      setErrorMessage(err instanceof Error ? err.message : 'Futures key registration cancelled or failed');
     } finally {
       setBusy(false);
     }
@@ -195,8 +195,8 @@ export function OrderlyKeyCard() {
         <div className="p-2.5 bg-emerald-950/30 border border-emerald-800/50 rounded-lg space-y-1.5 text-xs">
           <div className="text-emerald-300 font-medium">
             {language === 'fa'
-              ? 'حساب‌های ثبت‌شده Orderly شناسایی‌شده برای کیف پول شما:'
-              : 'Registered Orderly accounts detected for your wallet:'}
+              ? 'حساب‌های فیوچرز ثبت‌شده برای کیف پول شما:'
+              : 'Registered futures accounts detected for your wallet:'}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {discoveredBrokers.map((item) => (
