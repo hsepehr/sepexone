@@ -12,6 +12,7 @@ import { registerSecureRoutes } from './server/secureRoutes.ts';
 import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
 import { registerPaymentRoutes } from './server/payments/routes.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
+import { registerCrossChainRoutes } from './server/swap/crossChain.ts';
 import { registerTransferRoutes } from './server/transfers/routes.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
 import { buildStonfiSwapMessages, simulateStonfiSwap, spotPriceInTon } from './server/swap/tonStonfi.ts';
@@ -353,6 +354,7 @@ export async function createApp() {
   registerLedgerRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerPaymentRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerSpotRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerCrossChainRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerTransferRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();
 
@@ -812,6 +814,8 @@ export async function createApp() {
       bsc: 56,
       base: 8453,
       arbitrum: 42161,
+      polygon: 137,
+      avalanche: 43114,
     };
     const chainIdToRpc: Record<number, string> = {
       1: 'https://ethereum-rpc.publicnode.com',
@@ -819,6 +823,8 @@ export async function createApp() {
       56: 'https://bsc-dataseed.binance.org',
       8453: 'https://mainnet.base.org',
       42161: 'https://arb1.arbitrum.io/rpc',
+      137: 'https://polygon-bor-rpc.publicnode.com',
+      43114: 'https://api.avax.network/ext/bc/C/rpc',
     };
     const chainIdToSlug: Record<number, string> = {
       1: 'ethereum',
@@ -826,6 +832,8 @@ export async function createApp() {
       56: 'bsc',
       8453: 'base',
       42161: 'arbitrum',
+      137: 'polygon',
+      43114: 'avalanche',
     };
 
     try {
