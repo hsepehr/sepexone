@@ -35,7 +35,7 @@ export async function hotBalance(
   asset: { code: string; contract_address: string | null },
   cache: Map<string, bigint> = new Map(),
 ): Promise<bigint> {
-  // One slot for the native coin, whatever its listing is called (TON / GRAM).
+  // One slot for the native coin (GRAM; legacy listings called TON share it).
   const key = isNativeTon(asset) ? '#native' : asset.code;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
@@ -55,7 +55,7 @@ export async function canAfford(
   net: bigint,
   cache: Map<string, bigint> = new Map(),
 ): Promise<boolean> {
-  const ton = await hotBalance(client, hot, { code: 'TON', contract_address: null }, cache);
+  const ton = await hotBalance(client, hot, { code: 'GRAM', contract_address: null }, cache);
   if (isNativeTon(asset)) return ton >= net + TON_FEE_RESERVE;
   if (ton < TON_FOR_JETTON_PAYOUT) return false;
   return (await hotBalance(client, hot, asset, cache)) >= net;

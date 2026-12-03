@@ -4,7 +4,7 @@
  * Deposits are plain, normal transfers: NO memo / comment (explorers and wallets flag commented
  * transfers to unknown addresses as spam). The user is identified by the SENDER wallet, which
  * must be one of the wallets they proved with TON Connect ton_proof (wallet_links).
- *  - TON:     incoming internal message to the deposit wallet; sender = message source.
+ *  - GRAM (native coin): incoming internal message to the deposit wallet; sender = message source.
  *  - Jettons: incoming internal_transfer to OUR jetton wallet (address asked from the master
  *             contract); sender = the `from` owner field. Fake jettons can't reach that wallet.
  * A deposit from a wallet that is not verified yet is kept as `unmatched` and is credited
@@ -35,8 +35,9 @@ export interface AssetRow {
 const NATIVE_ZERO_ADDRESS = '0:' + '0'.repeat(64);
 
 /**
- * The native coin of the TON network (Toncoin, now also shown as GRAM by wallets and explorers),
- * as opposed to a jetton: code TON or GRAM, or no contract, or the zero-address "contract".
+ * The native coin of the TON network, GRAM (formerly called Toncoin / TON), as opposed to a jetton:
+ * code GRAM (or the legacy TON), or no contract, or the zero-address "contract"
+ * EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c.
  */
 export function isNativeTon(a: { code: string; contract_address: string | null }): boolean {
   if (a.code === 'TON' || a.code === 'GRAM') return true;
@@ -48,14 +49,17 @@ export function isNativeTon(a: { code: string; contract_address: string | null }
   }
 }
 
-/** Ledger code that native-coin deposits are credited to (prefers the listing with deposits on). */
+/** Ledger code of the network's native coin. */
+export const NATIVE_ASSET = 'GRAM';
+
+/** Ledger code that native-coin deposits are credited to: GRAM, unless only another native listing is enabled. */
 export function nativeAssetCode(assets: Array<Pick<AssetRow, 'code' | 'contract_address' | 'deposits_enabled' | 'withdrawals_enabled'>>): string {
-  const natives = assets.filter(isNativeTon);
+  const natives = assets.filter(isNativeTon).sort((a, b) => Number(b.code === NATIVE_ASSET) - Number(a.code === NATIVE_ASSET));
   return (
     natives.find((a) => a.deposits_enabled)?.code ||
     natives.find((a) => a.withdrawals_enabled)?.code ||
     natives[0]?.code ||
-    'TON'
+    NATIVE_ASSET
   );
 }
 
@@ -131,7 +135,7 @@ export async function recordDeposit(pool: pg.Pool, d: DetectedDeposit, assets: A
 
 /* ------------------------------ detection ------------------------------ */
 
-export function detectTonDeposit(tx: V3Transaction, asset = 'TON'): DetectedDeposit | null {
+export function detectTonDeposit(tx: V3Transaction, asset = NATIVE_ASSET): DetectedDeposit | null {
   const m = tx.in_msg;
   if (!m || !m.source || m.bounced) return null; // external or bounced message
   if (!txSucceeded(tx)) return null;

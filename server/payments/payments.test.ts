@@ -73,12 +73,12 @@ async function fund(uid: string, asset: string, amount: bigint) {
 before(async () => {
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await runMigrations(pool, () => {});
-  await pool.query(`UPDATE assets SET deposits_enabled = true, withdrawals_enabled = true WHERE code IN ('TON', 'USDT')`);
+  await pool.query(`UPDATE assets SET deposits_enabled = true, withdrawals_enabled = true WHERE code IN ('GRAM', 'USDT')`);
   // Migration 005 ships small hot-wallet limits; check them, then use generous ones for the older tests.
-  const t = (await pool.query(`SELECT auto_approve_max::text, hot_daily_cap::text FROM assets WHERE code = 'TON'`)).rows[0];
+  const t = (await pool.query(`SELECT auto_approve_max::text, hot_daily_cap::text FROM assets WHERE code = 'GRAM'`)).rows[0];
   assert.deepEqual(t, { auto_approve_max: String(5n * TON), hot_daily_cap: String(30n * TON) });
   assert.equal((await pool.query(`SELECT paused FROM hot_wallet_settings`)).rows[0].paused, true, 'hot wallet starts paused');
-  await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'TON'`, [String(100n * TON), String(100_000n * TON)]);
+  await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'GRAM'`, [String(100n * TON), String(100_000n * TON)]);
   await pool.query(`UPDATE hot_wallet_settings SET paused = false`);
 });
 after(async () => {
@@ -228,12 +228,12 @@ describe('deposits (plain transfers, no memo)', () => {
     const d = detectTonDeposit(tonTx({ lt: 10n, value: 3n * TON, source: wallet.toRawString() }))!;
     assert.equal(await recordDeposit(pool, d, assets), 'credited');
     assert.equal(await recordDeposit(pool, d, assets), 'already_recorded');
-    assert.equal(await getBalance(userAccount('alice', 'TON'), pool), 3n * TON);
+    assert.equal(await getBalance(userAccount('alice', 'GRAM'), pool), 3n * TON);
     const dust = detectTonDeposit(tonTx({ lt: 12n, value: 1000n, source: wallet.toRawString() }))!;
     assert.equal(await recordDeposit(pool, dust, assets), 'below_minimum');
     const paisa = { ...d, txHash: 'p1', asset: 'PAISA', amount: 1000n * TON };
     assert.equal(await recordDeposit(pool, paisa, assets), 'disabled_asset');
-    assert.equal(await getBalance(userAccount('alice', 'TON'), pool), 3n * TON);
+    assert.equal(await getBalance(userAccount('alice', 'GRAM'), pool), 3n * TON);
     await healthy();
   });
 
@@ -242,11 +242,11 @@ describe('deposits (plain transfers, no memo)', () => {
     const assets = await loadAssets(pool);
     const d = detectTonDeposit(tonTx({ lt: 20n, value: 4n * TON, source: wallet.toRawString() }))!;
     assert.equal(await recordDeposit(pool, d, assets), 'unmatched');
-    assert.equal(await getBalance(userAccount('late', 'TON'), pool), 0n);
+    assert.equal(await getBalance(userAccount('late', 'GRAM'), pool), 0n);
     await link('late', wallet);
     assert.equal(await claimUnmatchedDeposits(pool, 'late', wallet.toRawString()), 1);
     assert.equal(await claimUnmatchedDeposits(pool, 'late', wallet.toRawString()), 0, 'never twice');
-    assert.equal(await getBalance(userAccount('late', 'TON'), pool), 4n * TON);
+    assert.equal(await getBalance(userAccount('late', 'GRAM'), pool), 4n * TON);
     // Another user verifying a different wallet can't claim it.
     assert.equal(await claimUnmatchedDeposits(pool, 'mallory', randomAddress().toRawString()), 0);
     await healthy();
@@ -276,7 +276,7 @@ describe('deposits (plain transfers, no memo)', () => {
     assert.equal(r1.outcomes.credited, 2);
     const r2 = await scanDeposits(pool, fake, depositAddr);
     assert.equal(r2.scanned, 0, 'cursor must skip already processed transactions');
-    assert.equal(await getBalance(userAccount('bob', 'TON'), pool), 5n * TON);
+    assert.equal(await getBalance(userAccount('bob', 'GRAM'), pool), 5n * TON);
     assert.equal(await getBalance(userAccount('bob', 'USDT'), pool), 25_000_000n);
     await healthy();
   });
@@ -291,33 +291,33 @@ describe('deposits (plain transfers, no memo)', () => {
 /* ------------------------------------------------------------------ */
 describe('withdrawals', () => {
   test('to a verified wallet within the auto limit: approved and funds locked', async () => {
-    await fund('carol', 'TON', 50n * TON);
+    await fund('carol', 'GRAM', 50n * TON);
     const dest = randomAddress();
     await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('carol', 'TON', $1)`, [dest.toRawString()]);
-    const w = await requestWithdrawal({ uid: 'carol', asset: 'TON', amount: '10', toAddress: dest.toString() }, pool);
+    const w = await requestWithdrawal({ uid: 'carol', asset: 'GRAM', amount: '10', toAddress: dest.toString() }, pool);
     assert.equal(w.status, 'approved');
     assert.equal(BigInt(w.net_amount), 10n * TON - 50_000_000n);
-    assert.equal(await getBalance(userAccount('carol', 'TON'), pool), 40n * TON);
-    assert.equal(await getBalance(userAccount('carol', 'TON', 'locked', 'withdrawal'), pool), 10n * TON);
+    assert.equal(await getBalance(userAccount('carol', 'GRAM'), pool), 40n * TON);
+    assert.equal(await getBalance(userAccount('carol', 'GRAM', 'locked', 'withdrawal'), pool), 10n * TON);
     await healthy();
   });
 
   test('to an unverified address: 24h delay, cancellable with full refund', async () => {
-    await fund('dan', 'TON', 20n * TON);
-    const w = await requestWithdrawal({ uid: 'dan', asset: 'TON', amount: '5', toAddress: randomAddress().toString() }, pool);
+    await fund('dan', 'GRAM', 20n * TON);
+    const w = await requestWithdrawal({ uid: 'dan', asset: 'GRAM', amount: '5', toAddress: randomAddress().toString() }, pool);
     assert.equal(w.status, 'pending_delay');
     assert.ok(new Date(w.available_at).getTime() > Date.now() + 23 * 3600_000);
     await cancelWithdrawal('dan', w.public_id, pool);
-    assert.equal(await getBalance(userAccount('dan', 'TON'), pool), 20n * TON);
+    assert.equal(await getBalance(userAccount('dan', 'GRAM'), pool), 20n * TON);
     await assert.rejects(cancelWithdrawal('dan', w.public_id, pool), WithdrawalError);
     await assert.rejects(cancelWithdrawal('someone_else', w.public_id, pool), WithdrawalError);
     await healthy();
   });
 
   test('delay expiry promotes to approved, or to review above the auto limit', async () => {
-    await fund('erin', 'TON', 500n * TON);
-    const small = await requestWithdrawal({ uid: 'erin', asset: 'TON', amount: '5', toAddress: randomAddress().toString() }, pool);
-    const big = await requestWithdrawal({ uid: 'erin', asset: 'TON', amount: '200', toAddress: randomAddress().toString() }, pool);
+    await fund('erin', 'GRAM', 500n * TON);
+    const small = await requestWithdrawal({ uid: 'erin', asset: 'GRAM', amount: '5', toAddress: randomAddress().toString() }, pool);
+    const big = await requestWithdrawal({ uid: 'erin', asset: 'GRAM', amount: '200', toAddress: randomAddress().toString() }, pool);
     await pool.query(`UPDATE withdrawals SET available_at = now() - interval '1 minute' WHERE public_id IN ($1, $2)`, [small.public_id, big.public_id]);
     assert.equal(await promoteDelayed(pool), 2);
     const st = await pool.query(`SELECT public_id, status FROM withdrawals WHERE public_id IN ($1, $2)`, [small.public_id, big.public_id]);
@@ -325,34 +325,34 @@ describe('withdrawals', () => {
     assert.equal(map[small.public_id], 'approved');
     assert.equal(map[big.public_id], 'review');
     await adminDecide(big.public_id, 'reject', 'admin1', 'test', pool);
-    assert.equal(await getBalance(userAccount('erin', 'TON'), pool), 500n * TON - 5n * TON);
+    assert.equal(await getBalance(userAccount('erin', 'GRAM'), pool), 500n * TON - 5n * TON);
     await healthy();
   });
 
   test('limits: insufficient balance, minimum, daily cap, blocked and exchange addresses', async () => {
-    await fund('frank', 'TON', 2000n * TON);
+    await fund('frank', 'GRAM', 2000n * TON);
     const to = randomAddress().toString();
-    await assert.rejects(requestWithdrawal({ uid: 'frank', asset: 'TON', amount: '0.1', toAddress: to }, pool), /minimum/);
-    await assert.rejects(requestWithdrawal({ uid: 'frank', asset: 'TON', amount: '5000', toAddress: to }, pool), /Daily|Insufficient/);
-    await requestWithdrawal({ uid: 'frank', asset: 'TON', amount: '900', toAddress: to }, pool);
-    await assert.rejects(requestWithdrawal({ uid: 'frank', asset: 'TON', amount: '200', toAddress: to }, pool), /Daily/);
+    await assert.rejects(requestWithdrawal({ uid: 'frank', asset: 'GRAM', amount: '0.1', toAddress: to }, pool), /minimum/);
+    await assert.rejects(requestWithdrawal({ uid: 'frank', asset: 'GRAM', amount: '5000', toAddress: to }, pool), /Daily|Insufficient/);
+    await requestWithdrawal({ uid: 'frank', asset: 'GRAM', amount: '900', toAddress: to }, pool);
+    await assert.rejects(requestWithdrawal({ uid: 'frank', asset: 'GRAM', amount: '200', toAddress: to }, pool), /Daily/);
     const bad = randomAddress();
     await pool.query(`INSERT INTO blocked_addresses (address, reason) VALUES ($1, 'test')`, [bad.toRawString()]);
-    await assert.rejects(requestWithdrawal({ uid: 'frank', asset: 'TON', amount: '1', toAddress: bad.toString() }, pool), /not allowed/);
+    await assert.rejects(requestWithdrawal({ uid: 'frank', asset: 'GRAM', amount: '1', toAddress: bad.toString() }, pool), /not allowed/);
     await assert.rejects(requestWithdrawal({ uid: 'frank', asset: 'PAISA', amount: '1000', toAddress: to }, pool), /not enabled/);
-    await fund('gina', 'TON', 1n * TON);
-    await assert.rejects(requestWithdrawal({ uid: 'gina', asset: 'TON', amount: '2', toAddress: to }, pool), /Insufficient/);
+    await fund('gina', 'GRAM', 1n * TON);
+    await assert.rejects(requestWithdrawal({ uid: 'gina', asset: 'GRAM', amount: '2', toAddress: to }, pool), /Insufficient/);
     await healthy();
   });
 
   test('20 parallel requests cannot spend more than the balance', async () => {
-    await fund('hank', 'TON', 10n * TON);
+    await fund('hank', 'GRAM', 10n * TON);
     const to = randomAddress().toString();
     const results = await Promise.allSettled(
-      Array.from({ length: 20 }, () => requestWithdrawal({ uid: 'hank', asset: 'TON', amount: '1', toAddress: to }, pool)),
+      Array.from({ length: 20 }, () => requestWithdrawal({ uid: 'hank', asset: 'GRAM', amount: '1', toAddress: to }, pool)),
     );
     assert.equal(results.filter((r) => r.status === 'fulfilled').length, 10);
-    assert.equal(await getBalance(userAccount('hank', 'TON'), pool), 0n);
+    assert.equal(await getBalance(userAccount('hank', 'GRAM'), pool), 0n);
     await healthy();
   });
 
@@ -384,38 +384,38 @@ async function linked(uid: string) {
 describe('hot wallet limits', () => {
   before(async () => {
     // auto-approve up to 5 TON each, at most 8 TON net per 24h for ALL users together
-    await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'TON'`, [String(5n * TON), String(8n * TON)]);
+    await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'GRAM'`, [String(5n * TON), String(8n * TON)]);
     // Earlier suites' payouts must not count toward today's shared cap.
     await pool.query(`UPDATE withdrawals SET auto_approved_at = now() - interval '25 hours' WHERE auto_approved_at IS NOT NULL`);
   });
   after(async () => {
     const left = await pool.query(`SELECT public_id FROM withdrawals WHERE status IN ('approved', 'review', 'pending_delay')`);
     for (const r of left.rows) await adminDecide(r.public_id, 'reject', 'test', 'cleanup', pool);
-    await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'TON'`, [String(100n * TON), String(100_000n * TON)]);
+    await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'GRAM'`, [String(100n * TON), String(100_000n * TON)]);
   });
 
   test('above the per-withdrawal limit: waits for an admin', async () => {
-    await fund('hw1', 'TON', 50n * TON);
-    const w = await requestWithdrawal({ uid: 'hw1', asset: 'TON', amount: '6', toAddress: await linked('hw1') }, pool);
+    await fund('hw1', 'GRAM', 50n * TON);
+    const w = await requestWithdrawal({ uid: 'hw1', asset: 'GRAM', amount: '6', toAddress: await linked('hw1') }, pool);
     assert.equal(w.status, 'review');
     assert.equal(w.auto_approved_at, null);
   });
 
   test('daily cap is shared by all users; admin-approved payouts do not use it', async () => {
-    await fund('hw2', 'TON', 50n * TON);
-    await fund('hw3', 'TON', 50n * TON);
-    await fund('hw4', 'TON', 50n * TON);
-    const a = await requestWithdrawal({ uid: 'hw2', asset: 'TON', amount: '5', toAddress: await linked('hw2') }, pool); // net 4.95
+    await fund('hw2', 'GRAM', 50n * TON);
+    await fund('hw3', 'GRAM', 50n * TON);
+    await fund('hw4', 'GRAM', 50n * TON);
+    const a = await requestWithdrawal({ uid: 'hw2', asset: 'GRAM', amount: '5', toAddress: await linked('hw2') }, pool); // net 4.95
     assert.equal(a.status, 'approved');
     assert.ok(a.auto_approved_at);
-    const b = await requestWithdrawal({ uid: 'hw3', asset: 'TON', amount: '4', toAddress: await linked('hw3') }, pool); // +3.95 > 8
+    const b = await requestWithdrawal({ uid: 'hw3', asset: 'GRAM', amount: '4', toAddress: await linked('hw3') }, pool); // +3.95 > 8
     assert.equal(b.status, 'review');
-    const c = await requestWithdrawal({ uid: 'hw4', asset: 'TON', amount: '3', toAddress: await linked('hw4') }, pool); // +2.95 = 7.9
+    const c = await requestWithdrawal({ uid: 'hw4', asset: 'GRAM', amount: '3', toAddress: await linked('hw4') }, pool); // +2.95 = 7.9
     assert.equal(c.status, 'approved');
     await adminDecide(b.public_id, 'approve', 'admin1', 'ok', pool);
     // A cancelled/rejected auto payout frees its share again.
     await adminDecide(c.public_id, 'reject', 'admin1', 'test', pool);
-    const d = await requestWithdrawal({ uid: 'hw4', asset: 'TON', amount: '3', toAddress: await linked('hw4') }, pool);
+    const d = await requestWithdrawal({ uid: 'hw4', asset: 'GRAM', amount: '3', toAddress: await linked('hw4') }, pool);
     assert.equal(d.status, 'approved');
     await healthy();
   });
@@ -425,10 +425,10 @@ describe('hot wallet limits', () => {
     const users = Array.from({ length: 10 }, (_, i) => `hwp${i}`);
     const dests: string[] = [];
     for (const u of users) {
-      await fund(u, 'TON', 10n * TON);
+      await fund(u, 'GRAM', 10n * TON);
       dests.push(await linked(u));
     }
-    const out = await Promise.all(users.map((u, i) => requestWithdrawal({ uid: u, asset: 'TON', amount: '2', toAddress: dests[i] }, pool)));
+    const out = await Promise.all(users.map((u, i) => requestWithdrawal({ uid: u, asset: 'GRAM', amount: '2', toAddress: dests[i] }, pool)));
     // net 1.95 each: 4 fit in 8 TON (7.8), the rest need an admin
     assert.equal(out.filter((w) => w.status === 'approved').length, 4);
     assert.equal(out.filter((w) => w.status === 'review').length, 6);
@@ -436,9 +436,9 @@ describe('hot wallet limits', () => {
 
   test('after the security delay, promotion also respects the shared cap', async () => {
     await pool.query(`UPDATE withdrawals SET auto_approved_at = now() - interval '25 hours' WHERE auto_approved_at IS NOT NULL`);
-    await fund('hw5', 'TON', 50n * TON);
+    await fund('hw5', 'GRAM', 50n * TON);
     const ws = [];
-    for (let i = 0; i < 3; i++) ws.push(await requestWithdrawal({ uid: 'hw5', asset: 'TON', amount: '4', toAddress: randomAddress().toString() }, pool));
+    for (let i = 0; i < 3; i++) ws.push(await requestWithdrawal({ uid: 'hw5', asset: 'GRAM', amount: '4', toAddress: randomAddress().toString() }, pool));
     assert.ok(ws.every((w) => w.status === 'pending_delay'));
     await pool.query(`UPDATE withdrawals SET available_at = now() - interval '1 minute' WHERE uid = 'hw5'`);
     assert.equal(await promoteDelayed(pool), 3);
@@ -481,11 +481,11 @@ describe('signer', () => {
   });
 
   test('signs one payout, persists it before broadcast, and settles the ledger on confirmation', async () => {
-    await fund('ivy', 'TON', 30n * TON);
+    await fund('ivy', 'GRAM', 30n * TON);
     const dest = randomAddress();
     await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('ivy', 'TON', $1)`, [dest.toRawString()]);
-    const w1 = await requestWithdrawal({ uid: 'ivy', asset: 'TON', amount: '10', toAddress: dest.toString() }, pool);
-    const w2 = await requestWithdrawal({ uid: 'ivy', asset: 'TON', amount: '5', toAddress: dest.toString() }, pool);
+    const w1 = await requestWithdrawal({ uid: 'ivy', asset: 'GRAM', amount: '10', toAddress: dest.toString() }, pool);
+    const w2 = await requestWithdrawal({ uid: 'ivy', asset: 'GRAM', amount: '5', toAddress: dest.toString() }, pool);
 
     assert.equal(await signerTick({ pool, client, hot, log: () => {} }), 'signed');
     const row = (await pool.query(`SELECT * FROM withdrawals WHERE public_id = $1`, [w1.public_id])).rows[0];
@@ -513,8 +513,8 @@ describe('signer', () => {
       description: { aborted: false, compute_ph: { success: true }, action: { success: true } },
     });
     assert.equal(await signerTick({ pool, client, hot, log: () => {} }), 'completed');
-    assert.equal(await getBalance(userAccount('ivy', 'TON', 'locked', 'withdrawal'), pool), 5n * TON);
-    assert.equal(await getBalance(SYSTEM.fees('TON'), pool) >= 50_000_000n, true);
+    assert.equal(await getBalance(userAccount('ivy', 'GRAM', 'locked', 'withdrawal'), pool), 5n * TON);
+    assert.equal(await getBalance(SYSTEM.fees('GRAM'), pool) >= 50_000_000n, true);
     await healthy();
 
     assert.equal(await signerTick({ pool, client, hot, log: () => {} }), 'signed'); // w2 now
@@ -527,17 +527,17 @@ describe('signer', () => {
     assert.equal(await signerTick({ pool, client, hot, now: later, log: () => {} }), 'failed');
     const failed = (await pool.query(`SELECT * FROM withdrawals WHERE id = $1`, [row.id])).rows[0];
     assert.equal(failed.status, 'failed');
-    assert.equal(await getBalance(userAccount('ivy', 'TON', 'locked', 'withdrawal'), pool), 5n * TON, 'never auto-refunded');
+    assert.equal(await getBalance(userAccount('ivy', 'GRAM', 'locked', 'withdrawal'), pool), 5n * TON, 'never auto-refunded');
     await adminDecide(failed.public_id, 'reject', 'admin1', 'refund after manual check', pool);
-    assert.equal(await getBalance(userAccount('ivy', 'TON', 'locked', 'withdrawal'), pool), 0n);
+    assert.equal(await getBalance(userAccount('ivy', 'GRAM', 'locked', 'withdrawal'), pool), 0n);
     await healthy();
   });
 
   test('expired message with unchanged seqno is re-signed with the same seqno', async () => {
-    await fund('jack', 'TON', 10n * TON);
+    await fund('jack', 'GRAM', 10n * TON);
     const dest = randomAddress();
     await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('jack', 'TON', $1)`, [dest.toRawString()]);
-    await requestWithdrawal({ uid: 'jack', asset: 'TON', amount: '2', toAddress: dest.toString() }, pool);
+    await requestWithdrawal({ uid: 'jack', asset: 'GRAM', amount: '2', toAddress: dest.toString() }, pool);
     chain.seqno = 10;
     assert.equal(await signerTick({ pool, client, hot, log: () => {} }), 'signed');
     const before = (await pool.query(`SELECT * FROM withdrawals WHERE status = 'signing'`)).rows[0];
@@ -550,10 +550,10 @@ describe('signer', () => {
   });
 
   test('only one withdrawal can ever be in signing state (database index)', async () => {
-    await fund('kim', 'TON', 10n * TON);
+    await fund('kim', 'GRAM', 10n * TON);
     const dest = randomAddress();
     await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('kim', 'TON', $1)`, [dest.toRawString()]);
-    const w = await requestWithdrawal({ uid: 'kim', asset: 'TON', amount: '2', toAddress: dest.toString() }, pool);
+    const w = await requestWithdrawal({ uid: 'kim', asset: 'GRAM', amount: '2', toAddress: dest.toString() }, pool);
     await assert.rejects(pool.query(`UPDATE withdrawals SET status = 'signing' WHERE public_id = $1`, [w.public_id]), /duplicate key/);
   });
 });
@@ -594,8 +594,8 @@ describe('hot wallet: emergency stop, balance and alerts', () => {
   });
 
   test('emergency stop: nothing new is signed while paused', async () => {
-    await fund('pz', 'TON', 10n * TON);
-    await requestWithdrawal({ uid: 'pz', asset: 'TON', amount: '2', toAddress: await linked('pz') }, pool);
+    await fund('pz', 'GRAM', 10n * TON);
+    await requestWithdrawal({ uid: 'pz', asset: 'GRAM', amount: '2', toAddress: await linked('pz') }, pool);
     await setPaused(pool, true, 'admin1');
     const sent = chain.sent.length;
     assert.equal(await tick(), 'paused');
@@ -607,8 +607,8 @@ describe('hot wallet: emergency stop, balance and alerts', () => {
   });
 
   test('not enough in the hot wallet: payout waits (not failed), admin is alerted once, then paid after refill', async () => {
-    await fund('sh', 'TON', 10n * TON);
-    const w = await requestWithdrawal({ uid: 'sh', asset: 'TON', amount: '3', toAddress: await linked('sh') }, pool); // net 2.95
+    await fund('sh', 'GRAM', 10n * TON);
+    const w = await requestWithdrawal({ uid: 'sh', asset: 'GRAM', amount: '3', toAddress: await linked('sh') }, pool); // net 2.95
     chain.tonBalance = 2n * TON;
     const t0 = 1_900_000_000;
     assert.equal(await tick(() => t0), 'insufficient_funds');
@@ -616,7 +616,7 @@ describe('hot wallet: emergency stop, balance and alerts', () => {
     assert.equal(alerts.length, 1, 'alert is rate-limited');
     assert.match(alerts[0], /refill/);
     assert.equal((await pool.query(`SELECT status FROM withdrawals WHERE id = $1`, [w.id])).rows[0].status, 'approved');
-    assert.equal(await getBalance(userAccount('sh', 'TON', 'locked', 'withdrawal'), pool), 3n * TON);
+    assert.equal(await getBalance(userAccount('sh', 'GRAM', 'locked', 'withdrawal'), pool), 3n * TON);
     chain.tonBalance = 2_950_000_000n + 50_000_000n; // exactly net + fee reserve
     assert.equal(await tick(() => t0 + 120), 'signed');
     const row = (await pool.query(`SELECT id FROM withdrawals WHERE status = 'signing'`)).rows[0];
@@ -626,10 +626,10 @@ describe('hot wallet: emergency stop, balance and alerts', () => {
 
   test('a jetton payout needs both the jetton and TON for fees; a short asset does not block others', async () => {
     await fund('jt', 'USDT', 100_000_000n);
-    await fund('jt', 'TON', 10n * TON);
+    await fund('jt', 'GRAM', 10n * TON);
     const to = await linked('jt');
     const usdt = await requestWithdrawal({ uid: 'jt', asset: 'USDT', amount: '10', toAddress: to }, pool);
-    const ton = await requestWithdrawal({ uid: 'jt', asset: 'TON', amount: '1', toAddress: to }, pool);
+    const ton = await requestWithdrawal({ uid: 'jt', asset: 'GRAM', amount: '1', toAddress: to }, pool);
     chain.jettonBalance = 50_000_000n;
     chain.tonBalance = 50_000_000n; // 0.05 TON: too little for jetton fees and for the TON payout
     assert.equal(await tick(() => 1_900_100_000), 'insufficient_funds');
@@ -647,13 +647,13 @@ describe('hot wallet: emergency stop, balance and alerts', () => {
 
   test('low-balance alert goes to the admin, at most once per 6 hours', async () => {
     alerts.length = 0;
-    await pool.query(`UPDATE assets SET hot_low_balance = $1 WHERE code = 'TON'`, [String(5n * TON)]);
+    await pool.query(`UPDATE assets SET hot_low_balance = $1 WHERE code = 'GRAM'`, [String(5n * TON)]);
     chain.tonBalance = 1n * TON;
     const t = 1_900_200_000;
-    assert.deepEqual(await checkLowBalances(pool, client, hot.address, notify, t), ['TON']);
+    assert.deepEqual(await checkLowBalances(pool, client, hot.address, notify, t), ['GRAM']);
     await checkLowBalances(pool, client, hot.address, notify, t + 3600);
     assert.equal(alerts.length, 1);
-    assert.match(alerts[0], /TON balance is low/);
+    assert.match(alerts[0], /GRAM balance is low/);
     await checkLowBalances(pool, client, hot.address, notify, t + 7 * 3600);
     assert.equal(alerts.length, 2);
     chain.tonBalance = 10n * TON;
@@ -686,10 +686,11 @@ describe('native coin listed as GRAM', () => {
     hot = await loadHotWallet((await mnemonicNew()).join(' '));
     const inflight = await pool.query(`SELECT id FROM withdrawals WHERE status = 'signing'`);
     for (const r of inflight.rows) await completeWithdrawal(r.id, 'tx-cleanup2', pool);
+    // a token listed by an admin with the zero-address "contract" is the native coin too
     await pool.query(
       `INSERT INTO assets (code, name, chain, decimals, contract_address, deposits_enabled, withdrawals_enabled,
                            min_withdrawal, withdrawal_fee, daily_withdrawal_cap, auto_approve_max, hot_daily_cap)
-       VALUES ('GRAM', 'Gram', 'TON', 9, 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c', true, true,
+       VALUES ('GRAMZ', 'Gram (zero address)', 'TON', 9, 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c', true, true,
                100000000, 10000000, 100000000000, 10000000000, 10000000000)`,
     );
     await setPaused(pool, false, 'admin1');
@@ -703,7 +704,9 @@ describe('native coin listed as GRAM', () => {
     assert.ok(!isNativeTon({ code: 'USDT', contract_address: USDT_MASTER.toString() }));
     const row = (c: string, dep: boolean) => ({ code: c, contract_address: null, deposits_enabled: dep, withdrawals_enabled: false });
     assert.equal(nativeAssetCode([row('TON', false), row('GRAM', true)]), 'GRAM');
-    assert.equal(nativeAssetCode([]), 'TON');
+    assert.equal(nativeAssetCode([row('TON', true), row('GRAM', true)]), 'GRAM'); // GRAM wins when both are on
+    assert.equal(nativeAssetCode([row('TON', true), row('GRAM', false)]), 'TON');
+    assert.equal(nativeAssetCode([]), 'GRAM');
   });
 
   test('native deposits are credited to the listing with deposits on', () => {
@@ -721,10 +724,10 @@ describe('native coin listed as GRAM', () => {
     assert.equal(d?.asset, 'GRAM');
   });
 
-  test('GRAM payout: reads the native balance and deploys an inactive hot wallet with the first payout', async () => {
-    await fund('gr', 'GRAM', 5n * TON);
+  test('zero-address native listing payout: reads the native balance and deploys an inactive hot wallet', async () => {
+    await fund('gr', 'GRAMZ', 5n * TON);
     const dest = await linked('gr');
-    const w = await requestWithdrawal({ uid: 'gr', asset: 'GRAM', amount: '0.5', toAddress: dest }, pool);
+    const w = await requestWithdrawal({ uid: 'gr', asset: 'GRAMZ', amount: '0.5', toAddress: dest }, pool);
     assert.equal(w.status, 'approved');
     chain.state = 'uninitialized';
     chain.seqno = 99; // must be ignored: an inactive wallet starts at 0

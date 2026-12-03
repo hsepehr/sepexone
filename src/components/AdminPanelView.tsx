@@ -55,7 +55,7 @@ export function AdminPanelView() {
 
   // Pool Creation State
   const [selectedJettonId, setSelectedJettonId] = useState('');
-  const [pairTokenSymbol, setPairTokenSymbol] = useState<'TON' | 'USDT'>('TON');
+  const [pairTokenSymbol, setPairTokenSymbol] = useState<'GRAM' | 'USDT'>('GRAM');
   const [initialJettonAmount, setInitialJettonAmount] = useState('10000');
   const [initialPairAmount, setInitialPairAmount] = useState('50');
   const [poolAddressInput, setPoolAddressInput] = useState('');
@@ -271,7 +271,7 @@ export function AdminPanelView() {
     }
 
     const pairAddress =
-      pairTokenSymbol === 'TON'
+      pairTokenSymbol === 'GRAM'
         ? 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c'
         : 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
 
@@ -284,7 +284,7 @@ export function AdminPanelView() {
         messages: [
           {
             address: poolAddressInput.trim() || routerAddress,
-            amount: pairTokenSymbol === 'TON' ? nanoPair : '300000000',
+            amount: pairTokenSymbol === 'GRAM' ? nanoPair : '300000000',
           },
         ],
       });
@@ -1020,10 +1020,10 @@ export function AdminPanelView() {
               <label className="text-xs text-slate-400">Pair Asset</label>
               <select
                 value={pairTokenSymbol}
-                onChange={(e) => setPairTokenSymbol(e.target.value as 'TON' | 'USDT')}
+                onChange={(e) => setPairTokenSymbol(e.target.value as 'GRAM' | 'USDT')}
                 className="w-full px-3 py-2 bg-[#0B0F19] border border-slate-800 rounded-lg text-xs text-white"
               >
-                <option value="TON">TON</option>
+                <option value="GRAM">GRAM</option>
                 <option value="USDT">USDT (TON)</option>
               </select>
             </div>

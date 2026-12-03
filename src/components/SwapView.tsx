@@ -1016,7 +1016,7 @@ export function SwapView() {
                       label={tx.networkFee}
                       value={
                         quote.networkFeeTon
-                          ? `≈ ${formatAmount(quote.networkFeeTon)} TON`
+                          ? `≈ ${formatAmount(quote.networkFeeTon)} GRAM`
                           : quote.networkFeeNative
                             ? `≈ ${formatAmount(quote.networkFeeNative)} ${evmChainId === 56 ? 'BNB' : 'ETH'}`
                             : `≈ ${formatUsd(quote.networkFeeUsd)}`
