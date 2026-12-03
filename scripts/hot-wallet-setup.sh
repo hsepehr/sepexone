@@ -95,33 +95,53 @@ gcloud run deploy "$SERVICE" --image "$IMAGE" --region="$REGION" --quiet \
   --service-account="$SA" --no-allow-unauthenticated \
   --min-instances=1 --max-instances=1 --no-cpu-throttling --memory=512Mi \
   --update-env-vars="$ENVS" \
-  --update-secrets="$SECRETS" >/dev/null
+  --update-secrets="$SECRETS" \
+  --revision-suffix="v${VERSION}-$(date +%H%M%S)"
+# Send all traffic to the revision just built (an earlier manual deploy may have pinned an old one).
+gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-latest --quiet >/dev/null
+echo "     now serving: $(gcloud run services describe "$SERVICE" --region="$REGION" \
+  --format='value(status.traffic[0].revisionName)') (version $VERSION)"
 
 echo "5/5  Telling the website the hot wallet ADDRESS (not the key)..."
 # App Hosting reads it from sepex-server-env. (The website never calls the signer: no SIGNER_URL is needed.)
 if gcloud secrets describe sepex-server-env >/dev/null 2>&1; then
   gcloud secrets versions access latest --secret sepex-server-env > "$WORK/env.json"
-  # Only add a new secret version when the address actually changed.
+  # Adds the address and repairs a secret that holds several JSON objects one after another
+  # (it must be ONE object, or the website ignores all of it). Only writes when something changed.
   if python3 - "$WORK/env.json" "$ADDRESS" <<'PY'
 import json, sys
 p, addr = sys.argv[1], sys.argv[2]
-env = json.load(open(p))
-if env.get("HOT_WALLET_ADDRESS") == addr:
-    sys.exit(1)
+text = open(p).read()
+dec, env, i, parts = json.JSONDecoder(), {}, 0, 0
+while True:
+    while i < len(text) and text[i] in " \t\r\n,":
+        i += 1
+    if i >= len(text):
+        break
+    obj, i = dec.raw_decode(text, i)
+    if isinstance(obj, dict):
+        env.update(obj)  # later values win, like the last line of an .env file
+    parts += 1
+if parts == 1 and env.get("HOT_WALLET_ADDRESS") == addr and "HOT_WALLET_MNEMONIC" not in env:
+    sys.exit(1)  # already correct, nothing to write
 env["HOT_WALLET_ADDRESS"] = addr
 env.pop("HOT_WALLET_MNEMONIC", None)
 json.dump(env, open(p, "w"))
+if parts > 1:
+    print(f"     sepex-server-env held {parts} JSON objects; merged them into one.")
 PY
   then
     gcloud secrets versions add sepex-server-env --data-file="$WORK/env.json" >/dev/null
-    echo "     address saved; start a new App Hosting rollout so the website reads it."
+    echo "     saved; start a new App Hosting rollout so the website reads it."
+  else
+    echo "     already up to date."
   fi
 fi
 
 echo
-echo "Waiting 40 s for the signer to start, then its last log lines:"
-sleep 40
-gcloud run services logs read "$SERVICE" --region="$REGION" --limit=15 2>/dev/null || true
+echo "Waiting 60 s for the signer to start, then its last log lines (look for \"[signer] version $VERSION\"):"
+sleep 60
+gcloud run services logs read "$SERVICE" --region="$REGION" --limit=20 2>/dev/null | grep -v "GET " || true
 
 echo
 echo "Done. Hot wallet address:"
