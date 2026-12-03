@@ -23,6 +23,7 @@ export type LedgerTxType =
   | 'unstake'
   | 'staking_reward'
   | 'admin_adjustment'
+  | 'internal_transfer'
   | 'test';
 
 export interface AccountRef {
