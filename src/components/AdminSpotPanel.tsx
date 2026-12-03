@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { authedGet, authedPatch, authedPost } from '../firebase';
+import { authedDelete, authedGet, authedPatch, authedPost } from '../firebase';
 import { formatUnits, parseUnits } from '../lib/units';
 import { AdminMarketMakerPanel } from './AdminMarketMakerPanel';
 
@@ -48,6 +48,9 @@ interface PoolInfo {
   inventoryBase: string;
   inventoryQuote: string;
 }
+
+const NATIVE_ZERO = 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c';
+const isNativeContract = (c: string | null) => !c || !c.trim() || c.trim() === NATIVE_ZERO || /^0:0{64}$/.test(c.trim());
 
 const input = 'w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-sky-500';
 const btn = 'rounded-md bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50';
@@ -101,6 +104,36 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
         }),
       L('بازار ساخته شد (متوقف). برای شروع معامله آن را فعال کنید.', 'Market created (halted). Activate it to start trading.'),
     );
+
+  const deleteAsset = async (a: AssetRow) => {
+    const ok = window.confirm(
+      L(
+        `توکن ${a.code} از لیست حذف شود؟\nاگر هنوز کاربری موجودی ${a.code} دارد، سفارش باز یا برداشت نیمه‌کاره هست، یا بازارش فعال است، حذف انجام نمی‌شود.\nتوکنی که سابقه دارد پنهان و خاموش می‌شود ولی تاریخچه حسابداری آن باقی می‌ماند.`,
+        `Remove ${a.code} from the listing?\nThis is refused while any user still holds ${a.code}, has an open order or unfinished withdrawal in it, or one of its markets is not halted.\nA token with history is hidden and switched off; its ledger history is kept.`,
+      ),
+    );
+    if (!ok) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await authedDelete<{ mode: 'deleted' | 'delisted'; merged: number }>(`/api/admin/spot/assets/${encodeURIComponent(a.code)}`);
+      if (!r.ok) {
+        setMsg({ ok: false, text: r.data.error || 'Failed' });
+        return;
+      }
+      const merged = r.data.merged ? L(` موجودی ${r.data.merged} حساب به GRAM منتقل شد.`, ` ${r.data.merged} balance(s) moved to GRAM.`) : '';
+      setMsg({
+        ok: true,
+        text:
+          (r.data.mode === 'deleted'
+            ? L(`${a.code} کاملاً حذف شد.`, `${a.code} was deleted.`)
+            : L(`${a.code} از لیست حذف شد (تاریخچه حفظ شد).`, `${a.code} was removed from the listing (history kept).`)) + merged,
+      });
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const patchAsset = (code: string, patch: Record<string, unknown>) =>
     run(() => authedPatch(`/api/admin/spot/assets/${code}`, patch), L('ذخیره شد', 'Saved'));
@@ -190,7 +223,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
                 <td className="py-1.5 pr-2">
                   <div className="font-semibold text-white">{a.code}</div>
                   <div className="max-w-[180px] truncate text-slate-500" title={a.contract_address || ''}>
-                    {a.contract_address || 'native'}
+                    {isNativeContract(a.contract_address) ? L('کوین بومی شبکه TON', 'TON network native coin') : a.contract_address}
                   </div>
                 </td>
                 <td className="pr-2">{a.decimals}</td>
@@ -203,6 +236,11 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
                   <button className="text-sky-400 hover:underline" onClick={() => editLimits(a)}>
                     {L('محدودیت‌ها', 'Limits')}
                   </button>
+                  {a.code !== 'GRAM' && (
+                    <button className="ml-3 text-rose-400 hover:underline disabled:opacity-50" disabled={busy} onClick={() => void deleteAsset(a)}>
+                      {L('حذف', 'Delete')}
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

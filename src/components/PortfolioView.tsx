@@ -120,7 +120,7 @@ export function PortfolioView() {
             ${tonJettonsTotalUsd.toFixed(2)}
           </div>
           <div className="text-xs text-sky-400 font-mono-num">
-            {tonBalance ? `${tonBalance.balance} TON · ${jettonBalances.length} Jettons` : 'Connect TON Wallet'}
+            {tonBalance ? `${tonBalance.balance} GRAM · ${jettonBalances.length} Jettons` : 'Connect TON Wallet'}
           </div>
         </div>
 
@@ -233,7 +233,7 @@ export function PortfolioView() {
                 <tbody className="divide-y divide-slate-800/60">
                   {tonBalance && (
                     <tr>
-                      <td className="py-2.5 text-white font-semibold">TON · Toncoin</td>
+                      <td className="py-2.5 text-white font-semibold">GRAM · TON network coin</td>
                       <td className="py-2.5 text-end text-white">{tonBalance.balance}</td>
                       <td className="py-2.5 text-end text-emerald-400">${tonBalance.usdValue.toFixed(2)}</td>
                     </tr>
