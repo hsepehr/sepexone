@@ -791,6 +791,13 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
       const positionId = typeof body.positionId === 'string' ? body.positionId : '';
       const kind = body.kind === 'reward' || body.kind === 'principal' ? body.kind : null;
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(positionId) || !kind) throw new HttpError(400, 'Invalid request');
+      // Rewards are paid into the exchange account by the daily cron (server/staking/rewards.ts).
+      if (kind === 'reward' && process.env.STAKING_MANUAL_REWARD_WITHDRAWALS !== 'true') {
+        throw new HttpError(
+          400,
+          'Staking rewards are now credited to your exchange account automatically every day; no withdrawal request is needed.',
+        );
+      }
 
       const db = deps.getAdminFirestoreDb();
       const cfg = await loadStakingConfig(db);

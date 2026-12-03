@@ -1,19 +1,13 @@
-import React, { useEffect, useState } from "react";
-import {
-  ArrowDownToLine,
-  Check,
-  Copy,
-  ShieldCheck,
-  Wallet,
-} from "lucide-react";
-import { useAuthBridge } from "../../context/AuthBridgeContext";
-import { authedPost } from "../../firebase";
-import { formatUnits } from "../../lib/units";
-import { Notice, PrimaryButton, Segmented, Sheet } from "./Sheet";
-import { AmountBox, AssetChips } from "./AssetChips";
-import { shortAddr } from "./assetMeta";
-import type { ExchangeFunds } from "./useExchangeFunds";
-import type { TonVerify } from "./useTonVerify";
+import React, { useEffect, useState } from 'react';
+import { ArrowDownToLine, Check, Copy, ShieldCheck, Wallet } from 'lucide-react';
+import { useAuthBridge } from '../../context/AuthBridgeContext';
+import { authedPost } from '../../firebase';
+import { formatUnits } from '../../lib/units';
+import { Notice, PrimaryButton, Segmented, Sheet } from './Sheet';
+import { AmountBox, AssetChips } from './AssetChips';
+import { shortAddr } from './assetMeta';
+import type { ExchangeFunds } from './useExchangeFunds';
+import type { TonVerify } from './useTonVerify';
 
 export function DepositSheet({
   open,
@@ -27,22 +21,19 @@ export function DepositSheet({
   ton: TonVerify;
 }) {
   const { language } = useAuthBridge();
-  const fa = language === "fa";
+  const fa = language === 'fa';
   const L = (f: string, e: string) => (fa ? f : e);
   const { depositInfo, depositUnavailable, wallets } = funds;
-  const [method, setMethod] = useState<"wallet" | "address">("wallet");
-  const [asset, setAsset] = useState("GRAM");
-  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<'wallet' | 'address'>('wallet');
+  const [asset, setAsset] = useState('GRAM');
+  const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(
-    null
-  );
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const assets = depositInfo?.assets || [];
   useEffect(() => {
-    if (assets.length && !assets.some((a) => a.code === asset))
-      setAsset(assets[0].code);
+    if (assets.length && !assets.some((a) => a.code === asset)) setAsset(assets[0].code);
   }, [assets, asset]);
   useEffect(() => {
     if (!open) {
@@ -64,29 +55,28 @@ export function DepositSheet({
     try {
       const r = await authedPost<{
         message?: { address: string; amount: string; payload?: string };
-      }>("/api/deposit/prepare", {
+      }>('/api/deposit/prepare', {
         asset,
         amount,
         walletAddress: ton.connectedWallet,
       });
-      if (!r.ok || !r.data.message)
-        throw new Error(r.data.error || "Could not prepare deposit");
+      if (!r.ok || !r.data.message) throw new Error(r.data.error || 'Could not prepare deposit');
       await ton.tonConnectUI.sendTransaction({
         validUntil: Math.floor(Date.now() / 1000) + 300,
         messages: [r.data.message],
       });
       setMsg({
-        kind: "ok",
+        kind: 'ok',
         text: L(
-          "انتقال امضا شد. بعد از ثبت روی شبکه TON (معمولاً کمتر از یک دقیقه) به موجودی شما اضافه می‌شود.",
-          "Transfer signed. It is credited once TON confirms it (usually under a minute)."
+          'انتقال امضا شد. بعد از ثبت روی شبکه TON (معمولاً کمتر از یک دقیقه) به موجودی شما اضافه می‌شود.',
+          'Transfer signed. It is credited once TON confirms it (usually under a minute).'
         ),
       });
-      setAmount("");
+      setAmount('');
       setTimeout(() => void funds.load(), 15000);
     } catch (err) {
       setMsg({
-        kind: "error",
+        kind: 'error',
         text: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -105,27 +95,18 @@ export function DepositSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      title={L("واریز", "Deposit")}
-      subtitle={L(
-        "واریز به حساب صرافی از شبکه TON",
-        "Fund your exchange account on TON"
-      )}
+      title={L('واریز', 'Deposit')}
+      subtitle={L('واریز به حساب صرافی از شبکه TON', 'Fund your exchange account on TON')}
       icon={<ArrowDownToLine className="w-5 h-5 text-emerald-400" />}
     >
       <div className="space-y-4">
-        {depositUnavailable && (
-          <Notice kind="warn">{depositUnavailable}</Notice>
-        )}
-        {ton.verifyMsg && (
-          <Notice kind={ton.verifyMsg.kind}>{ton.verifyMsg.text}</Notice>
-        )}
+        {depositUnavailable && <Notice kind="warn">{depositUnavailable}</Notice>}
+        {ton.verifyMsg && <Notice kind={ton.verifyMsg.kind}>{ton.verifyMsg.text}</Notice>}
         {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
 
         {!depositInfo ? (
           !depositUnavailable && (
-            <div className="py-10 text-center text-sm text-slate-500">
-              {L("در حال بارگذاری…", "Loading…")}
-            </div>
+            <div className="py-10 text-center text-sm text-slate-500">{L('در حال بارگذاری…', 'Loading…')}</div>
           )
         ) : (
           <>
@@ -134,20 +115,20 @@ export function DepositSheet({
               onChange={setMethod}
               options={[
                 {
-                  id: "wallet",
+                  id: 'wallet',
                   label: (
                     <>
                       <Wallet className="w-4 h-4" />
-                      {L("از کیف پول", "From wallet")}
+                      {L('از کیف پول', 'From wallet')}
                     </>
                   ),
                 },
                 {
-                  id: "address",
+                  id: 'address',
                   label: (
                     <>
                       <Copy className="w-4 h-4" />
-                      {L("آدرس واریز", "Deposit address")}
+                      {L('آدرس واریز', 'Deposit address')}
                     </>
                   ),
                 },
@@ -155,65 +136,43 @@ export function DepositSheet({
             />
 
             <div className="space-y-2">
-              <div className="text-xs text-slate-400">
-                {L("دارایی", "Asset")}
-              </div>
-              <AssetChips
-                codes={assets.map((a) => a.code)}
-                value={asset}
-                onChange={setAsset}
-              />
+              <div className="text-xs text-slate-400">{L('دارایی', 'Asset')}</div>
+              <AssetChips codes={assets.map((a) => a.code)} value={asset} onChange={setAsset} />
             </div>
 
-            {method === "wallet" ? (
+            {method === 'wallet' ? (
               <form onSubmit={submit} className="space-y-3">
                 <AmountBox
-                  label={L("مقدار واریز", "Amount")}
+                  label={L('مقدار واریز', 'Amount')}
                   value={amount}
                   onChange={setAmount}
                   symbol={asset}
-                  balanceLabel={
-                    info
-                      ? `min ${formatUnits(
-                          info.minDeposit || "0",
-                          info.decimals,
-                          6
-                        )}`
-                      : undefined
-                  }
+                  balanceLabel={info ? `min ${formatUnits(info.minDeposit || '0', info.decimals, 6)}` : undefined}
                 />
                 <div className="flex items-center justify-between gap-3 px-4 py-3 bg-white/[0.02] border border-slate-800/80 rounded-2xl text-sm">
-                  <span className="text-slate-400">
-                    {L("کیف پول مبدأ", "From wallet")}
-                  </span>
+                  <span className="text-slate-400">{L('کیف پول مبدأ', 'From wallet')}</span>
                   {ton.connectedWallet ? (
-                    <span
-                      className="flex items-center gap-1.5 font-mono-num text-white"
-                      dir="ltr"
-                    >
-                      {shortAddr(wallets.find((w) => w.raw.toLowerCase() === ton.connectedWallet.toLowerCase())?.address || ton.connectedWallet)}
+                    <span className="flex items-center gap-1.5 font-mono-num text-white" dir="ltr">
+                      {shortAddr(
+                        wallets.find((w) => w.raw.toLowerCase() === ton.connectedWallet.toLowerCase())?.address ||
+                          ton.connectedWallet
+                      )}
                       {ton.connectedIsVerified ? (
                         <ShieldCheck className="w-4 h-4 text-emerald-400" />
                       ) : (
-                        <span className="text-[11px] text-amber-300 font-sans">
-                          {L("تأییدنشده", "unverified")}
-                        </span>
+                        <span className="text-[11px] text-amber-300 font-sans">{L('تأییدنشده', 'unverified')}</span>
                       )}
                     </span>
                   ) : (
-                    <span className="text-slate-500">
-                      {L("وصل نیست", "Not connected")}
-                    </span>
+                    <span className="text-slate-500">{L('وصل نیست', 'Not connected')}</span>
                   )}
                 </div>
-                <PrimaryButton
-                  disabled={busy || (ton.connectedIsVerified && !amount)}
-                >
+                <PrimaryButton disabled={busy || (ton.connectedIsVerified && !amount)}>
                   {busy
-                    ? L("در انتظار امضا…", "Waiting for signature…")
+                    ? L('در انتظار امضا…', 'Waiting for signature…')
                     : ton.connectedIsVerified
-                    ? L("واریز", "Deposit")
-                    : L("اتصال و تأیید کیف پول", "Connect & verify wallet")}
+                    ? L('واریز', 'Deposit')
+                    : L('اتصال و تأیید کیف پول', 'Connect & verify wallet')}
                 </PrimaryButton>
               </form>
             ) : (
@@ -224,49 +183,24 @@ export function DepositSheet({
                   className="w-full p-4 bg-[#0B0F19] border border-slate-800/80 hover:border-slate-600 rounded-[22px] text-start cursor-pointer transition-colors"
                 >
                   <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
-                    <span>
-                      {L(
-                        "آدرس واریز صرافی (TON)",
-                        "Exchange deposit address (TON)"
-                      )}
-                    </span>
-                    <span
-                      className={`flex items-center gap-1 font-semibold ${
-                        copied ? "text-emerald-300" : "text-sky-300"
-                      }`}
-                    >
-                      {copied ? (
-                        <Check className="w-3.5 h-3.5" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      {copied ? L("کپی شد", "Copied") : L("کپی", "Copy")}
+                    <span>{L('آدرس واریز صرافی (TON)', 'Exchange deposit address (TON)')}</span>
+                    <span className={`flex items-center gap-1 font-semibold ${copied ? 'text-emerald-300' : 'text-sky-300'}`}>
+                      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied ? L('کپی شد', 'Copied') : L('کپی', 'Copy')}
                     </span>
                   </div>
-                  <div
-                    className="font-mono-num text-sm text-white break-all leading-relaxed"
-                    dir="ltr"
-                  >
+                  <div className="font-mono-num text-sm text-white break-all leading-relaxed" dir="ltr">
                     {depositInfo.address}
                   </div>
                 </button>
                 <Notice kind="warn">
                   {L(
-                    "انتقال عادی است و memo لازم ندارد. واریز از روی کیف پول فرستنده شناخته می‌شود، پس فقط از کیف پولی بفرستید که تأیید کرده‌اید. اگر از کیف پول تأییدنشده فرستادید، بعد از تأیید همان کیف پول خودکار به حسابتان می‌آید.",
-                    "A normal transfer, no memo needed. Deposits are recognised by the sending wallet, so send from a wallet you verified. If you sent from an unverified wallet, verify it and the deposit is credited automatically."
+                    'انتقال عادی است و memo لازم ندارد. واریز از روی کیف پول فرستنده شناخته می‌شود، پس فقط از کیف پولی بفرستید که تأیید کرده‌اید. اگر از کیف پول تأییدنشده فرستادید، بعد از تأیید همان کیف پول خودکار به حسابتان می‌آید.',
+                    'A normal transfer, no memo needed. Deposits are recognised by the sending wallet, so send from a wallet you verified. If you sent from an unverified wallet, verify it and the deposit is credited automatically.'
                   )}
                 </Notice>
                 <div className="text-xs text-slate-400" dir="ltr">
-                  {assets
-                    .map(
-                      (a) =>
-                        `${a.code} min ${formatUnits(
-                          a.minDeposit || "0",
-                          a.decimals,
-                          6
-                        )}`
-                    )
-                    .join(" · ")}
+                  {assets.map((a) => `${a.code} min ${formatUnits(a.minDeposit || '0', a.decimals, 6)}`).join(' · ')}
                 </div>
               </div>
             )}
@@ -274,11 +208,8 @@ export function DepositSheet({
             <div className="flex items-center justify-between gap-3 pt-1 text-xs">
               <span className="text-slate-500">
                 {wallets.length > 0
-                  ? L(
-                      `${wallets.length} کیف پول تأییدشده`,
-                      `${wallets.length} verified wallet(s)`
-                    )
-                  : L("هنوز کیف پولی تأیید نشده", "No verified wallet yet")}
+                  ? L(`${wallets.length} کیف پول تأییدشده`, `${wallets.length} verified wallet(s)`)
+                  : L('هنوز کیف پولی تأیید نشده', 'No verified wallet yet')}
               </span>
               <button
                 type="button"
@@ -286,7 +217,7 @@ export function DepositSheet({
                 className="flex items-center gap-1 text-sky-300 hover:text-sky-200 font-semibold cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                {L("تأیید کیف پول دیگر", "Verify another wallet")}
+                {L('تأیید کیف پول دیگر', 'Verify another wallet')}
               </button>
             </div>
           </>

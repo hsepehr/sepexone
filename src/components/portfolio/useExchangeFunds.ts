@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useAuthBridge } from "../../context/AuthBridgeContext";
-import { authedGet } from "../../firebase";
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useAuthBridge } from '../../context/AuthBridgeContext';
+import { authedGet } from '../../firebase';
 
 export interface AssetInfo {
   code: string;
@@ -27,7 +27,7 @@ export interface BalanceRow {
   sub: string;
   balance: string;
 }
-export type RecipientType = "account" | "email" | "telegram" | "wallet";
+export type RecipientType = 'account' | 'email' | 'telegram' | 'wallet';
 export interface TransferAsset {
   code: string;
   decimals: number;
@@ -43,7 +43,7 @@ export interface TransferMe {
 }
 export interface TransferRow {
   id: string;
-  direction: "in" | "out";
+  direction: 'in' | 'out';
   asset: string;
   decimals: number;
   amount: string;
@@ -60,37 +60,32 @@ export function useExchangeFunds() {
     address: string;
     assets: AssetInfo[];
   } | null>(null);
-  const [depositUnavailable, setDepositUnavailable] = useState("");
+  const [depositUnavailable, setDepositUnavailable] = useState('');
   const [wdAssets, setWdAssets] = useState<AssetInfo[]>([]);
   const [balances, setBalances] = useState<BalanceRow[]>([]);
-  const [wallets, setWallets] = useState<
-    Array<{ address: string; raw: string }>
-  >([]);
+  const [wallets, setWallets] = useState<Array<{ address: string; raw: string }>>([]);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [transferMe, setTransferMe] = useState<TransferMe | null>(null);
-  const [transferUnavailable, setTransferUnavailable] = useState("");
+  const [transferUnavailable, setTransferUnavailable] = useState('');
   const [transfers, setTransfers] = useState<TransferRow[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     if (!user) return;
     const [dep, cfg, bal, wl, wds, me, trs] = await Promise.all([
-      authedGet<{ address: string; assets: AssetInfo[] }>("/api/deposit/info"),
-      authedGet<{ assets: AssetInfo[] }>("/api/withdrawal/config"),
-      authedGet<{ balances: BalanceRow[] }>("/api/ledger/balances"),
-      authedGet<{ wallets: Array<{ address: string; raw: string }> }>(
-        "/api/wallet/links"
-      ),
-      authedGet<{ withdrawals: Withdrawal[] }>("/api/withdrawals"),
-      authedGet<TransferMe>("/api/transfers/me"),
-      authedGet<{ transfers: TransferRow[] }>("/api/transfers"),
+      authedGet<{ address: string; assets: AssetInfo[] }>('/api/deposit/info'),
+      authedGet<{ assets: AssetInfo[] }>('/api/withdrawal/config'),
+      authedGet<{ balances: BalanceRow[] }>('/api/ledger/balances'),
+      authedGet<{ wallets: Array<{ address: string; raw: string }> }>('/api/wallet/links'),
+      authedGet<{ withdrawals: Withdrawal[] }>('/api/withdrawals'),
+      authedGet<TransferMe>('/api/transfers/me'),
+      authedGet<{ transfers: TransferRow[] }>('/api/transfers'),
     ]).catch(() => [] as never);
     if (!dep) return;
-    if (dep.status === 503)
-      setDepositUnavailable(dep.data.error || "Deposits are not available yet");
+    if (dep.status === 503) setDepositUnavailable(dep.data.error || 'Deposits are not available yet');
     else if (dep.ok) {
       setDepositInfo(dep.data);
-      setDepositUnavailable("");
+      setDepositUnavailable('');
     }
     if (cfg.ok) setWdAssets(cfg.data.assets || []);
     if (bal.ok) setBalances(bal.data.balances || []);
@@ -98,9 +93,8 @@ export function useExchangeFunds() {
     if (wds.ok) setWithdrawals(wds.data.withdrawals || []);
     if (me.ok) {
       setTransferMe(me.data);
-      setTransferUnavailable("");
-    } else if (me.status === 503)
-      setTransferUnavailable(me.data.error || "Not available yet");
+      setTransferUnavailable('');
+    } else if (me.status === 503) setTransferUnavailable(me.data.error || 'Not available yet');
     if (trs.ok) setTransfers(trs.data.transfers || []);
     setLoaded(true);
   }, [user]);
@@ -111,29 +105,20 @@ export function useExchangeFunds() {
 
   const decimalsOf = useMemo(() => {
     const m = new Map<string, number>();
-    for (const a of [
-      ...(depositInfo?.assets || []),
-      ...wdAssets,
-      ...(transferMe?.assets || []),
-    ])
-      m.set(a.code, a.decimals);
+    for (const a of [...(depositInfo?.assets || []), ...wdAssets, ...(transferMe?.assets || [])]) m.set(a.code, a.decimals);
     return (code: string) => m.get(code) ?? 9;
   }, [depositInfo, wdAssets, transferMe]);
 
   /** Available (spendable) balance per asset, in smallest units. */
   const available = useMemo(() => {
     const m: Record<string, bigint> = {};
-    for (const b of balances)
-      if (b.kind === "available")
-        m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
+    for (const b of balances) if (b.kind === 'available') m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
     return m;
   }, [balances]);
 
   const locked = useMemo(() => {
     const m: Record<string, bigint> = {};
-    for (const b of balances)
-      if (b.kind === "locked")
-        m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
+    for (const b of balances) if (b.kind === 'locked') m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
     return m;
   }, [balances]);
 

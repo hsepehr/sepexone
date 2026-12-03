@@ -11,6 +11,7 @@ import { AdminHotWalletPanel } from './AdminHotWalletPanel';
 import { AdminWithdrawalsPanel } from './AdminWithdrawalsPanel';
 import { AdminTransfersPanel } from './AdminTransfersPanel';
 import { AdminCrossChainPanel } from './AdminCrossChainPanel';
+import { AdminStakingPoolPanel } from './AdminStakingPoolPanel';
 
 const DEFAULT_PAISA_MASTER = 'EQAu7zBy4Th0fZ5qe8jRZhFn0bh_XV1CFEdUQqEhUfwKy9LY';
 
@@ -1308,6 +1309,8 @@ export function AdminPanelView() {
               </div>
             )}
           </div>
+
+          <AdminStakingPoolPanel fa={language === 'fa'} />
 
           {/* 3. Distribute Daily Profit Epoch */}
           <div className="bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4">

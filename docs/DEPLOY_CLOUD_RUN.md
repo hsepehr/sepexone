@@ -40,7 +40,7 @@ firebase deploy --only firestore:rules
 ## 5. Scheduled jobs (Cloud Scheduler or cron-job.org)
 | Job | Endpoint | Schedule |
 | --- | --- | --- |
-| Staking rewards | `POST /api/cron/distribute-epoch` | daily 00:05 UTC |
+| Staking rewards (accrue + credit to exchange accounts from the rewards pool) | `POST /api/cron/distribute-epoch` | daily 00:05 UTC |
 | Ledger audit | `GET /api/cron/ledger-reconcile` | hourly |
 | Deposit scan + 24h-delay promotion | `GET /api/cron/payments-tick` | every minute |
 
