@@ -1,20 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  CalendarClock,
   CheckCircle2,
   Clock,
+  Coins,
   ExternalLink,
   Layers,
   Lock,
   RefreshCw,
-  ShieldCheck,
+  Sparkles,
   TrendingUp,
   Unlock,
+  Zap,
 } from 'lucide-react';
 import { useTonConnectUI } from '@tonconnect/ui-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedPost } from '../firebase';
 import { t } from '../i18n/translations';
 import type { StakingPlan, StakingPosition } from '../types/exchange';
+import { TokenIcon } from './swap/TokenIcon';
+import { guessLogo } from './swap/tokens';
+import { DetailRows } from './portfolio/AssetChips';
+import { Notice, PrimaryButton, Segmented } from './portfolio/Sheet';
 
 const DEFAULT_PAISA_MASTER = 'EQAu7zBy4Th0fZ5qe8jRZhFn0bh_XV1CFEdUQqEhUfwKy9LY';
 
@@ -123,6 +130,7 @@ export function StakingView() {
     stakingEpochs,
     stakingPositions,
     stakingWithdrawals,
+    stakingRewardLogs,
   } = useAuthBridge();
   const labels = t(language).staking;
   const [tonConnectUI] = useTonConnectUI();
@@ -603,859 +611,570 @@ export function StakingView() {
   );
 
   const nowMs = Date.now();
+  const fa = language === 'fa';
+  const L = (f: string, e: string) => (fa ? f : e);
+  const [tab, setTab] = useState<'vault' | 'jvault'>('vault');
+  const paisaLogo = paisaJetton?.logoUrl || guessLogo('TON', paisaMaster);
+
+  const myStaked = myPositions.filter((p) => p.status === 'active').reduce((s, p) => s + Number(p.amountPaisa || 0), 0);
+  const myEarned = myPositions.reduce((s, p) => s + Number(p.accruedRewardPaisa || 0), 0);
+  const myRewardLogs = useMemo(
+    () => (user ? stakingRewardLogs.filter((l) => l.uid === user.uid).slice(0, 14) : []),
+    [stakingRewardLogs, user],
+  );
+  const lastReward = myRewardLogs[0];
+  const legacyPending = myWithdrawals.filter((w) => w.kind === 'reward' && w.status === 'pending');
+  const principalRequests = myWithdrawals.filter((w) => w.kind === 'principal' || w.status !== 'pending');
+  void minWithdrawal;
+  void withdrawalFee;
+
+  const card = 'p-2 bg-[#0d1424]/90 border border-slate-800/90 rounded-[28px]';
+  const inner = 'p-4 sm:p-5 bg-[#0B0F19] rounded-[22px]';
 
   return (
-    <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-6 sm:py-8 pb-24 md:pb-12 space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-800/80 pb-5">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">{labels.title}</h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-3xl">{labels.subtitle}</p>
-        </div>
-        <div className="flex items-center gap-3 text-xs font-mono-num text-slate-400" dir="ltr">
-          <span>Epoch: {stakingConfig?.lastEpochDate || 'Pending'}</span>
-          <span>·</span>
-          <span className="text-emerald-400">
-            Emission: {fmtNum(dailyEmission)} PAISA/d
-          </span>
-        </div>
-      </div>
-
-      {/* Dual-Model Main Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* ================= MODEL 1: PAISA PROFIT-SHARE VAULT ================= */}
-        <div className="lg:col-span-7 space-y-5">
-          {/* Card 1A: Estimated ROI (Matching User Reference) */}
-          <div className="bg-[#111827] border border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <TrendingUp className="w-4 h-4 text-amber-400" />
-                <h2 className="text-base font-semibold text-white">
-                  {language === 'fa' ? 'بازده تخمینی مضاربت (Estimated ROI)' : 'Estimated ROI'}
-                </h2>
-              </div>
-              <span className="text-xs text-slate-400">
-                {language === 'fa' ? 'بر پایه قدرت شبکه' : 'Network based'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 divide-x divide-slate-800/80 border border-slate-800/70 rounded-lg bg-[#0B0F19]/60 p-4" dir="ltr">
-              <div className="px-2 sm:px-3">
-                <div className="text-[11px] text-slate-400">Daily</div>
-                <div className="text-lg sm:text-xl font-bold text-white font-mono-num tabular-nums mt-1">
-                  {dailyPct.toFixed(4)}%
-                </div>
-                <div className="text-[11px] text-slate-500 font-mono-num tabular-nums mt-0.5">
-                  ≈ {fmtNum(safeYourDailyEstimate, 3)} PAISA
+    <div className="relative min-h-[calc(100vh-64px)] px-4 py-6 sm:py-10 pb-28 md:pb-12 overflow-hidden">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 w-[900px] h-[460px] rounded-full opacity-40 blur-3xl"
+        style={{ background: 'radial-gradient(closest-side, rgba(16,185,129,0.22), rgba(14,165,233,0.10), transparent)' }}
+      />
+      <div className="relative mx-auto w-full max-w-[1080px] space-y-5">
+        {/* ---------- Hero ---------- */}
+        <section className="p-2 bg-[#0d1424]/90 backdrop-blur border border-slate-800/90 rounded-[28px] shadow-2xl shadow-black/40">
+          <div className="relative overflow-hidden px-5 pt-5 pb-6 sm:px-8 sm:pt-7 bg-[#0B0F19] rounded-[22px]">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -top-24 end-[-60px] w-[320px] h-[320px] rounded-full opacity-50 blur-3xl"
+              style={{ background: 'radial-gradient(closest-side, rgba(16,185,129,0.25), transparent)' }}
+            />
+            <div className="relative flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <TokenIcon symbol="PAISA" logoUrl={paisaLogo} size={44} />
+                <div>
+                  <h1 className="text-xl font-bold text-white">{L('استیکینگ PAISA', 'PAISA Staking')}</h1>
+                  <p className="text-xs text-slate-400">{L('سود روزانه، خودکار به حساب صرافی', 'Daily rewards, credited automatically')}</p>
                 </div>
               </div>
-              <div className="px-3 sm:px-4">
-                <div className="text-[11px] text-slate-400">Monthly</div>
-                <div className="text-lg sm:text-xl font-bold text-white font-mono-num tabular-nums mt-1">
-                  {monthlyPct.toFixed(3)}%
-                </div>
-                <div className="text-[11px] text-slate-500 font-mono-num tabular-nums mt-0.5">
-                  ≈ {fmtNum(safeYourDailyEstimate * 30, 2)} PAISA
-                </div>
-              </div>
-              <div className="px-3 sm:px-4">
-                <div className="text-[11px] text-slate-400">Annual</div>
-                <div className="text-lg sm:text-xl font-bold text-white font-mono-num tabular-nums mt-1">
-                  {annualPct.toFixed(3)}%
-                </div>
-                <div className="text-[11px] text-slate-500 font-mono-num tabular-nums mt-0.5">
-                  ≈ {fmtNum(safeYourDailyEstimate * 365, 2)} PAISA
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" dir="ltr">
-              <div className="bg-[#0B0F19] border border-slate-800 rounded-lg px-4 py-3">
-                <div className="text-[11px] text-slate-400">Network Effective Power</div>
-                <div className="text-sm sm:text-base font-semibold text-white font-mono-num tabular-nums mt-1">
-                  {fmtNum(networkEffectivePower, 2)}{' '}
-                  <span className="text-sky-400 text-xs font-medium">PAISA</span>
-                </div>
-              </div>
-              <div className="bg-[#0B0F19] border border-slate-800 rounded-lg px-4 py-3">
-                <div className="text-[11px] text-slate-400">Daily Emission</div>
-                <div className="text-sm sm:text-base font-semibold text-white font-mono-num tabular-nums mt-1">
-                  {fmtNum(dailyEmission, 2)}{' '}
-                  <span className="text-sky-400 text-xs font-medium">PAISA</span>
-                </div>
-              </div>
-            </div>
-
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              {language === 'fa'
-                ? 'محاسبه سود بر اساس فرمول مضاربتی: (قدرت موثر شما ÷ کل قدرت موثر شبکه) × بودجه سود روزانه. این درصد ثابت یا تضمینی نیست و با ورود یا خروج سرمایه‌ها تغییر می‌کند.'
-                : 'Estimated ROI uses live Network Effective Power and Daily Emission: (Your Effective Power / Network Effective Power) × Daily Emission. Returns are variable and not guaranteed.'}
-            </p>
-          </div>
-
-          {/* Card 1B: ROI Overview Progress Bars */}
-          <div className="bg-[#111827] border border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <TrendingUp className="w-4 h-4 text-amber-400" />
-                <h3 className="text-sm sm:text-base font-semibold text-white">ROI Overview</h3>
-              </div>
-              <span className="text-xs text-slate-400">Current network estimate</span>
-            </div>
-
-            <div className="space-y-3" dir="ltr">
-              {[
-                { label: 'Daily', pct: dailyPct, maxScale: 1 },
-                { label: 'Monthly', pct: monthlyPct, maxScale: 30 },
-                { label: 'Annual', pct: annualPct, maxScale: 100 },
-              ].map((bar) => {
-                const widthPct = Math.max(2, Math.min(100, (bar.pct / bar.maxScale) * 100));
-                return (
-                  <div key={bar.label} className="space-y-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-400">{bar.label}</span>
-                      <span className="font-mono-num tabular-nums font-semibold text-white">
-                        {bar.pct.toFixed(4)}%
-                      </span>
-                    </div>
-                    <div className="h-2 w-full bg-[#0B0F19] border border-slate-800/80 rounded-full overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-300"
-                        style={{ width: `${bar.pct > 0 ? widthPct : 0}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1" dir="ltr">
-              <div className="bg-[#0B0F19] border border-slate-800 rounded-lg px-4 py-3">
-                <div className="text-[11px] text-slate-400">Your Daily Estimate</div>
-                <div className="text-sm sm:text-base font-semibold text-white font-mono-num tabular-nums mt-1">
-                  ≈ {fmtNum(safeYourDailyEstimate, 3)}{' '}
-                  <span className="text-sky-400 text-xs font-medium">PAISA</span>
-                </div>
-              </div>
-              <div className="bg-[#0B0F19] border border-slate-800 rounded-lg px-4 py-3">
-                <div className="text-[11px] text-slate-400">Your Active Effective Power</div>
-                <div className="text-sm sm:text-base font-semibold text-white font-mono-num tabular-nums mt-1">
-                  {fmtNum(myActivePower, 2)}{' '}
-                  <span className="text-emerald-400 text-xs font-medium">PAISA</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Card 1C: Deposit & Stake Form (PAISA -> Treasury Cold Wallet) */}
-          <form
-            onSubmit={handlePaisaStake}
-            className="bg-[#111827] border border-slate-800 rounded-xl p-5 sm:p-6 space-y-5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-semibold text-white">
-                  {language === 'fa' ? 'مدل ۱: واریز به صندوق مضاربتی PAISA' : 'Model 1: PAISA Profit-Share Vault'}
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {language === 'fa'
-                    ? 'انتقال مستقیم جیتون PAISA به خزانه عمومی · سود روزانه متغیر · تسویه امن از کیف پول سرد'
-                    : 'Direct TEP-74 PAISA deposit to verified Treasury · Variable daily emission · Cold-wallet payout'}
-                </p>
-              </div>
-              <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
-            </div>
-
-            {/* Plan Selection */}
-            <div className="space-y-2">
-              <div className="text-xs font-medium text-slate-300">
-                {language === 'fa' ? 'انتخاب دوره قفل و ضریب قدرت (Multiplier)' : 'Select Lock Plan & Power Multiplier'}
-              </div>
-              {activePlans.length === 0 ? (
-                <div className="p-4 bg-[#0B0F19] border border-slate-800 rounded-lg text-xs text-amber-300">
-                  {language === 'fa'
-                    ? 'هنوز پلنی در فایرستور ثبت نشده است. ادمین باید از تب مدیریت استیکینگ پلن‌ها (مثلاً ۳۰ روز ×1.0 و ۹۰ روز ×1.5) را بسازد.'
-                    : 'No staking plans active yet. Admin can seed default plans (30d ×1.0 & 90d ×1.5) in Admin Console.'}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {activePlans.map((plan) => {
-                    const isSelected = activePlan?.id === plan.id;
-                    const planDaily =
-                      dailyEmission > 0 ? (dailyEmission / roiDenominator) * plan.multiplier * 100 : 0;
-                    return (
-                      <button
-                        key={plan.id}
-                        type="button"
-                        onClick={() => setSelectedPlanId(plan.id)}
-                        className={`text-start p-4 rounded-lg border transition-colors cursor-pointer space-y-2 ${
-                          isSelected
-                            ? 'bg-[#0B0F19] border-emerald-500'
-                            : 'bg-[#0B0F19] border-slate-800 hover:border-slate-700'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-white">{plan.label}</span>
-                          <span className="font-mono-num tabular-nums text-xs font-semibold text-emerald-400">
-                            ×{plan.multiplier.toFixed(2)} Power
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono-num tabular-nums">
-                          <span>
-                            {plan.lockDays === 0 ? labels.flexible : `${plan.lockDays} ${labels.days}`} · Min{' '}
-                            {plan.minStake}
-                          </span>
-                          <span className="text-sky-400">~{planDaily.toFixed(3)}%/d</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Amount Input */}
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                <span>{labels.amount} (PAISA)</span>
-                <div className="flex items-center gap-2 font-mono-num tabular-nums" dir="ltr">
-                  <span>
-                    Bal: <strong className="text-white">{fmtNum(paisaWalletBal, 4)}</strong> PAISA
-                  </span>
-                  {paisaWalletBal > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setStakeAmount((paisaWalletBal * 0.5).toFixed(2))}
-                        className="px-2 py-0.5 text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-200 rounded cursor-pointer"
-                      >
-                        50%
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStakeAmount(String(Math.floor(paisaWalletBal * 10000) / 10000))}
-                        className="px-2 py-0.5 text-[10px] bg-emerald-950 border border-emerald-700/60 hover:bg-emerald-900 text-emerald-300 rounded cursor-pointer"
-                      >
-                        MAX
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-              <input
-                dir="ltr"
-                type="number"
-                step="any"
-                min={activePlan?.minStake ?? 0.0001}
-                value={stakeAmount}
-                onChange={(e) => setStakeAmount(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#0B0F19] border border-slate-800 rounded-lg text-lg font-semibold text-white font-mono-num tabular-nums focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            {/* Transaction Breakdown */}
-            <div className="p-3.5 bg-[#0B0F19] border border-slate-800 rounded-lg text-xs space-y-2 font-mono-num tabular-nums" dir="ltr">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Effective Power Added:</span>
-                <span className="text-emerald-400 font-semibold">
-                  {fmtNum(previewAddedPower, 2)} PAISA ({selectedMultiplier}x)
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Lock Duration:</span>
-                <span className="text-white">
-                  {activePlan ? `${activePlan.lockDays} Days` : '—'}
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-400">Treasury Address:</span>
-                {treasuryAddress ? (
-                  <a
-                    href={`https://tonviewer.com/${encodeURIComponent(treasuryAddress)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-400 hover:underline inline-flex items-center gap-1"
-                  >
-                    {shortAddr(treasuryAddress)}
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                ) : (
-                  <span className="text-amber-400">Not configured</span>
-                )}
-              </div>
-            </div>
-
-            {vaultError && (
-              <div className="p-3 bg-rose-950/60 border border-rose-800 rounded-lg text-xs text-rose-200">
-                {vaultError}
-              </div>
-            )}
-            {vaultStepMsg && (
-              <div className="p-3 bg-emerald-950/50 border border-emerald-800/80 rounded-lg text-xs text-emerald-200">
-                {vaultStepMsg}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={vaultSubmitting || !activePlan || !treasuryAddress}
-              className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold rounded-lg cursor-pointer transition-colors"
-            >
-              {vaultSubmitting
-                ? language === 'fa'
-                  ? 'در حال پردازش و تایید آن‌چین...'
-                  : 'Processing On-Chain Deposit...'
-                : !user || !tonAddress
-                  ? language === 'fa'
-                    ? 'ابتدا حساب و کیف پول TON را متصل کنید'
-                    : 'Connect Account & TON Wallet to Stake'
-                  : labels.stakeNow}
-            </button>
-          </form>
-
-          {/* Card 1D: My Positions & Withdrawal Queue */}
-          <div className="bg-[#111827] border border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm sm:text-base font-semibold text-white">
-                  {language === 'fa' ? 'سپرده‌ها و برداشت‌های من (PAISA)' : 'My PAISA Positions & Withdrawals'}
-                </h3>
-                <p className="text-[11px] text-slate-400 mt-0.5 font-mono-num" dir="ltr">
-                  Min Reward Withdrawal: {fmtNum(minWithdrawal)} PAISA · Network Gas Fee: {fmtNum(withdrawalFee)} PAISA
-                </p>
-              </div>
-              <span className="text-xs font-mono-num text-slate-400">
-                {myPositions.length} {language === 'fa' ? 'پوزیشن' : 'Positions'}
-              </span>
-            </div>
-
-            {!user ? (
-              <div className="p-4 bg-[#0B0F19] border border-slate-800 rounded-lg text-xs text-slate-400 flex items-center justify-between gap-3">
-                <span>
-                  {language === 'fa'
-                    ? 'برای مشاهده سپرده‌های استیکینگ و درخواست برداشت سود وارد حساب خود شوید.'
-                    : 'Sign in to view your PAISA vault positions and request profit or principal payouts.'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setAuthModalOpen(true)}
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md font-semibold cursor-pointer shrink-0"
-                >
-                  {language === 'fa' ? 'ورود' : 'Sign In'}
-                </button>
-              </div>
-            ) : myPositions.length === 0 ? (
-              <div className="p-4 bg-[#0B0F19] border border-slate-800 rounded-lg text-xs text-slate-400">
-                {language === 'fa'
-                  ? 'هنوز هیچ سپرده‌ای در صندوق مضاربتی PAISA ثبت نکرده‌اید.'
-                  : 'You do not have any PAISA Profit-Share positions yet.'}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {myPositions.map((pos) => {
-                  const availReward = Math.floor(Math.max(0, pos.accruedRewardPaisa - pos.claimedRewardPaisa) * 1e6) / 1e6;
-                  const unlockMs = toMillis(pos.unlockAt);
-                  const unlocked = nowMs >= unlockMs;
-                  const daysLeft = Math.max(0, Math.ceil((unlockMs - nowMs) / 86400_000));
-                  const pendingRewardReq = myWithdrawals.some(
-                    (w) => w.positionId === pos.id && w.kind === 'reward' && w.status === 'pending',
-                  );
-                  const pendingPrincipalReq = myWithdrawals.some(
-                    (w) => w.positionId === pos.id && w.kind === 'principal' && w.status === 'pending',
-                  );
-                  const canWithdrawReward =
-                    availReward >= minWithdrawal && availReward > withdrawalFee && !pendingRewardReq;
-                  const estNetReward = Math.max(0, Number((availReward - withdrawalFee).toFixed(6)));
-
-                  return (
-                    <div
-                      key={pos.id}
-                      className="p-4 bg-[#0B0F19] border border-slate-800 rounded-lg space-y-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs">
-                          {pos.status === 'withdrawn' ? (
-                            <CheckCircle2 className="w-4 h-4 text-slate-400" />
-                          ) : unlocked ? (
-                            <Unlock className="w-4 h-4 text-emerald-400" />
-                          ) : (
-                            <Lock className="w-4 h-4 text-amber-400" />
-                          )}
-                          <span className="font-semibold text-white">
-                            {pos.planLabel} · {pos.multiplier}x
-                          </span>
-                          <span className="text-slate-400">·</span>
-                          <span
-                            className={`font-medium ${
-                              pos.status === 'withdrawn'
-                                ? 'text-slate-400'
-                                : unlocked
-                                  ? 'text-emerald-400'
-                                  : 'text-amber-300'
-                            }`}
-                          >
-                            {pos.status === 'withdrawn'
-                              ? language === 'fa'
-                                ? 'تسویه‌شده'
-                                : 'Withdrawn'
-                              : unlocked
-                                ? language === 'fa'
-                                  ? 'آزاد برای برداشت اصل سرمایه'
-                                  : 'Unlocked'
-                                : `${daysLeft}d left`}
-                          </span>
-                        </div>
-                        <a
-                          href={`https://tonviewer.com/transaction/${encodeURIComponent(pos.depositTxHash)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[11px] font-mono-num text-sky-400 hover:underline inline-flex items-center gap-1"
-                        >
-                          Deposit Tx <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono-num tabular-nums" dir="ltr">
-                        <div>
-                          <div className="text-slate-500">Principal</div>
-                          <div className="text-white font-semibold mt-0.5">{fmtNum(pos.amountPaisa, 2)} PAISA</div>
-                        </div>
-                        <div>
-                          <div className="text-slate-500">Eff. Power</div>
-                          <div className="text-sky-400 font-semibold mt-0.5">{fmtNum(pos.effectivePower, 2)}</div>
-                        </div>
-                        <div>
-                          <div className="text-slate-500">Accrued / Claimed</div>
-                          <div className="text-slate-200 mt-0.5">
-                            {fmtNum(pos.accruedRewardPaisa, 4)} / {fmtNum(pos.claimedRewardPaisa, 4)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-slate-500">Internal Reward Bal</div>
-                          <div className="text-emerald-400 font-semibold mt-0.5">
-                            {fmtNum(availReward, 4)} PAISA
-                          </div>
-                        </div>
-                      </div>
-
-                      {pos.status === 'active' && (
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            disabled={!canWithdrawReward || actionBusyId === `${pos.id}_reward`}
-                            onClick={() => handleRequestWithdrawal(pos, 'reward')}
-                            className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 disabled:opacity-40 disabled:cursor-not-allowed border border-emerald-500/40 text-emerald-300 text-xs font-semibold rounded-md cursor-pointer"
-                          >
-                            {pendingRewardReq
-                              ? language === 'fa'
-                                ? 'سود در صف پرداخت'
-                                : 'Reward Pending'
-                              : availReward < minWithdrawal
-                                ? language === 'fa'
-                                  ? `حداقل برداشت ${fmtNum(minWithdrawal)} PAISA`
-                                  : `Min ${fmtNum(minWithdrawal)} PAISA to Withdraw`
-                                : language === 'fa'
-                                  ? `برداشت سود (خالص ${fmtNum(estNetReward, 2)} PAISA پس از کسر ${fmtNum(withdrawalFee)} کارمزد)`
-                                  : `Withdraw ${fmtNum(estNetReward, 2)} PAISA Net (Fee ${fmtNum(withdrawalFee)})`}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!unlocked || pendingPrincipalReq || actionBusyId === `${pos.id}_principal`}
-                            onClick={() => handleRequestWithdrawal(pos, 'principal')}
-                            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 text-slate-200 text-xs font-semibold rounded-md cursor-pointer"
-                          >
-                            {pendingPrincipalReq
-                              ? language === 'fa'
-                                ? 'اصل سرمایه در صف تسویه'
-                                : 'Unstake Pending'
-                              : unlocked
-                                ? language === 'fa'
-                                  ? 'برداشت اصل سرمایه'
-                                  : 'Unstake Principal'
-                                : language === 'fa'
-                                  ? `قفل تا ${daysLeft} روز دیگر`
-                                  : `Locked (${daysLeft}d left)`}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* User Withdrawal Requests Table */}
-            {myWithdrawals.length > 0 && (
-              <div className="pt-2 border-t border-slate-800 space-y-2">
-                <div className="text-xs font-medium text-slate-300">
-                  {language === 'fa' ? 'تاریخچه درخواست‌های برداشت' : 'Withdrawal Requests'}
-                </div>
-                <div className="space-y-2">
-                  {myWithdrawals.slice(0, 8).map((w) => (
-                    <div
-                      key={w.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#0B0F19] border border-slate-800 rounded-lg text-xs"
-                    >
-                      <div className="flex flex-wrap items-center gap-2 font-mono-num tabular-nums" dir="ltr">
-                        <span className="uppercase text-slate-300 font-semibold">{w.kind}</span>
-                        <span className="text-slate-600">·</span>
-                        <span className="text-white">{fmtNum(w.amountPaisa, 4)} PAISA Net</span>
-                        {Number(w.feePaisa || 0) > 0 && (
-                          <span className="text-[11px] text-slate-400">
-                            (Gross {fmtNum(Number(w.grossAmountPaisa ?? w.amountPaisa), 4)} − Fee {fmtNum(Number(w.feePaisa), 2)})
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px]">
-                        {w.status === 'pending' && (
-                          <span className="text-amber-400 inline-flex items-center gap-1">
-                            <Clock className="w-3 h-3" /> Pending Cold-Wallet Payout
-                          </span>
-                        )}
-                        {w.status === 'paid' && (
-                          <span className="text-emerald-400 inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3" /> Paid
-                            {w.payoutTxHash && (
-                              <a
-                                href={`https://tonviewer.com/transaction/${encodeURIComponent(w.payoutTxHash)}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-sky-400 hover:underline ms-1"
-                              >
-                                Tx
-                              </a>
-                            )}
-                          </span>
-                        )}
-                        {w.status === 'rejected' && (
-                          <span className="text-rose-400">
-                            Rejected{w.adminNote ? ` (${w.adminNote})` : ''}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Recent Global Epochs Feed */}
-            {stakingEpochs.length > 0 && (
-              <div className="pt-2 border-t border-slate-800 space-y-2">
-                <div className="text-xs font-medium text-slate-300">
-                  {language === 'fa' ? 'تاریخچه توزیع سود روزانه شبکه' : 'Recent Network Profit Epochs'}
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-[11px] font-mono-num tabular-nums" dir="ltr">
-                    <thead>
-                      <tr className="text-slate-500 border-b border-slate-800">
-                        <th className="py-1.5 text-start">Date</th>
-                        <th className="py-1.5 text-end">Emission</th>
-                        <th className="py-1.5 text-end">Network Power</th>
-                        <th className="py-1.5 text-end">Base Rate</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60">
-                      {stakingEpochs.slice(0, 5).map((ep) => (
-                        <tr key={ep.id}>
-                          <td className="py-1.5 text-slate-300">{ep.epochDate}</td>
-                          <td className="py-1.5 text-end text-white">{fmtNum(ep.dailyEmissionPaisa, 2)}</td>
-                          <td className="py-1.5 text-end text-slate-400">{fmtNum(ep.networkEffectivePower, 2)}</td>
-                          <td className="py-1.5 text-end text-emerald-400">{ep.dailyRatePercent.toFixed(4)}%</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ================= MODEL 2: DECENTRALIZED JVAULT SMART CONTRACT POOL ================= */}
-        <div className="lg:col-span-5 space-y-5">
-          <div className="bg-[#111827] border border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-sky-400" />
-                  <h2 className="text-base font-semibold text-white">
-                    {language === 'fa' ? 'مدل ۲: استخر غیرمتمرکز JVault' : 'Model 2: JVault On-Chain Pool'}
-                  </h2>
-                </div>
-                <p className="text-xs text-slate-400 mt-1">
-                  {language === 'fa'
-                    ? 'استیکینگ تمام‌غیرمتمرکز روی قرارداد هوشمند JVault V2 در شبکه TON با قفل و برداشت مستقیم توسط کاربر'
-                    : 'Non-custodial smart contract staking powered by @jvault/sdk on TON'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={loadJvaultPool}
-                className="p-2 bg-[#0B0F19] border border-slate-800 hover:border-slate-700 rounded-lg text-slate-300 cursor-pointer"
-                title="Refresh JVault Contract State"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${jvaultLoading ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-
-            {/* Pool Picker */}
-            <div className="space-y-2">
-              <label className="text-xs text-slate-400 block">
-                {language === 'fa' ? 'انتخاب قرارداد استخر JVault' : 'Active JVault Pool Contract'}
-              </label>
-              <select
-                dir="ltr"
-                value={selectedJvaultAddr}
-                onChange={(e) => setSelectedJvaultAddr(e.target.value)}
-                className="w-full px-3 py-2 bg-[#0B0F19] border border-slate-800 rounded-lg text-xs text-white font-mono-num"
-              >
-                {configuredJvaultPool && (
-                  <option value={configuredJvaultPool}>
-                    Sepex Configured Pool · {shortAddr(configuredJvaultPool)}
-                  </option>
-                )}
-                {jvaultDirectory
-                  .filter((p) => p.address !== configuredJvaultPool)
-                  .map((p) => (
-                    <option key={p.address} value={p.address}>
-                      {p.name} ({p.stakedJetton.symbol || 'TON'}) ·{' '}
-                      {p.baseAprPercent != null ? `${p.baseAprPercent}% APR` : 'Live Pool'}
-                    </option>
-                  ))}
-              </select>
-
-              <div className="flex gap-2">
-                <input
-                  dir="ltr"
-                  type="text"
-                  value={customJvaultInput}
-                  onChange={(e) => setCustomJvaultInput(e.target.value)}
-                  placeholder="Or paste JVault pool EQ... address"
-                  className="flex-1 px-3 py-1.5 bg-[#0B0F19] border border-slate-800 rounded-lg text-xs text-white font-mono-num"
+              <div className="w-[260px] max-w-full">
+                <Segmented
+                  value={tab}
+                  onChange={setTab}
+                  options={[
+                    { id: 'vault', label: L('صندوق PAISA', 'PAISA Vault') },
+                    { id: 'jvault', label: 'JVault' },
+                  ]}
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (customJvaultInput.trim().length > 10) {
-                      setSelectedJvaultAddr(customJvaultInput.trim());
-                    }
-                  }}
-                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 rounded-lg cursor-pointer"
-                >
-                  Load
-                </button>
               </div>
             </div>
 
-            {jvaultErr && (
-              <div className="p-3 bg-rose-950/60 border border-rose-800 rounded-lg text-xs text-rose-200">
-                {jvaultErr}
-              </div>
-            )}
-
-            {jvaultDetail ? (
-              <div className="space-y-4">
-                {/* Pool Summary */}
-                <div className="p-4 bg-[#0B0F19] border border-slate-800 rounded-lg space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-sm font-semibold text-white">{jvaultDetail.name}</div>
-                      <div className="text-[11px] text-slate-400 font-mono-num mt-0.5" dir="ltr">
-                        {jvaultDetail.stakedJetton.symbol || 'JETTON'} · Min{' '}
-                        {jvaultDetail.minDepositHuman} ·{' '}
-                        <a
-                          href={jvaultDetail.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-sky-400 hover:underline inline-flex items-center gap-0.5"
-                        >
-                          Contract <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-                    </div>
-                    <div className="text-end font-mono-num tabular-nums" dir="ltr">
-                      <div className="text-[11px] text-slate-400">Contract TVL</div>
-                      <div className="text-sm font-semibold text-emerald-400">
-                        {fmtNum(Number(jvaultDetail.tvlHuman), 2)} {jvaultDetail.stakedJetton.symbol || ''}
-                      </div>
-                    </div>
+            <div className="relative mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                { k: L('بازده سالانه', 'Annual APR'), v: `${annualPct.toFixed(2)}%`, cls: 'text-emerald-400' },
+                { k: L('بازده روزانه', 'Daily'), v: `${dailyPct.toFixed(3)}%`, cls: 'text-white' },
+                { k: L('در استیک شما', 'Your stake'), v: fmtNum(myStaked, 2), cls: 'text-white' },
+                { k: L('کل سود شما', 'Total earned'), v: fmtNum(myEarned, 2), cls: 'text-emerald-300' },
+              ].map((x) => (
+                <div key={x.k} className="px-4 py-3 rounded-2xl bg-white/[0.03] border border-white/[0.05]">
+                  <div className="text-[11px] text-slate-400">{x.k}</div>
+                  <div className={`mt-1 text-xl font-bold font-mono-num ${x.cls}`}>
+                    <bdi>{x.v}</bdi>
                   </div>
-
-                  {jvaultDetail.rewardTokens.length > 0 && (
-                    <div className="text-[11px] text-slate-400 border-t border-slate-800 pt-2">
-                      Reward Streams:{' '}
-                      <span className="text-slate-200 font-mono-num">
-                        {jvaultDetail.rewardTokens.map((r) => r.symbol).join(' · ')}
-                      </span>
-                    </div>
-                  )}
                 </div>
+              ))}
+            </div>
 
-                {/* Lock Period Tiers */}
-                <div className="space-y-2">
-                  <div className="text-xs font-medium text-slate-300">
-                    {language === 'fa' ? 'دوره‌های قرارداد JVault' : 'On-Chain Lock Tiers'}
-                  </div>
+            <div className="relative mt-4 flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300">
+                <CalendarClock className="w-3.5 h-3.5" />
+                {L('واریز سود هر روز ساعت ۰۰:۰۵ UTC', 'Rewards paid daily at 00:05 UTC')}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-300">
+                <Zap className="w-3.5 h-3.5" />
+                {L('بدون کارمزد و بدون حداقل', 'No fee, no minimum')}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] text-slate-300" dir="ltr">
+                Emission {fmtNum(dailyEmission)} PAISA/d · Epoch {stakingConfig?.lastEpochDate || '—'}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {tab === 'vault' ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
+            {/* ---------- Stake ---------- */}
+            <form onSubmit={handlePaisaStake} className={card}>
+              <div className="flex items-center justify-between px-3 pt-3 pb-2">
+                <h2 className="text-base font-bold text-white">{L('استیک PAISA', 'Stake PAISA')}</h2>
+                <span className="text-xs text-slate-500">{L('قدرت × ضریب پلن', 'Power × plan multiplier')}</span>
+              </div>
+              <div className="px-2 pb-2 space-y-3">
+                {activePlans.length === 0 ? (
+                  <Notice kind="warn">{L('هنوز پلن فعالی تعریف نشده است.', 'No staking plans are active yet.')}</Notice>
+                ) : (
                   <div className="grid grid-cols-2 gap-2">
-                    {jvaultDetail.lockPeriods.map((lp) => {
-                      const active = selectedJvaultTier?.days === lp.days;
+                    {activePlans.map((plan) => {
+                      const sel = activePlan?.id === plan.id;
+                      const planDaily = dailyEmission > 0 ? (dailyEmission / roiDenominator) * plan.multiplier * 100 : 0;
                       return (
                         <button
-                          key={lp.days}
+                          key={plan.id}
                           type="button"
-                          onClick={() => setJvaultSelectedLockDays(lp.days)}
-                          className={`p-3 rounded-lg border text-start cursor-pointer transition-colors ${
-                            active
-                              ? 'bg-[#0B0F19] border-sky-500'
-                              : 'bg-[#0B0F19] border-slate-800 hover:border-slate-700'
+                          onClick={() => setSelectedPlanId(plan.id)}
+                          className={`text-start p-3.5 rounded-2xl border transition-colors cursor-pointer ${
+                            sel ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-slate-800 bg-[#0B0F19] hover:border-slate-600'
                           }`}
                         >
-                          <div className="flex items-center justify-between text-xs font-mono-num tabular-nums" dir="ltr">
-                            <span className="font-semibold text-white">
-                              {lp.days === 0 ? 'Flexible' : `${lp.days} Days`}
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-white truncate"><bdi>{plan.label}</bdi></span>
+                            <span dir="ltr" className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-bold font-mono-num">
+                              ×{plan.multiplier.toFixed(1)}
                             </span>
-                            <span className="text-sky-400">×{lp.multiplier}</span>
                           </div>
-                          <div className="text-[11px] text-slate-400 font-mono-num mt-1" dir="ltr">
-                            {lp.aprPercent != null ? `${lp.aprPercent}% APR` : `TVL ${fmtNum(Number(lp.curTvlHuman), 1)}`}
+                          <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 font-mono-num" dir="ltr">
+                            <span>{plan.lockDays === 0 ? labels.flexible : `${plan.lockDays}d`} · min {plan.minStake}</span>
+                            <span className="text-sky-300">{(planDaily * 365).toFixed(1)}% APR</span>
                           </div>
                         </button>
                       );
                     })}
                   </div>
-                </div>
-
-                {/* Stake Input & Button */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span>
-                      Stake {jvaultDetail.stakedJetton.symbol || 'Token'}
-                    </span>
-                    <span className="font-mono-num tabular-nums" dir="ltr">
-                      Bal: <strong className="text-white">{fmtNum(jvaultJettonBal, 4)}</strong>
-                    </span>
-                  </div>
-                  <input
-                    dir="ltr"
-                    type="number"
-                    step="any"
-                    value={jvaultAmount}
-                    onChange={(e) => setJvaultAmount(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#0B0F19] border border-slate-800 rounded-lg text-base font-semibold text-white font-mono-num tabular-nums focus:outline-none focus:border-sky-500"
-                  />
-                  {selectedJvaultTier && (
-                    <div className="flex justify-between text-[11px] text-slate-400 font-mono-num" dir="ltr">
-                      <span>Deposit Fee: {selectedJvaultTier.depositCommissionPercent}%</span>
-                      <span>Unstake Fee: {selectedJvaultTier.unstakeCommissionPercent}%</span>
-                    </div>
-                  )}
-                </div>
-
-                {jvaultMsg && (
-                  <div className="p-3 bg-emerald-950/50 border border-emerald-800 rounded-lg text-xs text-emerald-200">
-                    {jvaultMsg}
-                  </div>
                 )}
 
-                <button
-                  type="button"
-                  disabled={jvaultSubmitting || !selectedJvaultTier}
-                  onClick={() =>
-                    executeJvaultAction('stake', selectedJvaultTier?.days ?? 0)
-                  }
-                  className="w-full py-2.5 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-semibold rounded-lg cursor-pointer"
-                >
-                  {jvaultSubmitting
-                    ? language === 'fa'
-                      ? 'در حال ارسال تراکنش...'
-                      : 'Sending Contract Tx...'
-                    : !tonAddress
-                      ? language === 'fa'
-                        ? 'اتصال کیف پول TON برای استیک JVault'
-                        : 'Connect TON Wallet for JVault'
-                      : language === 'fa'
-                        ? 'استیک مستقیم در قرارداد JVault'
-                        : 'Stake in JVault Contract'}
-                </button>
-
-                {/* User's On-Chain JVault Positions */}
-                <div className="pt-3 border-t border-slate-800 space-y-2.5">
-                  <div className="text-xs font-medium text-slate-300">
-                    {language === 'fa' ? 'پوزیشن‌های آن‌چین شما در JVault' : 'Your On-Chain JVault Positions'}
-                  </div>
-                  {!tonAddress ? (
-                    <div className="text-xs text-slate-500">
-                      {language === 'fa'
-                        ? 'کیف پول TON خود را وصل کنید تا موجودی استیک‌شده در قرارداد خوانده شود.'
-                        : 'Connect TON wallet to read live on-chain positions.'}
-                    </div>
-                  ) : jvaultPositions.length === 0 ? (
-                    <div className="text-xs text-slate-500">
-                      {language === 'fa'
-                        ? 'هیچ موجودی فعالی در این استخر JVault ندارید.'
-                        : 'No active on-chain positions found in this JVault pool.'}
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {jvaultPositions.map((pos) => (
-                        <div
-                          key={`${pos.stakeWalletAddress}_${pos.lockPeriodDays}`}
-                          className="p-3 bg-[#0B0F19] border border-slate-800 rounded-lg space-y-2 text-xs"
+                <div className="p-4 bg-[#0B0F19] rounded-[22px] border border-slate-800/80 focus-within:border-slate-600 transition-colors">
+                  <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                    <span>{L('مقدار', 'Amount')}</span>
+                    <span className="flex items-center gap-2" dir="ltr">
+                      <span className="font-mono-num">
+                        {L('کیف پول', 'Wallet')} {fmtNum(paisaWalletBal, 2)}
+                      </span>
+                      {paisaWalletBal > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setStakeAmount(String(Math.floor(paisaWalletBal * 10000) / 10000))}
+                          className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold hover:bg-emerald-500/25 cursor-pointer"
                         >
-                          <div className="flex justify-between font-mono-num tabular-nums" dir="ltr">
-                            <span className="text-white font-semibold">{pos.lockPeriodDays}d Tier</span>
-                            <span className="text-emerald-400">
-                              Staked: {pos.stakedHuman} · Matured: {pos.maturedHuman}
+                          MAX
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3" dir="ltr">
+                    <input
+                      value={stakeAmount}
+                      onChange={(e) => setStakeAmount(e.target.value.replace(/[^\d.]/g, ''))}
+                      inputMode="decimal"
+                      placeholder="0"
+                      className="flex-1 min-w-0 bg-transparent text-3xl font-semibold text-white placeholder:text-slate-600 focus:outline-none font-mono-num"
+                    />
+                    <span className="flex items-center gap-2 shrink-0 ps-1.5 pe-3 py-1.5 rounded-full bg-white/[0.06]">
+                      <TokenIcon symbol="PAISA" logoUrl={paisaLogo} size={24} />
+                      <span className="text-base font-semibold text-white">PAISA</span>
+                    </span>
+                  </div>
+                </div>
+
+                <DetailRows
+                  rows={[
+                    [L('قدرت اضافه‌شده', 'Power added'), <span className="font-mono-num text-emerald-300" dir="ltr">{fmtNum(previewAddedPower, 2)} ({selectedMultiplier}x)</span>],
+                    [L('سود روزانه تخمینی', 'Est. daily reward'), <span className="font-mono-num" dir="ltr">≈ {fmtNum(safeYourDailyEstimate, 3)} PAISA</span>],
+                    [L('سود ماهانه تخمینی', 'Est. monthly'), <span className="font-mono-num" dir="ltr">≈ {fmtNum(safeYourDailyEstimate * 30, 2)} PAISA</span>],
+                    [L('دوره قفل', 'Lock'), activePlan ? (activePlan.lockDays === 0 ? labels.flexible : L(`${activePlan.lockDays} روز`, `${activePlan.lockDays} days`)) : '—'],
+                    [
+                      L('خزانه', 'Treasury'),
+                      treasuryAddress ? (
+                        <a href={`https://tonviewer.com/${encodeURIComponent(treasuryAddress)}`} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline inline-flex items-center gap-1 font-mono-num" dir="ltr">
+                          {shortAddr(treasuryAddress)} <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-amber-300">{L('تنظیم نشده', 'Not configured')}</span>
+                      ),
+                    ],
+                  ]}
+                />
+
+                {vaultError && <Notice kind="error">{vaultError}</Notice>}
+                {vaultStepMsg && <Notice kind="ok">{vaultStepMsg}</Notice>}
+
+                <PrimaryButton disabled={vaultSubmitting || !activePlan || !treasuryAddress}>
+                  {vaultSubmitting
+                    ? L('در حال تأیید روی شبکه…', 'Confirming on-chain…')
+                    : !user || !tonAddress
+                      ? L('اتصال حساب و کیف پول TON', 'Connect account & TON wallet')
+                      : L('استیک', 'Stake')}
+                </PrimaryButton>
+                <p className="px-2 text-[11px] text-slate-500 leading-relaxed">
+                  {L(
+                    'سود = (قدرت شما ÷ قدرت کل شبکه) × بودجه روزانه. درصدها تضمینی نیستند و با ورود و خروج سرمایه تغییر می‌کنند.',
+                    'Reward = (your power ÷ network power) × daily emission. Rates are variable, not guaranteed.',
+                  )}
+                </p>
+              </div>
+            </form>
+
+            <div className="space-y-5">
+              {/* ---------- Positions ---------- */}
+              <section className={card}>
+                <div className="flex items-center justify-between px-3 pt-3 pb-2">
+                  <h2 className="text-base font-bold text-white">{L('سپرده‌های من', 'My positions')}</h2>
+                  <span className="text-xs text-slate-500 font-mono-num">{myPositions.length}</span>
+                </div>
+                <div className="px-2 pb-2 space-y-2">
+                  {!user ? (
+                    <div className="flex flex-col items-center text-center px-6 py-8">
+                      <p className="text-sm text-slate-400">{L('برای دیدن سپرده‌ها وارد شوید.', 'Sign in to see your positions.')}</p>
+                      <button type="button" onClick={() => setAuthModalOpen(true)} className="mt-3 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-sm font-semibold cursor-pointer">
+                        {L('ورود', 'Sign in')}
+                      </button>
+                    </div>
+                  ) : myPositions.length === 0 ? (
+                    <div className="px-6 py-8 text-center text-sm text-slate-500">{L('هنوز سپرده‌ای ندارید.', 'No positions yet.')}</div>
+                  ) : (
+                    myPositions.map((pos) => {
+                      const unlockMs = toMillis(pos.unlockAt);
+                      const unlocked = nowMs >= unlockMs;
+                      const daysLeft = Math.max(0, Math.ceil((unlockMs - nowMs) / 86400_000));
+                      const totalDays = Math.max(1, Number(pos.lockDays || 0));
+                      const progress = pos.status === 'withdrawn' || unlocked ? 100 : Math.min(100, ((totalDays - daysLeft) / totalDays) * 100);
+                      const pendingPrincipalReq = myWithdrawals.some((w) => w.positionId === pos.id && w.kind === 'principal' && w.status === 'pending');
+                      return (
+                        <div key={pos.id} className={`${inner} space-y-3`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center ${
+                                  pos.status === 'withdrawn' ? 'bg-white/[0.05] text-slate-400' : unlocked ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-300'
+                                }`}
+                              >
+                                {pos.status === 'withdrawn' ? <CheckCircle2 className="w-4 h-4" /> : unlocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold text-white truncate">
+                                  <bdi>{pos.planLabel}</bdi> <bdi className="text-emerald-300 font-mono-num">×{pos.multiplier}</bdi>
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {pos.status === 'withdrawn'
+                                    ? L('تسویه‌شده', 'Withdrawn')
+                                    : unlocked
+                                      ? L('آزاد شده', 'Unlocked')
+                                      : L(`${daysLeft} روز تا آزادسازی`, `${daysLeft}d until unlock`)}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-end" dir="ltr">
+                              <div className="text-base font-bold text-white font-mono-num">{fmtNum(pos.amountPaisa, 2)}</div>
+                              <div className="text-[11px] text-emerald-400 font-mono-num">+{fmtNum(pos.accruedRewardPaisa, 2)} {L('سود', 'earned')}</div>
+                            </div>
+                          </div>
+                          <div className="h-1.5 w-full bg-white/[0.06] rounded-full overflow-hidden">
+                            <div className="h-full bg-gradient-to-r from-emerald-500 to-teal-400" style={{ width: `${progress}%` }} />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <a href={`https://tonviewer.com/transaction/${encodeURIComponent(pos.depositTxHash)}`} target="_blank" rel="noreferrer" className="text-slate-500 hover:text-sky-300 inline-flex items-center gap-1">
+                              {L('تراکنش واریز', 'Deposit tx')} <ExternalLink className="w-3 h-3" />
+                            </a>
+                            {pos.status === 'active' && (
+                              <button
+                                type="button"
+                                disabled={!unlocked || pendingPrincipalReq || actionBusyId === `${pos.id}_principal`}
+                                onClick={() => handleRequestWithdrawal(pos, 'principal')}
+                                className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 font-semibold cursor-pointer"
+                              >
+                                {pendingPrincipalReq
+                                  ? L('در صف تسویه', 'Unstake pending')
+                                  : unlocked
+                                    ? L('برداشت اصل سرمایه', 'Unstake')
+                                    : L(`قفل · ${daysLeft} روز`, `Locked · ${daysLeft}d`)}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                  {legacyPending.length > 0 && (
+                    <Notice kind="warn">
+                      {L(
+                        'درخواست برداشت سود قبلی شما هنوز توسط ادمین پرداخت می‌شود؛ بقیه سودها خودکار به حساب صرافی می‌آیند.',
+                        'Your earlier reward withdrawal request is still paid by an admin; all other rewards arrive automatically.',
+                      )}
+                    </Notice>
+                  )}
+                </div>
+              </section>
+
+              {/* ---------- Reward history ---------- */}
+              {user && (
+                <section className={card}>
+                  <div className="flex items-center justify-between px-3 pt-3 pb-2">
+                    <h2 className="text-base font-bold text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-emerald-400" />
+                      {L('سودهای روزانه', 'Daily rewards')}
+                    </h2>
+                    {lastReward && (
+                      <span className="text-xs text-slate-500" dir="ltr">
+                        {L('آخرین', 'Last')} {lastReward.epochDate}
+                      </span>
+                    )}
+                  </div>
+                  <div className="px-1 pb-2">
+                    {myRewardLogs.length === 0 ? (
+                      <div className="px-6 py-8 text-center text-sm text-slate-500">
+                        {L('بعد از اولین توزیع روزانه، سودها اینجا نمایش داده می‌شوند.', 'Rewards show up here after the first daily distribution.')}
+                      </div>
+                    ) : (
+                      myRewardLogs.map((log) => (
+                        <div key={log.id} className="flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/[0.02]">
+                          <span className="w-9 h-9 shrink-0 rounded-full bg-emerald-500/12 text-emerald-400 flex items-center justify-center">
+                            <Coins className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-white">{L('واریز به حساب صرافی', 'Credited to exchange')}</div>
+                            <div className="text-[11px] text-slate-500 font-mono-num" dir="ltr">
+                              {log.epochDate} · {log.dailyRatePercent.toFixed(3)}%
+                            </div>
+                          </div>
+                          <div className="text-sm font-semibold text-emerald-400 font-mono-num" dir="ltr">
+                            +{fmtNum(log.amountPaisa, 4)}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {/* ---------- Network ---------- */}
+              <section className={card}>
+                <div className="flex items-center justify-between px-3 pt-3 pb-2">
+                  <h2 className="text-base font-bold text-white flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-sky-400" />
+                    {L('شبکه', 'Network')}
+                  </h2>
+                </div>
+                <div className="px-2 pb-2 space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className={inner}>
+                      <div className="text-[11px] text-slate-400">{L('قدرت کل شبکه', 'Network power')}</div>
+                      <div className="mt-1 text-base font-bold text-white font-mono-num" dir="ltr">{fmtNum(networkEffectivePower, 0)}</div>
+                    </div>
+                    <div className={inner}>
+                      <div className="text-[11px] text-slate-400">{L('بودجه روزانه', 'Daily emission')}</div>
+                      <div className="mt-1 text-base font-bold text-white font-mono-num" dir="ltr">{fmtNum(dailyEmission, 0)} PAISA</div>
+                    </div>
+                  </div>
+                  {stakingEpochs.length > 0 && (
+                    <div className="divide-y divide-white/[0.04] px-2">
+                      {stakingEpochs.slice(0, 5).map((ep) => (
+                        <div key={ep.id} className="flex items-center justify-between py-2 text-xs font-mono-num" dir="ltr">
+                          <span className="text-slate-400">{ep.epochDate}</span>
+                          <span className="text-slate-300">{fmtNum(ep.dailyEmissionPaisa, 0)} PAISA</span>
+                          <span className="text-emerald-400">{ep.dailyRatePercent.toFixed(3)}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {principalRequests.length > 0 && (
+                    <div className="pt-1 space-y-1.5">
+                      <div className="px-2 text-xs text-slate-400">{L('درخواست‌های برداشت', 'Withdrawal requests')}</div>
+                      {principalRequests.slice(0, 6).map((w) => (
+                        <div key={w.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white/[0.02] text-xs">
+                          <span className="text-slate-300">
+                            {w.kind === 'principal' ? L('اصل سرمایه', 'Principal') : L('سود', 'Reward')}{' '}
+                            <bdi className="font-mono-num text-white">{fmtNum(w.amountPaisa, 2)} PAISA</bdi>
+                          </span>
+                          {w.status === 'pending' ? (
+                            <span className="text-amber-300 inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" /> {L('در انتظار', 'Pending')}
                             </span>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            <button
-                              type="button"
-                              disabled={jvaultSubmitting}
-                              onClick={() => executeJvaultAction('claimRewards', pos.lockPeriodDays)}
-                              className="px-2.5 py-1 bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 rounded cursor-pointer"
-                            >
-                              Claim Rewards
-                            </button>
-                            {Number(pos.stakedHuman) > 0 && (
-                              <button
-                                type="button"
-                                disabled={jvaultSubmitting}
-                                onClick={() =>
-                                  executeJvaultAction('requestUnstake', pos.lockPeriodDays, pos.stakedHuman)
-                                }
-                                className="px-2.5 py-1 bg-slate-800 border border-slate-700 text-slate-200 rounded cursor-pointer"
-                              >
-                                Request Unstake
-                              </button>
-                            )}
-                            {Number(pos.maturedHuman) > 0 && (
-                              <button
-                                type="button"
-                                disabled={jvaultSubmitting}
-                                onClick={() =>
-                                  executeJvaultAction('withdrawUnstaked', pos.lockPeriodDays, pos.maturedHuman)
-                                }
-                                className="px-2.5 py-1 bg-sky-600 text-white rounded cursor-pointer"
-                              >
-                                Withdraw Matured
-                              </button>
-                            )}
-                          </div>
+                          ) : w.status === 'paid' ? (
+                            <span className="text-emerald-400 inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3" /> {L('پرداخت شد', 'Paid')}
+                              {w.payoutTxHash && (
+                                <a href={`https://tonviewer.com/transaction/${encodeURIComponent(w.payoutTxHash)}`} target="_blank" rel="noreferrer" className="text-sky-300">
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-rose-300">{L('رد شد', 'Rejected')}</span>
+                          )}
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
-              </div>
-            ) : (
-              <div className="p-4 bg-[#0B0F19] border border-slate-800 rounded-lg text-xs text-slate-400">
-                {jvaultLoading ? 'Loading live JVault smart contract data...' : 'Select or paste a JVault pool address.'}
-              </div>
-            )}
+              </section>
+            </div>
           </div>
-        </div>
+        ) : (
+          /* ---------- JVault (non-custodial) ---------- */
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
+            <section className={card}>
+              <div className="flex items-center justify-between px-3 pt-3 pb-2">
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-sky-400" />
+                  {L('استخر غیرمتمرکز JVault', 'JVault on-chain pool')}
+                </h2>
+                <button type="button" onClick={loadJvaultPool} className="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.05] text-slate-300 hover:text-white cursor-pointer" aria-label="Refresh">
+                  <RefreshCw className={`w-4 h-4 ${jvaultLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+              <div className="px-2 pb-2 space-y-3">
+                <p className="px-2 text-xs text-slate-400">
+                  {L('استیکینگ مستقیم در قرارداد هوشمند روی شبکه TON؛ دارایی در کنترل خود شماست.', 'Stake directly in a TON smart contract; you keep custody.')}
+                </p>
+                <select
+                  dir="ltr"
+                  value={selectedJvaultAddr}
+                  onChange={(e) => setSelectedJvaultAddr(e.target.value)}
+                  className="w-full px-4 py-3 bg-[#0B0F19] border border-slate-800 rounded-2xl text-sm text-white font-mono-num"
+                >
+                  {configuredJvaultPool && <option value={configuredJvaultPool}>Sepex pool · {shortAddr(configuredJvaultPool)}</option>}
+                  {jvaultDirectory
+                    .filter((p) => p.address !== configuredJvaultPool)
+                    .map((p) => (
+                      <option key={p.address} value={p.address}>
+                        {p.name} ({p.stakedJetton.symbol || 'TON'}) · {p.baseAprPercent != null ? `${p.baseAprPercent}% APR` : 'Live'}
+                      </option>
+                    ))}
+                </select>
+                <div className="flex gap-2">
+                  <input
+                    dir="ltr"
+                    value={customJvaultInput}
+                    onChange={(e) => setCustomJvaultInput(e.target.value)}
+                    placeholder="EQ… pool address"
+                    className="flex-1 min-w-0 px-4 py-2.5 bg-[#0B0F19] border border-slate-800 rounded-2xl text-xs text-white font-mono-num"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => customJvaultInput.trim().length > 10 && setSelectedJvaultAddr(customJvaultInput.trim())}
+                    className="px-4 py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/10 text-xs text-slate-200 font-semibold cursor-pointer"
+                  >
+                    {L('بارگذاری', 'Load')}
+                  </button>
+                </div>
+                {jvaultErr && <Notice kind="error">{jvaultErr}</Notice>}
+
+                {jvaultDetail ? (
+                  <>
+                    <div className={`${inner} flex items-center justify-between gap-3`}>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <TokenIcon symbol={jvaultDetail.stakedJetton.symbol || 'J'} logoUrl={jvaultDetail.stakedJetton.image || jvaultDetail.image || undefined} size={36} />
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-white truncate">{jvaultDetail.name}</div>
+                          <a href={jvaultDetail.url} target="_blank" rel="noreferrer" className="text-[11px] text-sky-300 hover:underline inline-flex items-center gap-1">
+                            {L('قرارداد', 'Contract')} <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      </div>
+                      <div className="text-end" dir="ltr">
+                        <div className="text-[11px] text-slate-400">TVL</div>
+                        <div className="text-sm font-bold text-emerald-400 font-mono-num">
+                          {fmtNum(Number(jvaultDetail.tvlHuman), 2)} {jvaultDetail.stakedJetton.symbol || ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {jvaultDetail.lockPeriods.map((lp) => {
+                        const active = selectedJvaultTier?.days === lp.days;
+                        return (
+                          <button
+                            key={lp.days}
+                            type="button"
+                            onClick={() => setJvaultSelectedLockDays(lp.days)}
+                            className={`p-3 rounded-2xl border text-start cursor-pointer transition-colors ${active ? 'border-sky-500/60 bg-sky-500/10' : 'border-slate-800 bg-[#0B0F19] hover:border-slate-600'}`}
+                          >
+                            <div className="flex items-center justify-between text-xs font-mono-num" dir="ltr">
+                              <span className="font-semibold text-white">{lp.days === 0 ? 'Flexible' : `${lp.days}d`}</span>
+                              <span className="text-sky-300">×{lp.multiplier}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 font-mono-num mt-1" dir="ltr">
+                              {lp.aprPercent != null ? `${lp.aprPercent}% APR` : `TVL ${fmtNum(Number(lp.curTvlHuman), 1)}`}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="p-4 bg-[#0B0F19] rounded-[22px] border border-slate-800/80 focus-within:border-slate-600">
+                      <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                        <span>{L('مقدار', 'Amount')}</span>
+                        <span className="font-mono-num" dir="ltr">
+                          {L('کیف پول', 'Wallet')} {fmtNum(jvaultJettonBal, 4)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3" dir="ltr">
+                        <input
+                          value={jvaultAmount}
+                          onChange={(e) => setJvaultAmount(e.target.value.replace(/[^\d.]/g, ''))}
+                          inputMode="decimal"
+                          className="flex-1 min-w-0 bg-transparent text-3xl font-semibold text-white focus:outline-none font-mono-num"
+                        />
+                        <span className="px-3 py-1.5 rounded-full bg-white/[0.06] text-base font-semibold text-white">{jvaultDetail.stakedJetton.symbol || 'TOKEN'}</span>
+                      </div>
+                    </div>
+                    {selectedJvaultTier && (
+                      <DetailRows
+                        rows={[
+                          [L('کارمزد واریز', 'Deposit fee'), `${selectedJvaultTier.depositCommissionPercent}%`],
+                          [L('کارمزد خروج', 'Unstake fee'), `${selectedJvaultTier.unstakeCommissionPercent}%`],
+                          [L('حداقل', 'Minimum'), <span className="font-mono-num">{jvaultDetail.minDepositHuman}</span>],
+                        ]}
+                      />
+                    )}
+                    {jvaultMsg && <Notice kind="ok">{jvaultMsg}</Notice>}
+                    <PrimaryButton type="button" tone="sky" disabled={jvaultSubmitting || !selectedJvaultTier} onClick={() => executeJvaultAction('stake', selectedJvaultTier?.days ?? 0)}>
+                      {jvaultSubmitting ? L('در حال ارسال…', 'Sending…') : !tonAddress ? L('اتصال کیف پول TON', 'Connect TON wallet') : L('استیک در JVault', 'Stake in JVault')}
+                    </PrimaryButton>
+                  </>
+                ) : (
+                  <div className="px-6 py-8 text-center text-sm text-slate-500">
+                    {jvaultLoading ? L('در حال بارگذاری…', 'Loading…') : L('یک استخر انتخاب کنید.', 'Pick a pool.')}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className={card}>
+              <div className="px-3 pt-3 pb-2">
+                <h2 className="text-base font-bold text-white">{L('پوزیشن‌های JVault من', 'My JVault positions')}</h2>
+              </div>
+              <div className="px-2 pb-2 space-y-2">
+                {!tonAddress ? (
+                  <div className="px-6 py-8 text-center text-sm text-slate-500">{L('کیف پول TON را وصل کنید.', 'Connect your TON wallet.')}</div>
+                ) : jvaultPositions.length === 0 ? (
+                  <div className="px-6 py-8 text-center text-sm text-slate-500">{L('پوزیشنی در این استخر ندارید.', 'No positions in this pool.')}</div>
+                ) : (
+                  jvaultPositions.map((pos) => (
+                    <div key={`${pos.stakeWalletAddress}_${pos.lockPeriodDays}`} className={`${inner} space-y-3`}>
+                      <div className="flex items-center justify-between text-sm font-mono-num" dir="ltr">
+                        <span className="font-semibold text-white">{pos.lockPeriodDays}d</span>
+                        <span className="text-emerald-400">
+                          {pos.stakedHuman} staked · {pos.maturedHuman} matured
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <button type="button" disabled={jvaultSubmitting} onClick={() => executeJvaultAction('claimRewards', pos.lockPeriodDays)} className="px-3 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold cursor-pointer">
+                          {L('دریافت پاداش', 'Claim rewards')}
+                        </button>
+                        {Number(pos.stakedHuman) > 0 && (
+                          <button type="button" disabled={jvaultSubmitting} onClick={() => executeJvaultAction('requestUnstake', pos.lockPeriodDays, pos.stakedHuman)} className="px-3 py-1.5 rounded-full bg-white/[0.06] text-slate-200 font-semibold cursor-pointer">
+                            {L('درخواست خروج', 'Request unstake')}
+                          </button>
+                        )}
+                        {Number(pos.maturedHuman) > 0 && (
+                          <button type="button" disabled={jvaultSubmitting} onClick={() => executeJvaultAction('withdrawUnstaked', pos.lockPeriodDays, pos.maturedHuman)} className="px-3 py-1.5 rounded-full bg-sky-500 text-white font-semibold cursor-pointer">
+                            {L('برداشت', 'Withdraw')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
-import React from "react";
-import { TokenIcon } from "../swap/TokenIcon";
-import { useAssetMeta } from "./assetMeta";
+import React from 'react';
+import { TokenIcon } from '../swap/TokenIcon';
+import { useAssetMeta } from './assetMeta';
 
 /** Horizontal token chips used to pick the asset inside a sheet. */
 export function AssetChips({
@@ -27,17 +27,13 @@ export function AssetChips({
             onClick={() => onChange(c)}
             className={`flex items-center gap-2 shrink-0 ps-1.5 pe-3.5 py-1.5 rounded-full border text-sm font-semibold cursor-pointer transition-colors ${
               active
-                ? "border-emerald-500/60 bg-emerald-500/10 text-white"
-                : "border-slate-800 bg-white/[0.03] text-slate-300 hover:border-slate-600"
+                ? 'border-emerald-500/60 bg-emerald-500/10 text-white'
+                : 'border-slate-800 bg-white/[0.03] text-slate-300 hover:border-slate-600'
             }`}
           >
             <TokenIcon symbol={c} logoUrl={meta.logo(c)} size={24} />
             <span>{c}</span>
-            {h && (
-              <span className="text-xs font-normal text-slate-400 font-mono-num">
-                {h}
-              </span>
-            )}
+            {h && <span className="text-xs font-normal text-slate-400 font-mono-num">{h}</span>}
           </button>
         );
       })}
@@ -88,20 +84,14 @@ export function AmountBox({
       <div className="flex items-center gap-3" dir="ltr">
         <input
           value={value}
-          onChange={(e) => onChange(e.target.value.replace(/[^\d.,]/g, ""))}
+          onChange={(e) => onChange(e.target.value.replace(/[^\d.,]/g, ''))}
           inputMode="decimal"
           placeholder="0"
           className="flex-1 min-w-0 bg-transparent text-3xl font-semibold text-white placeholder:text-slate-600 focus:outline-none font-mono-num"
         />
         <span className="flex items-center gap-2 shrink-0 ps-1.5 pe-3 py-1.5 rounded-full bg-white/[0.06]">
-          <TokenIcon
-            symbol={symbol || "?"}
-            logoUrl={meta.logo(symbol)}
-            size={24}
-          />
-          <span className="text-base font-semibold text-white">
-            {symbol || "—"}
-          </span>
+          <TokenIcon symbol={symbol || '?'} logoUrl={meta.logo(symbol)} size={24} />
+          <span className="text-base font-semibold text-white">{symbol || '—'}</span>
         </span>
       </div>
       {usd && (
@@ -114,11 +104,7 @@ export function AmountBox({
 }
 
 /** Two-column detail rows (fee, you receive, arrival...). */
-export function DetailRows({
-  rows,
-}: {
-  rows: Array<[React.ReactNode, React.ReactNode]>;
-}) {
+export function DetailRows({ rows }: { rows: Array<[React.ReactNode, React.ReactNode]> }) {
   return (
     <div className="px-4 py-3 bg-white/[0.02] border border-slate-800/80 rounded-2xl space-y-2 text-sm">
       {rows.map(([k, v], i) => (

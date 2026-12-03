@@ -14,6 +14,7 @@ import { registerPaymentRoutes } from './server/payments/routes.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { registerCrossChainRoutes } from './server/swap/crossChain.ts';
 import { registerTransferRoutes } from './server/transfers/routes.ts';
+import { registerStakingRewardRoutes, runStakingSettlement } from './server/staking/routes.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
 import { buildStonfiSwapMessages, simulateStonfiSwap, spotPriceInTon } from './server/swap/tonStonfi.ts';
 import {
@@ -356,6 +357,7 @@ export async function createApp() {
   registerSpotRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerCrossChainRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerTransferRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerStakingRewardRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();
 
   // Real TON + ALL Jetton Wallet Balances via Toncenter v2/v3 + TonAPI + STON.fi asset enrichment
@@ -2197,7 +2199,11 @@ export async function createApp() {
         res.status(result.status).json({ error: result.error });
         return;
       }
-      res.json(result);
+      // Pay what is owed into exchange balances (also retries anything a previous run left pending).
+      const rewardSettlement = await runStakingSettlement({ getAdminFirestoreDb, fetchJsonWithTimeout }).catch((err: unknown) => ({
+        error: err instanceof Error ? err.message : String(err),
+      }));
+      res.json({ ...result, rewardSettlement });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Cron distribution failed';
       const isPermDenied = msg.includes('PERMISSION_DENIED') || msg.includes('7 PERMISSION_DENIED');
