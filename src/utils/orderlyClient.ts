@@ -220,7 +220,7 @@ export async function submitOrderlyRegisterAccount(payload: {
     data?: { account_id?: string };
   };
   if (!res.ok || !json.success || !json.data?.account_id) {
-    throw new Error(json.message || 'Orderly register_account failed');
+    throw new Error(json.message || 'Futures account registration failed');
   }
   return json.data.account_id;
 }
@@ -245,7 +245,7 @@ export async function submitOrderlyAddKey(payload: {
   });
   const json = (await res.json()) as { success?: boolean; message?: string };
   if (!res.ok || !json.success) {
-    throw new Error(json.message || 'Orderly add orderly_key failed');
+    throw new Error(json.message || 'Futures trading key registration failed');
   }
 }
 
@@ -273,7 +273,7 @@ export async function signOrderlyRequest(params: {
       ? localStorage.getItem(SECRET_STORAGE_KEY) || sessionStorage.getItem(SECRET_STORAGE_KEY)
       : null;
   if (!secretHex) {
-    throw new Error('Orderly trading key not active. Please re-activate key in Account Bridge.');
+    throw new Error('Futures trading key not active. Please re-activate it in your profile.');
   }
   const { timestamp, message } = buildOrderlySignHeaders(params);
   const sigBytes = await signAsync(new TextEncoder().encode(message), etc.hexToBytes(secretHex));
@@ -294,7 +294,7 @@ export async function fetchOrderlyHoldings(
   publicKeyBase58: string,
 ): Promise<{ holdings: OrderlyHoldingItem[]; authValid: boolean; errorMessage?: string }> {
   if (!accountId || !publicKeyBase58 || !hasStoredOrderlySecret()) {
-    return { holdings: [], authValid: false, errorMessage: 'Orderly trading key not active in browser.' };
+    return { holdings: [], authValid: false, errorMessage: 'Futures trading key not active in this browser.' };
   }
   const path = '/v1/client/holding';
   const headers = await signOrderlyRequest({
@@ -313,7 +313,7 @@ export async function fetchOrderlyHoldings(
     return {
       holdings: [],
       authValid: false,
-      errorMessage: json.message || `Orderly auth rejected (${res.status})`,
+      errorMessage: json.message || `Futures account auth rejected (${res.status})`,
     };
   }
   return { holdings: json.data?.holding || [], authValid: true };

@@ -77,7 +77,7 @@ export function Web3Provider({ children }: { children: React.ReactNode }) {
           projectId: reownProjectId,
           metadata: {
             name: 'Sepex One',
-            description: 'Multi-Chain DeFi Exchange & Orderly Futures Terminal',
+            description: 'Multi-Chain DeFi Exchange & Futures Terminal',
             url: typeof window !== 'undefined' ? window.location.origin : 'https://sepex.one',
             icons: [typeof window !== 'undefined' ? `${window.location.origin}/sepex-icon.svg` : ''],
           },
