@@ -10,6 +10,14 @@ const queryClient = new QueryClient();
 const reownProjectId = (import.meta.env.VITE_REOWN_PROJECT_ID || '').trim();
 export const hasReownProjectId = Boolean(reownProjectId && reownProjectId.length >= 16);
 
+let appKitInstance: { open: () => Promise<unknown> | void } | null = null;
+/** Opens the Reown wallet picker when it is configured; returns false if it is not available. */
+export function openEvmWalletModal(): boolean {
+  if (!appKitInstance) return false;
+  void appKitInstance.open();
+  return true;
+}
+
 const defaultWagmiConfig: Config = createConfig({
   chains: [arbitrum, base, optimism, mainnet, bsc, polygon, avalanche],
   connectors: [injected()],
@@ -63,7 +71,7 @@ export function Web3Provider({ children }: { children: React.ReactNode }) {
           ssr: false,
         });
 
-        createAppKit({
+        appKitInstance = createAppKit({
           adapters: [wagmiAdapter],
           networks: appNetworks,
           projectId: reownProjectId,
