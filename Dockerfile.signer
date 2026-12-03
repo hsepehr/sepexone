@@ -1,0 +1,11 @@
+# Withdrawal signer image (Cloud Run service sepex-signer). Built by scripts/hot-wallet-setup.sh.
+# Not used by the website: Firebase App Hosting builds the site with its own buildpacks.
+FROM node:22-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+COPY server ./server
+COPY db ./db
+# Plain node runs the TypeScript sources directly (Node 22 type stripping); no tsx needed.
+CMD ["node", "server/payments/signerMain.ts"]

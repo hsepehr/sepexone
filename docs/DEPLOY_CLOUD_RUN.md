@@ -61,6 +61,9 @@ the wallet address:
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/hsepehr/sepexone/main/scripts/hot-wallet-setup.sh) ADMIN_TELEGRAM_CHAT_ID
 ```
+- The website never calls the signer (no `SIGNER_URL`, no IAM between them). The signer polls the ledger database
+  (`DATABASE_URL`) and writes a heartbeat there; the admin hot wallet card shows it (running/offline, version, last error).
+- The image is built from `Dockerfile.signer`. Logs: `gcloud run services logs read sepex-signer --region us-west2 --limit 50`.
 - `max-instances=1`: one signer only (the database also allows only one payout in flight).
 - Payouts start **paused**. Fund the wallet from the cold wallet, then press "Turn on payouts" in the admin panel.
   "Emergency stop" there stops new payouts at once.

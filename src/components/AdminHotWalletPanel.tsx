@@ -20,6 +20,8 @@ interface SignerInfo {
   error: string | null;
   address: string;
   addressMatches: boolean;
+  version: string | null;
+  startedAt: string | null;
 }
 interface HotInfo {
   address: string | null;
@@ -202,6 +204,8 @@ function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | null }) 
     paused: L('متوقف توسط ادمین', 'paused by admin'),
     insufficient_funds: L('موجودی کافی نیست، شارژ کنید', 'not enough balance, refill'),
     error: L('خطا', 'error'),
+    started: L('تازه روشن شد', 'just started'),
+    startup_error: L('روشن نمی‌شود (تنظیمات)', 'cannot start (configuration)'),
   };
   return (
     <div className={offline || signer.error || !signer.addressMatches ? 'text-rose-300' : 'text-emerald-300'}>
@@ -210,6 +214,7 @@ function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | null }) 
         {offline ? L(`خاموش (آخرین بار ${ago} پیش)`, `offline (last seen ${ago} ago)`) : L(`روشن (${ago} پیش)`, `running (${ago} ago)`)}
         {' · '}
         {labels[signer.result] || signer.result}
+        {signer.version && <span className="text-slate-500"> · {L('نسخه', 'version')} {signer.version.slice(0, 7)}</span>}
       </p>
       {signer.error && <p className="break-all">{signer.error}</p>}
       {!signer.addressMatches && (

@@ -83,6 +83,8 @@ export interface SignerHeartbeat {
   address: string; // hot wallet the signer is using
   result: string; // last tick result: idle, signed, paused, insufficient_funds, error, ...
   error: string | null; // last error message, if the last loop failed
+  version?: string; // git commit the signer was built from
+  startedAt?: string; // when this signer process started
 }
 
 const HEARTBEAT_KEY = 'signer:heartbeat';
