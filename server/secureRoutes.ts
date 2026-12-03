@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import { Address, beginCell, Cell, toNano } from '@ton/core';
 import { toUnits as jvaultToUnits } from '@jvault/sdk';
 import type { Express, Request, Response } from 'express';
-import { getApp as getAdminApp } from 'firebase-admin/app';
+import { getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, type Firestore as AdminFirestore } from 'firebase-admin/firestore';
 import { getPool, isLedgerConfigured } from './ledger/db.ts';
@@ -274,7 +274,7 @@ async function issueTelegramToken(deps: SecureRouteDeps, tgUser: Record<string, 
   if (photoUrl) claims.tgPhoto = photoUrl;
   let customToken: string;
   try {
-    customToken = await auth.createCustomToken(uid, claims);
+    customToken = await signCustomToken(deps, uid, claims);
   } catch (err) {
     throw new TokenSigningError(err);
   }
@@ -284,6 +284,30 @@ async function issueTelegramToken(deps: SecureRouteDeps, tgUser: Record<string, 
     customToken,
     telegramUser: { id: Number(tgId), username, first_name: cleanText(tgUser.first_name, 64), last_name: cleanText(tgUser.last_name, 64), photo_url: photoUrl },
   };
+}
+
+/**
+ * Signs a Firebase custom token. If the configured signer (FIREBASE_SERVICE_ACCOUNT_EMAIL) is refused,
+ * retries as the service account this server really runs as, which only needs Token Creator on itself.
+ * This covers a signer copied from an older Cloud Run setup (e.g. the default compute account).
+ */
+async function signCustomToken(deps: SecureRouteDeps, uid: string, claims: Record<string, string>): Promise<string> {
+  try {
+    return await adminAuth(deps).createCustomToken(uid, claims);
+  } catch (err) {
+    const msg = String((err as Error)?.message || err);
+    if (!/signBlob|insufficient-permission|Permission .*denied/i.test(msg)) throw err;
+    const runtime = await runtimeServiceAccount();
+    const configured = (process.env.FIREBASE_SERVICE_ACCOUNT_EMAIL || '').trim();
+    if (!runtime || runtime === configured) throw err;
+    const name = 'runtime-signer';
+    const base = getAdminApp();
+    const app =
+      getAdminApps().find((a) => a.name === name) ||
+      initializeAdminApp({ projectId: base.options.projectId, credential: base.options.credential, serviceAccountId: runtime }, name);
+    console.warn(`[auth/telegram] signer ${configured || '(auto)'} refused; signing as runtime account ${runtime}`);
+    return getAdminAuth(app).createCustomToken(uid, claims);
+  }
 }
 
 class TokenSigningError extends Error {
@@ -332,7 +356,9 @@ async function sendTelegramError(res: Response, err: unknown) {
     hint = 'The IAM Service Account Credentials API is disabled.';
   } else if (/signBlob|serviceAccountTokenCreator|iam\.serviceAccounts|Permission .*denied|insufficient-permission/i.test(msg)) {
     code = 'token_signing_denied';
-    hint = `${runtime} is not allowed to sign as ${signer} (needs Service Account Token Creator on ${signer}).`;
+    hint = `${runtime} may not sign login tokens. Give ${runtime} the Service Account Token Creator role on itself${
+      signer !== runtime && signer !== '(auto)' ? ` (or on ${signer})` : ''
+    }, then wait a few minutes.`;
   } else if (/credential|client_email|private key/i.test(msg)) {
     code = 'no_service_account';
     hint = 'The server has no service account to sign login tokens.';
