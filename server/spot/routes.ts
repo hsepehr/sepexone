@@ -6,6 +6,7 @@ import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import {
   createAsset,
   createMarket,
+  deleteAsset,
   getPoolAdmin,
   listAssetsAdmin,
   movePoolInventory,
@@ -334,6 +335,16 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       res.json(await updateAsset(String(req.params.code).toUpperCase(), req.body || {}, admin.uid));
     } catch (err) {
       fail(res, err, 'Could not update asset');
+    }
+  });
+
+  app.delete('/api/admin/spot/assets/:code', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      res.json(await deleteAsset(String(req.params.code), admin.uid));
+    } catch (err) {
+      fail(res, err, 'Could not delete asset');
     }
   });
 

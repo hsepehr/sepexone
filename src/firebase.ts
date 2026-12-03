@@ -136,3 +136,20 @@ export async function authedPatch<T = Record<string, unknown>>(
   }
   return { ok: res.ok, status: res.status, data };
 }
+
+/** DELETE on our own API with the signed-in user's Firebase ID token. */
+export async function authedDelete<T = Record<string, unknown>>(
+  url: string,
+): Promise<{ ok: boolean; status: number; data: T & { error?: string } }> {
+  const current = auth.currentUser;
+  if (!current) throw new Error('Please sign in first.');
+  const idToken = await current.getIdToken();
+  const res = await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${idToken}` } });
+  let data = {} as T & { error?: string };
+  try {
+    data = (await res.json()) as T & { error?: string };
+  } catch {
+    // non-JSON error body
+  }
+  return { ok: res.ok, status: res.status, data };
+}

@@ -29,7 +29,7 @@ function getTonClient(): Client {
 }
 
 export function isTonNative(addr: string): boolean {
-  return addr === TON_NATIVE_ADDRESS || addr.toLowerCase() === 'ton';
+  return addr === TON_NATIVE_ADDRESS || ['ton', 'gram'].includes(addr.toLowerCase());
 }
 
 export async function simulateStonfiSwap(params: {

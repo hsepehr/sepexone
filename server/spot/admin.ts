@@ -55,6 +55,29 @@ export async function createAsset(input: NewAssetInput, adminUid: string, pool: 
   } catch {
     throw new SpotError(400, 'Invalid jetton master address');
   }
+  // Re-adding a deleted (delisted) token with the same contract and decimals restores it.
+  const prev = await pool.query<{ decimals: number; contract_address: string | null; delisted_at: Date | null }>(
+    'SELECT decimals, contract_address, delisted_at FROM assets WHERE code = $1',
+    [code],
+  );
+  if (prev.rowCount && prev.rows[0].delisted_at) {
+    const p = prev.rows[0];
+    const sameContract = (() => {
+      try {
+        return !!p.contract_address && Address.parse(p.contract_address).equals(Address.parse(contract));
+      } catch {
+        return false;
+      }
+    })();
+    if (p.decimals !== decimals || !sameContract) {
+      throw new SpotError(409, `${code} was used before with another contract or decimals; pick another code`);
+    }
+    await pool.query(
+      `UPDATE assets SET delisted_at = NULL, is_active = true, name = $2, updated_by = $3 WHERE code = $1`,
+      [code, name, adminUid],
+    );
+    return { code, restored: true };
+  }
   try {
     const r = await pool.query(
       `INSERT INTO assets (code, name, chain, decimals, contract_address, updated_by)
@@ -112,9 +135,130 @@ export async function listAssetsAdmin(pool: pg.Pool = getPool()) {
     `SELECT code, name, chain, decimals, contract_address, is_active, deposits_enabled, withdrawals_enabled,
             min_deposit::text, min_withdrawal::text, withdrawal_fee::text, daily_withdrawal_cap::text,
             auto_approve_max::text, hot_daily_cap::text, hot_low_balance::text, updated_by
-       FROM assets ORDER BY code`,
+       FROM assets WHERE delisted_at IS NULL ORDER BY code`,
   );
   return r.rows;
+}
+
+/** The TON network's native coin listing that other native listings are merged into. */
+export const NATIVE_CODE = 'GRAM';
+
+export interface DeleteAssetResult {
+  code: string;
+  /** 'deleted': the row is gone (never used). 'delisted': hidden and switched off, history kept. */
+  mode: 'deleted' | 'delisted';
+  /** accounts moved to GRAM when a legacy native listing (e.g. TON) was removed */
+  merged: number;
+  marketsHidden: string[];
+}
+
+/**
+ * Admin "Delete token". Refuses while anything still depends on the token:
+ *  - a market using it that is not halted (halting cancels its orders and unlocks the funds first),
+ *  - any user balance (available, locked or staked) or open order,
+ *  - a withdrawal that is not finished,
+ *  - tokens held by the virtual pool or the market-maker bot (move them out first).
+ * A legacy duplicate of the native coin (TON) first has its balances moved to GRAM.
+ * A token that was never used is deleted for real; otherwise it is delisted so the ledger history
+ * that mentions it stays valid. Re-adding the same code + contract later restores it.
+ */
+export async function deleteAsset(codeIn: string, adminUid: string, pool: pg.Pool = getPool()): Promise<DeleteAssetResult> {
+  const code = String(codeIn || '').trim().toUpperCase();
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const a = await c.query<{ contract_address: string | null; decimals: number; delisted_at: Date | null }>(
+      'SELECT contract_address, decimals, delisted_at FROM assets WHERE code = $1 FOR UPDATE',
+      [code],
+    );
+    if (!a.rowCount || a.rows[0].delisted_at) throw new SpotError(404, `Unknown token ${code}`);
+    if (code === NATIVE_CODE) throw new SpotError(400, 'GRAM is the native coin of the TON network and cannot be deleted');
+
+    const markets = await c.query<{ symbol: string; status: string }>(
+      'SELECT symbol, status FROM markets WHERE $1 IN (base_asset, quote_asset) ORDER BY symbol',
+      [code],
+    );
+    const live = markets.rows.filter((m) => m.status !== 'halted').map((m) => m.symbol);
+    if (live.length) throw new SpotError(409, `Halt these markets first (that cancels their orders): ${live.join(', ')}`);
+    const openOrders = await c.query(
+      `SELECT 1 FROM orders o JOIN markets m ON m.symbol = o.market
+        WHERE o.status IN ('open', 'partially_filled') AND $1 IN (m.base_asset, m.quote_asset) LIMIT 1`,
+      [code],
+    );
+    if (openOrders.rowCount) throw new SpotError(409, 'This token still has open orders; halt its markets first');
+    const pendingWd = await c.query(
+      `SELECT count(*)::int AS n FROM withdrawals WHERE asset = $1 AND status NOT IN ('completed', 'cancelled', 'rejected')`,
+      [code],
+    );
+    if (pendingWd.rows[0].n > 0) {
+      throw new SpotError(409, `${pendingWd.rows[0].n} withdrawal(s) of ${code} are not finished; complete or reject them first`);
+    }
+
+    // A second listing of the native coin (legacy TON): move its balances to GRAM first.
+    let merged = 0;
+    const isNativeDup =
+      a.rows[0].decimals === 9 &&
+      (() => {
+        const ca = a.rows[0].contract_address?.trim();
+        if (!ca) return true;
+        try {
+          return Address.parse(ca).toRawString() === '0:' + '0'.repeat(64);
+        } catch {
+          return false;
+        }
+      })();
+    if (isNativeDup) {
+      const g = await c.query('SELECT 1 FROM assets WHERE code = $1 AND decimals = 9 AND delisted_at IS NULL', [NATIVE_CODE]);
+      if (!g.rowCount) throw new SpotError(409, 'List GRAM first: balances of the native coin are moved to it');
+      const m = await c.query<{ n: number }>('SELECT merge_asset_balances($1, $2, $3) AS n', [code, NATIVE_CODE, `admin:${adminUid}`]);
+      merged = m.rows[0].n;
+    }
+
+    const held = await c.query<{ owner_type: string; owner_id: string; total: string }>(
+      `SELECT owner_type, owner_id, sum(balance)::text AS total FROM accounts
+        WHERE asset = $1 AND balance <> 0
+          AND (owner_type = 'user' OR owner_id = 'market_maker' OR owner_id LIKE 'amm:%' OR owner_id = 'staking_rewards_pool')
+        GROUP BY owner_type, owner_id ORDER BY owner_type, owner_id`,
+      [code],
+    );
+    if (held.rowCount) {
+      const users = held.rows.filter((h) => h.owner_type === 'user').length;
+      const sys = held.rows.filter((h) => h.owner_type !== 'user').map((h) => h.owner_id);
+      const parts: string[] = [];
+      if (users) parts.push(`${users} user(s) still hold ${code}`);
+      if (sys.length) parts.push(`${sys.join(', ')} still hold ${code}; move it out first`);
+      throw new SpotError(409, `Cannot delete ${code}: ${parts.join('; ')}`);
+    }
+
+    const refs = await c.query<{ used: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM accounts WHERE asset = $1)
+           OR EXISTS (SELECT 1 FROM chain_deposits WHERE asset = $1)
+           OR EXISTS (SELECT 1 FROM withdrawals WHERE asset = $1)
+           OR EXISTS (SELECT 1 FROM markets WHERE $1 IN (base_asset, quote_asset)) AS used`,
+      [code],
+    );
+    let mode: DeleteAssetResult['mode'];
+    if (!refs.rows[0].used) {
+      await c.query(`SELECT set_config('sepex.asset_delete', 'on', true), set_config('sepex.actor', $1, true)`, [adminUid]);
+      await c.query('DELETE FROM assets WHERE code = $1', [code]);
+      mode = 'deleted';
+    } else {
+      await c.query(
+        `UPDATE assets SET delisted_at = now(), is_active = false, deposits_enabled = false, withdrawals_enabled = false,
+                           updated_by = $2
+          WHERE code = $1`,
+        [code, adminUid],
+      );
+      mode = 'delisted';
+    }
+    await c.query('COMMIT');
+    return { code, mode, merged, marketsHidden: markets.rows.map((m) => m.symbol) };
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    c.release();
+  }
 }
 
 export interface NewMarketInput {
