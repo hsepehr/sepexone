@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { WalletConnectorContext, type WalletConnectorContextState, type WalletState } from '@orderly.network/hooks';
 import { ChainNamespace } from '@orderly.network/types';
+import { toast } from '@orderly.network/ui';
 import { useConnection, useDisconnect, useSwitchChain } from 'wagmi';
 
 /**
@@ -15,7 +16,7 @@ export function WagmiWalletConnector({
   onRequestConnect: () => void;
   children: React.ReactNode;
 }) {
-  const { address, connector, chainId, status } = useConnection();
+  const { address, connector, chainId, status, isConnected } = useConnection();
   const { disconnectAsync } = useDisconnect();
   const { switchChainAsync, chains, isPending: settingChain } = useSwitchChain();
   const [provider, setProvider] = useState<unknown>(null);
@@ -23,7 +24,7 @@ export function WagmiWalletConnector({
   useEffect(() => {
     let cancelled = false;
     setProvider(null);
-    if (!connector || !address) return;
+    if (!connector || !address || !isConnected) return;
     connector
       .getProvider()
       .then((p) => {
@@ -35,10 +36,10 @@ export function WagmiWalletConnector({
     return () => {
       cancelled = true;
     };
-  }, [connector, address]);
+  }, [connector, address, isConnected]);
 
   const wallet = useMemo<WalletState | null>(() => {
-    if (!address || !connector || !provider || !chainId) return null;
+    if (!isConnected || !address || !connector || !provider || !chainId) return null;
     return {
       label: connector.name,
       icon: connector.icon ?? '',
@@ -46,7 +47,7 @@ export function WagmiWalletConnector({
       accounts: [{ address }],
       chains: [{ id: chainId, namespace: ChainNamespace.evm }],
     };
-  }, [address, connector, provider, chainId]);
+  }, [isConnected, address, connector, provider, chainId]);
 
   const connect = useCallback(async (options?: { autoSelect?: { disableModals?: boolean } }) => {
     // Orderly calls connect() with disableModals to restore a session silently; wagmi reconnects on its own.
@@ -56,17 +57,32 @@ export function WagmiWalletConnector({
   }, [wallet, onRequestConnect]);
 
   const disconnect = useCallback(async () => {
-    await disconnectAsync();
+    try {
+      await disconnectAsync();
+    } catch (err) {
+      console.warn('wallet disconnect failed', err);
+    }
     return [];
   }, [disconnectAsync]);
 
   const setChain = useCallback(
     async ({ chainId: next }: { chainId: string | number }) => {
       const id = typeof next === 'string' ? Number.parseInt(next, next.startsWith('0x') ? 16 : 10) : next;
-      await switchChainAsync({ chainId: id });
-      return true;
+      if (!isConnected) {
+        onRequestConnect();
+        return false;
+      }
+      if (id === chainId) return true;
+      try {
+        await switchChainAsync({ chainId: id });
+        return true;
+      } catch (err) {
+        // wagmi's raw messages end with "Version: @wagmi/core@x.y" and docs links; show the short one.
+        toast.error(walletErrorMessage(err));
+        return false;
+      }
     },
-    [switchChainAsync],
+    [isConnected, chainId, switchChainAsync, onRequestConnect],
   );
 
   const value = useMemo<WalletConnectorContextState>(
@@ -85,4 +101,15 @@ export function WagmiWalletConnector({
   );
 
   return <WalletConnectorContext.Provider value={value}>{children}</WalletConnectorContext.Provider>;
+}
+
+function walletErrorMessage(err: unknown): string {
+  const e = err as { shortMessage?: string; message?: string; name?: string } | null;
+  if (e?.name === 'UserRejectedRequestError' || /reject|denied|cancel/i.test(e?.message ?? '')) {
+    return 'Request cancelled in the wallet.';
+  }
+  if (/not configured|unsupported chain|unrecognized chain|4902/i.test(e?.message ?? '')) {
+    return 'Your wallet does not support this network. Add it in the wallet or pick another network.';
+  }
+  return (e?.shortMessage || e?.message?.split('\n')[0] || 'Could not switch network.').trim();
 }

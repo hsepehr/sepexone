@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { LocaleProvider, type LocaleCode } from '@orderly.network/i18n';
 import { OrderlyAppProvider } from '@orderly.network/react-app';
-import { TradingPage } from '@orderly.network/trading';
+import { BottomNavBarWidget, TradingPage } from '@orderly.network/trading';
+import { useMediaQuery } from '@orderly.network/hooks';
 import type { NetworkId } from '@orderly.network/types';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { FuturesLoading } from './FuturesLoading';
@@ -94,9 +95,50 @@ export default function OrderlyFutures() {
                 locale: (locale === 'fa' ? 'fa' : 'en') as 'en',
               }}
             />
+            <MobileAccountBar />
           </OrderlyAppProvider>
         </WagmiWalletConnector>
       </LocaleProvider>
     </div>
+  );
+}
+
+/** Height of the site's own fixed mobile tab bar (0 when it is hidden, from 768px up). */
+function useSiteNavHeight() {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const nav = document.querySelector<HTMLElement>('[data-mobile-nav]');
+    if (!nav) return;
+    // offsetParent is always null for fixed elements, so check display instead.
+    const update = () => setHeight(getComputedStyle(nav).display === 'none' ? 0 : nav.offsetHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(nav);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+  return height;
+}
+
+/**
+ * On phones and tablets the SDK leaves the account bar to the host page (Orderly's own
+ * sites put it in their layout). It holds Connect wallet / Create account / Enable
+ * trading, the balance, Deposit and the chain switch, so without it nobody can start
+ * trading on mobile. It sits just above the site's tab bar.
+ */
+function MobileAccountBar() {
+  const isMobile = useMediaQuery('(max-width: 1023.98px)');
+  const navHeight = useSiteNavHeight();
+  if (!isMobile) return null;
+  return (
+    <>
+      <div aria-hidden style={{ height: 64 }} />
+      <div className="fixed inset-x-0 z-30" style={{ bottom: navHeight }}>
+        <BottomNavBarWidget />
+      </div>
+    </>
   );
 }

@@ -139,6 +139,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
       {/* Fixed Mobile Bottom Navigation (sibling outside <header> so backdrop-filter never traps fixed positioning) */}
       <nav
         aria-label="Mobile Navigation"
+        data-mobile-nav
         className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-slate-800 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid ${
           navItems.length >= 7 ? 'grid-cols-7' : navItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'
         } gap-0.5`}
