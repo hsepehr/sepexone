@@ -63,6 +63,8 @@ fi
 echo "     App Hosting runs as: $RUNTIME_SA"
 if [ "$RUNTIME_SA" != "$SA" ]; then
   gcloud iam service-accounts add-iam-policy-binding "$SA" --member="serviceAccount:$RUNTIME_SA" --role=roles/iam.serviceAccountTokenCreator >/dev/null
+  # The server falls back to signing as itself, so it also needs Token Creator on its own account.
+  gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_SA" --member="serviceAccount:$RUNTIME_SA" --role=roles/iam.serviceAccountTokenCreator >/dev/null
   gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$RUNTIME_SA" --role=roles/datastore.user --condition=None >/dev/null
 fi
 # Telegram login: token signing goes through the IAM Credentials API, and the Firebase Auth admin role
