@@ -27,9 +27,34 @@ export const EVM_SWAP_CHAINS = [
   { id: 1, name: 'Ethereum', short: 'ETH', tw: 'ethereum' },
 ] as const;
 
+/** Chains for cross-chain swaps (0x Cross-Chain API): the swap chains plus Polygon and Avalanche. */
+export const XCHAIN_CHAINS: ReadonlyArray<{ id: number; name: string; short: string; tw: string; native: string }> = [
+  { id: 56, name: 'BNB Chain', short: 'BSC', tw: 'smartchain', native: 'BNB' },
+  { id: 42161, name: 'Arbitrum', short: 'ARB', tw: 'arbitrum', native: 'ETH' },
+  { id: 8453, name: 'Base', short: 'BASE', tw: 'base', native: 'ETH' },
+  { id: 10, name: 'Optimism', short: 'OP', tw: 'optimism', native: 'ETH' },
+  { id: 1, name: 'Ethereum', short: 'ETH', tw: 'ethereum', native: 'ETH' },
+  { id: 137, name: 'Polygon', short: 'POL', tw: 'polygon', native: 'POL' },
+  { id: 43114, name: 'Avalanche', short: 'AVAX', tw: 'avalanchec', native: 'AVAX' },
+];
+
+/** Block explorer for a transaction hash. */
+export function explorerTx(chainId: number, hash: string): string {
+  const host: Record<number, string> = {
+    1: 'etherscan.io',
+    10: 'optimistic.etherscan.io',
+    56: 'bscscan.com',
+    137: 'polygonscan.com',
+    8453: 'basescan.org',
+    42161: 'arbiscan.io',
+    43114: 'snowtrace.io',
+  };
+  return host[chainId] ? `https://${host[chainId]}/tx/${hash}` : '';
+}
+
 export function chainLogo(chainId: number | 'TON'): string {
   if (chainId === 'TON') return `${TW}/ton/info/logo.png`;
-  const c = EVM_SWAP_CHAINS.find((x) => x.id === chainId);
+  const c = XCHAIN_CHAINS.find((x) => x.id === chainId);
   return c ? `${TW}/${c.tw}/info/logo.png` : '';
 }
 
@@ -39,11 +64,12 @@ export function guessLogo(chain: 'TON' | 'EVM', address: string, chainId?: numbe
     if (address === TON_NATIVE) return `${TW}/ton/info/logo.png`;
     return `${TW}/ton/assets/${address}/logo.png`;
   }
-  const c = EVM_SWAP_CHAINS.find((x) => x.id === chainId);
+  const c = XCHAIN_CHAINS.find((x) => x.id === chainId);
   if (!c) return '';
   if (address.toLowerCase() === EVM_NATIVE) {
     // L2s use ETH as their native coin.
-    return c.id === 56 ? `${TW}/smartchain/info/logo.png` : `${TW}/ethereum/info/logo.png`;
+    if (c.native === 'ETH') return `${TW}/ethereum/info/logo.png`;
+    return `${TW}/${c.tw}/info/logo.png`;
   }
   try {
     return `${TW}/${c.tw}/assets/${getAddress(address)}/logo.png`;
@@ -111,6 +137,20 @@ export const DEFAULT_EVM_ASSETS_BY_CHAIN: Record<number, SwapAsset[]> = {
     evm(1, '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', 'USDC', 'USD Coin', 6),
     evm(1, '0xdAC17F958D2ee523a2206206994597C13D831ec7', 'USDT', 'Tether USD', 6),
     evm(1, '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', 'WBTC', 'Wrapped BTC', 8),
+  ],
+  // Cross-chain only (not in the same-chain swap network list).
+  137: [
+    evm(137, EVM_NATIVE, 'POL', 'Polygon', 18),
+    evm(137, '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', 'USDC', 'USD Coin', 6),
+    evm(137, '0xc2132D05D31c914a87C6611C10748AEb04B58e8F', 'USDT', 'Tether USD', 6),
+    evm(137, '0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619', 'WETH', 'Wrapped Ether', 18),
+    evm(137, '0x1BFD67037B42Cf73acF2047067bd4F2C47D9BfD6', 'WBTC', 'Wrapped BTC', 8),
+  ],
+  43114: [
+    evm(43114, EVM_NATIVE, 'AVAX', 'Avalanche', 18),
+    evm(43114, '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', 'USDC', 'USD Coin', 6),
+    evm(43114, '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', 'USDT', 'Tether USD', 6),
+    evm(43114, '0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB', 'WETH.e', 'Wrapped Ether', 18),
   ],
 };
 

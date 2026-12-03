@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownUp, ChevronDown, RefreshCw, Settings2, Wallet } from 'lucide-react';
+import { ArrowDownUp, ChevronDown, RefreshCw, Settings2, Shuffle, Wallet } from 'lucide-react';
 import { useTonConnectUI } from '@tonconnect/ui-react';
 import { useAccount, usePublicClient, useSendTransaction, useSignTypedData, useSwitchChain, useWriteContract } from 'wagmi';
 import { erc20Abi, parseSignature, parseUnits } from 'viem';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { TokenIcon } from './swap/TokenIcon';
 import { TokenPickerModal, type PickerRow } from './swap/TokenPickerModal';
+import { CrossChainSwap } from './swap/CrossChainSwap';
 import {
   DEFAULT_EVM_ASSETS_BY_CHAIN,
   DEFAULT_TON_ASSETS,
@@ -72,6 +73,7 @@ const L = {
     gaslessFailed: (r: string) => `سواپ بدون گاز انجام نشد (${r}). دوباره امتحان کنید.`,
     gaslessNote: 'بدون نیاز به BNB/ETH؛ کارمزد شبکه از همین توکن کم می‌شود',
     waitQuote: 'منتظر قیمت زنده بمانید.',
+    crossChain: 'بین‌شبکه‌ای',
   },
   en: {
     swap: 'Swap',
@@ -101,6 +103,7 @@ const L = {
     gaslessFailed: (r: string) => `The gasless swap did not go through (${r}). Please try again.`,
     gaslessNote: 'No BNB/ETH needed; the network fee is taken from this token',
     waitQuote: 'Wait for a live quote.',
+    crossChain: 'Cross-chain',
   },
 };
 
@@ -139,6 +142,15 @@ export function SwapView() {
   const { signTypedDataAsync } = useSignTypedData();
 
   const [chain, setChain] = useState<'TON' | 'EVM'>('TON');
+  // Cross-chain mode (0x Cross-Chain API): EVM chain A -> EVM chain B, its own card below.
+  const [xchain, setXchain] = useState(false);
+  const [xchainEnabled, setXchainEnabled] = useState(false);
+  useEffect(() => {
+    fetch('/api/swap/xchain/config')
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d: { enabled?: boolean }) => setXchainEnabled(Boolean(d.enabled)))
+      .catch(() => {});
+  }, []);
   const [evmChainId, setEvmChainId] = useState<number>(56);
   // Bound to the selected EVM chain: the default client follows the wallet's chain at render time,
   // so after a chain switch it could wait for a BSC hash on another network and time out.
@@ -791,9 +803,12 @@ export function SwapView() {
           <div dir="ltr" className="flex items-center gap-1 p-1 bg-[#0d1424]/80 border border-slate-800 rounded-full">
             <button
               type="button"
-              onClick={() => setChain('TON')}
+              onClick={() => {
+                setXchain(false);
+                setChain('TON');
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold cursor-pointer transition-colors ${
-                chain === 'TON' ? 'bg-white/[0.08] text-white' : 'text-slate-400 hover:text-white'
+                chain === 'TON' && !xchain ? 'bg-white/[0.08] text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
               <TokenIcon symbol="TON" logoUrl={chainLogo('TON')} size={18} />
@@ -802,16 +817,22 @@ export function SwapView() {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => (chain === 'EVM' ? setShowChains((v) => !v) : setChain('EVM'))}
+                onClick={() => {
+                  if (chain === 'EVM' && !xchain) setShowChains((v) => !v);
+                  else {
+                    setXchain(false);
+                    setChain('EVM');
+                  }
+                }}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold cursor-pointer transition-colors ${
-                  chain === 'EVM' ? 'bg-white/[0.08] text-white' : 'text-slate-400 hover:text-white'
+                  chain === 'EVM' && !xchain ? 'bg-white/[0.08] text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <TokenIcon symbol={evmChain.short} logoUrl={chainLogo(evmChainId)} size={18} />
-                {chain === 'EVM' ? evmChain.name : 'EVM'}
-                {chain === 'EVM' && <ChevronDown className="w-3.5 h-3.5 text-slate-400" />}
+                {chain === 'EVM' && !xchain ? evmChain.name : 'EVM'}
+                {chain === 'EVM' && !xchain && <ChevronDown className="w-3.5 h-3.5 text-slate-400" />}
               </button>
-              {showChains && chain === 'EVM' && (
+              {showChains && chain === 'EVM' && !xchain && (
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setShowChains(false)} />
                   <div className="absolute z-40 mt-2 left-0 w-52 p-1.5 bg-[#0d1424] border border-slate-800 rounded-2xl shadow-xl shadow-black/50">
@@ -835,8 +856,21 @@ export function SwapView() {
                 </>
               )}
             </div>
+            {xchainEnabled && (
+              <button
+                type="button"
+                onClick={() => setXchain(true)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold cursor-pointer transition-colors ${
+                  xchain ? 'bg-white/[0.08] text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Shuffle className="w-4 h-4" />
+                {tx.crossChain}
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-1">
+            {!xchain && (
             <button
               type="button"
               onClick={() => setRefreshTick((n) => n + 1)}
@@ -845,6 +879,7 @@ export function SwapView() {
             >
               <RefreshCw className={`w-[18px] h-[18px] ${quoteLoading ? 'animate-spin text-emerald-400' : ''}`} />
             </button>
+            )}
             <div className="relative">
               <button
                 type="button"
@@ -881,6 +916,10 @@ export function SwapView() {
           </div>
         </div>
 
+        {xchain ? (
+          <CrossChainSwap lang={lang} slippage={slippage} />
+        ) : (
+        <>
         {/* Swap card */}
         <div className="p-2 bg-[#0d1424]/90 backdrop-blur border border-slate-800/90 rounded-[28px] shadow-2xl shadow-black/40">
           {/* Send */}
@@ -1078,6 +1117,8 @@ export function SwapView() {
           <span className="mx-1.5">·</span>
           <span dir="ltr">{chain === 'TON' ? 'Liquidity by STON.fi' : quote?.engine === 'kyber' ? 'Routed by KyberSwap' : 'Routed by 0x'}</span>
         </p>
+        </>
+        )}
       </div>
 
       <TokenPickerModal
