@@ -106,34 +106,58 @@ echo "5/5  Telling the website the hot wallet ADDRESS (not the key)..."
 # App Hosting reads it from sepex-server-env. (The website never calls the signer: no SIGNER_URL is needed.)
 if gcloud secrets describe sepex-server-env >/dev/null 2>&1; then
   gcloud secrets versions access latest --secret sepex-server-env > "$WORK/env.json"
-  # Adds the address and repairs a secret that holds several JSON objects one after another
-  # (it must be ONE object, or the website ignores all of it). Only writes when something changed.
-  if python3 - "$WORK/env.json" "$ADDRESS" <<'PY'
-import json, sys
+  # Adds the address and repairs the secret into ONE JSON object (the website ignores anything else).
+  # Accepts JSON objects and KEY=VALUE lines mixed together; never prints a value.
+  # Exit: 0 = written, 1 = already correct, 2 = unreadable content (left untouched).
+  RC=0
+  python3 - "$WORK/env.json" "$ADDRESS" <<'PY' || RC=$?
+import json, re, sys
 p, addr = sys.argv[1], sys.argv[2]
 text = open(p).read()
-dec, env, i, parts = json.JSONDecoder(), {}, 0, 0
-while True:
-    while i < len(text) and text[i] in " \t\r\n,":
+dec, env, i, json_parts, kv_lines, bad = json.JSONDecoder(), {}, 0, 0, 0, []
+while i < len(text):
+    if text[i] in " \t\r\n,":
         i += 1
-    if i >= len(text):
-        break
-    obj, i = dec.raw_decode(text, i)
-    if isinstance(obj, dict):
-        env.update(obj)  # later values win, like the last line of an .env file
-    parts += 1
-if parts == 1 and env.get("HOT_WALLET_ADDRESS") == addr and "HOT_WALLET_MNEMONIC" not in env:
-    sys.exit(1)  # already correct, nothing to write
+        continue
+    if text[i] == "{":
+        try:
+            obj, i = dec.raw_decode(text, i)
+            if isinstance(obj, dict):
+                env.update(obj)
+                json_parts += 1
+            continue
+        except ValueError:
+            pass
+    end = text.find("\n", i)
+    end = len(text) if end < 0 else end
+    line = text[i:end].strip()
+    m = re.match(r"^(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$", line)
+    if m:
+        v = m.group(2).strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+            v = v[1:-1]
+        env[m.group(1)] = v
+        kv_lines += 1
+    elif line:
+        bad.append(len(line))
+    i = end
+if bad and not env:
+    print(f"     sepex-server-env could not be read ({len(bad)} unknown line(s)); left as is.")
+    sys.exit(2)
+clean = json_parts == 1 and kv_lines == 0 and not bad
+if clean and env.get("HOT_WALLET_ADDRESS") == addr and "HOT_WALLET_MNEMONIC" not in env:
+    sys.exit(1)
 env["HOT_WALLET_ADDRESS"] = addr
 env.pop("HOT_WALLET_MNEMONIC", None)
 json.dump(env, open(p, "w"))
-if parts > 1:
-    print(f"     sepex-server-env held {parts} JSON objects; merged them into one.")
+if not clean:
+    print(f"     repaired sepex-server-env: {json_parts} JSON object(s) + {kv_lines} NAME=value line(s)"
+          f"{f', {len(bad)} unreadable line(s) dropped' if bad else ''} -> one JSON object with {len(env)} settings.")
 PY
-  then
+  if [ "$RC" = 0 ]; then
     gcloud secrets versions add sepex-server-env --data-file="$WORK/env.json" >/dev/null
     echo "     saved; start a new App Hosting rollout so the website reads it."
-  else
+  elif [ "$RC" = 1 ]; then
     echo "     already up to date."
   fi
 fi
