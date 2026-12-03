@@ -436,7 +436,7 @@ export async function updateSettings(input: AdminSettingsInput, adminUid: string
       }
       await client.query(
         `UPDATE internal_transfer_settings
-            SET enabled = coalesce($1, enabled), max_per_day = coalesce($2, max_per_day), updated_by = $3, updated_at = now()
+            SET enabled = coalesce($1::boolean, enabled), max_per_day = coalesce($2::int, max_per_day), updated_by = $3, updated_at = now()
           WHERE id`,
         [typeof input.enabled === 'boolean' ? input.enabled : null, maxPerDay, adminUid],
       );
@@ -456,11 +456,11 @@ export async function updateSettings(input: AdminSettingsInput, adminUid: string
       };
       await client.query(
         `INSERT INTO internal_transfer_assets (asset, enabled, min_amount, daily_cap, updated_by)
-         VALUES ($1, coalesce($2, false), coalesce($3, 0), coalesce($4, 0), $5)
+         VALUES ($1, coalesce($2::boolean, false), coalesce($3::numeric, 0), coalesce($4::numeric, 0), $5)
          ON CONFLICT (asset) DO UPDATE
-           SET enabled = coalesce($2, internal_transfer_assets.enabled),
-               min_amount = coalesce($3, internal_transfer_assets.min_amount),
-               daily_cap = coalesce($4, internal_transfer_assets.daily_cap),
+           SET enabled = coalesce($2::boolean, internal_transfer_assets.enabled),
+               min_amount = coalesce($3::numeric, internal_transfer_assets.min_amount),
+               daily_cap = coalesce($4::numeric, internal_transfer_assets.daily_cap),
                updated_by = $5, updated_at = now()`,
         [code, typeof a.enabled === 'boolean' ? a.enabled : null, units(a.minAmount, 'minimum'), units(a.dailyCap, 'daily cap'), adminUid],
       );

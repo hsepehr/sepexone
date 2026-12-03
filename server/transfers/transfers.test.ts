@@ -192,6 +192,17 @@ describe('transfers', () => {
     assert.equal(await getBalance(userAccount(carol, 'USDT'), pool), 1n * USDT);
   });
 
+  test('admin can save large limits (9-decimal tokens) and assets listed after the migration', async () => {
+    await pool.query(`DELETE FROM internal_transfer_assets WHERE asset = 'PAISA'`); // like a token listed later
+    const s = await updateSettings({ assets: [{ asset: 'PAISA', enabled: true, minAmount: '100', dailyCap: '5000000' }] }, 'admin', pool);
+    const paisa = s.assets.find((a) => a.asset === 'PAISA')!;
+    assert.equal(paisa.enabled, true);
+    assert.equal(paisa.min_amount, (100n * 10n ** 9n).toString());
+    assert.equal(paisa.daily_cap, (5_000_000n * 10n ** 9n).toString());
+    const again = await updateSettings({ assets: [{ asset: 'PAISA', dailyCap: '1000' }] }, 'admin', pool);
+    assert.equal(again.assets.find((a) => a.asset === 'PAISA')!.daily_cap, (1000n * 10n ** 9n).toString());
+  });
+
   test('a disabled recipient cannot receive; history rows are append-only', async () => {
     const dave = addUser({ uid: 'dave', displayName: 'Dave', disabled: true });
     await rejects(
