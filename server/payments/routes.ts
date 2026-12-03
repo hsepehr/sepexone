@@ -147,6 +147,28 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
     }
   });
 
+  // Removes a verified wallet from this account, so it can be verified again later (by this or another account).
+  app.post('/api/wallet/unlink', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const body = req.body as { chain?: unknown; raw?: unknown };
+      const chain = body.chain === 'BSC' ? 'BSC' : 'TON';
+      const raw = typeof body.raw === 'string' ? body.raw.trim() : '';
+      if (!raw || raw.length > 128) throw new WithdrawalError(400, 'Wallet address is required');
+      const del = await getPool().query(
+        chain === 'BSC'
+          ? 'DELETE FROM wallet_links WHERE uid = $1 AND chain = $2 AND lower(address) = lower($3)'
+          : 'DELETE FROM wallet_links WHERE uid = $1 AND chain = $2 AND address = $3',
+        [user.uid, chain, raw],
+      );
+      if (!del.rowCount) throw new WithdrawalError(404, 'This wallet is not linked to your account');
+      res.json({ unlinked: true });
+    } catch (err) {
+      fail(res, err, 'Could not unlink wallet');
+    }
+  });
+
   app.get('/api/wallet/links', async (req, res) => {
     try {
       if (!needLedger(res)) return;
@@ -159,7 +181,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         wallets: r.rows.map((w) => ({
           chain: w.chain,
           raw: w.address,
-          address: Address.parseRaw(w.address).toString({ bounceable: false, urlSafe: true }),
+          address: w.chain === 'TON' ? Address.parseRaw(w.address).toString({ bounceable: false, urlSafe: true }) : w.address,
           verifiedAt: w.verified_at,
         })),
       });

@@ -6,6 +6,9 @@ import {
   Coins,
   Copy,
   Gift,
+  Link2,
+  Loader2,
+  Unlink,
   KeyRound,
   ListChecks,
   LogOut,
@@ -16,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import type { NavSection } from '../types/exchange';
-import { Avatar, GoogleIcon, pick, TelegramIcon } from './account/AccountBits';
+import { Avatar, GoogleIcon, pick, shortAddr, TelegramIcon, TonIcon, EvmIcon } from './account/AccountBits';
 import { SignInButtons, useAccountActions, WalletRow } from './account/AccountSheet';
 import { OrderlyKeyCard } from './account/OrderlyKeyCard';
 
@@ -85,6 +88,185 @@ function Card({ title, icon, children, action }: { title: string; icon: React.Re
       </div>
       {children}
     </section>
+  );
+}
+
+interface VerifiedWallet {
+  chain: string;
+  raw: string;
+  address: string;
+}
+
+/** Wallets proven by signature (used for deposits and fast withdrawals) and wallets saved in the profile. */
+function WalletLinksCard() {
+  const { language, user, profile, liveTonAddress, liveEvmAddress, forgetSavedWallet } = useAuthBridge();
+  const L = (fa: string, en: string) => pick(language, fa, en);
+  const [wallets, setWallets] = useState<VerifiedWallet[]>([]);
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+
+  const load = React.useCallback(async () => {
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/wallet/links', { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      const data = (await res.json()) as { wallets?: VerifiedWallet[] };
+      setWallets(data.wallets || []);
+    } catch {
+      // ledger not configured
+    }
+  }, [user]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const unlink = async (w: VerifiedWallet) => {
+    if (!user) return;
+    if (confirm !== w.raw) {
+      setConfirm(w.raw);
+      return;
+    }
+    setBusy(w.raw);
+    setError('');
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/wallet/unlink', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ chain: w.chain, raw: w.raw }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) setError(data.error || 'Could not unlink wallet');
+      setConfirm('');
+      await load();
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const saved: Array<{ kind: 'ton' | 'evm'; address: string }> = [];
+  if (profile?.tonAddress && profile.tonAddress !== liveTonAddress) saved.push({ kind: 'ton', address: profile.tonAddress });
+  if (profile?.evmAddress && profile.evmAddress !== liveEvmAddress) saved.push({ kind: 'evm', address: profile.evmAddress });
+
+  if (!wallets.length && !saved.length) return null;
+  return (
+    <Card title={L('والت‌های ثبت‌شده در حساب', 'Wallets linked to this account')} icon={<Link2 className="w-4 h-4 text-emerald-400" />}>
+      <p className="text-[11px] text-slate-500 mb-3 leading-relaxed">
+        {L(
+          'والت تأییدشده برای واریز و برداشت سریع استفاده می‌شود و هر والت فقط به یک حساب وصل می‌شود. اگر نمی‌خواهید، حذفش کنید؛ هر وقت خواستید دوباره (در همین یا حساب دیگر) تأیید کنید.',
+          'A verified wallet is used for deposits and fast withdrawals, and belongs to one account only. Unlink it if you no longer want it here; you can verify it again later, on this or another account.',
+        )}
+      </p>
+      {error && <div className="mb-2 p-2.5 rounded-lg bg-rose-950/60 border border-rose-800/70 text-xs text-rose-200">{error}</div>}
+      <div className="space-y-2">
+        {wallets.map((w) => (
+          <div key={w.raw} className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
+            {w.chain === 'TON' ? <TonIcon className="w-6 h-6" /> : <EvmIcon className="w-6 h-6" />}
+            <div className="min-w-0 flex-1">
+              <div dir="ltr" className="text-xs text-white font-mono-num truncate text-start">{shortAddr(w.address, 8, 8)}</div>
+              <div className="text-[10px] text-emerald-400">{L('تأییدشده با امضا', 'Verified by signature')}</div>
+            </div>
+            <button
+              type="button"
+              disabled={busy === w.raw}
+              onClick={() => void unlink(w)}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
+                confirm === w.raw ? 'bg-rose-600 text-white hover:bg-rose-500' : 'bg-slate-800 text-slate-300 hover:text-rose-200'
+              }`}
+            >
+              {busy === w.raw ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unlink className="w-3.5 h-3.5" />}
+              {confirm === w.raw ? L('مطمئنم، حذف کن', 'Yes, unlink') : L('حذف', 'Unlink')}
+            </button>
+          </div>
+        ))}
+        {saved.map((w) => (
+          <div key={w.kind} className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-900/70 border border-slate-800">
+            {w.kind === 'ton' ? <TonIcon className="w-6 h-6" /> : <EvmIcon className="w-6 h-6" />}
+            <div className="min-w-0 flex-1">
+              <div dir="ltr" className="text-xs text-white font-mono-num truncate text-start">{shortAddr(w.address, 8, 8)}</div>
+              <div className="text-[10px] text-slate-500">{L('ذخیره در پروفایل (وصل نیست)', 'Saved in profile (not connected)')}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void forgetSavedWallet(w.kind).catch(() => undefined)}
+              className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs bg-slate-800 text-slate-300 hover:text-rose-200 cursor-pointer"
+            >
+              <Unlink className="w-3.5 h-3.5" />
+              {L('حذف', 'Remove')}
+            </button>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/** Google and Telegram on one account: shows both, with a Link button for the missing one. */
+function SignInMethodsCard() {
+  const { language, user, profile, telegramUser, accountHandle, linkTelegram, linkGoogle } = useAuthBridge();
+  const L = (fa: string, en: string) => pick(language, fa, en);
+  const [busy, setBusy] = useState<'' | 'google' | 'telegram'>('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!user) return null;
+  const isTg = user.uid.startsWith('tg_');
+  const google = user.providerData.find((p) => p.providerId === 'google.com');
+  const tgId = isTg ? user.uid.slice(3) : profile?.telegramId || '';
+  const tgLabel = isTg ? accountHandle : tgId ? (telegramUser?.username ? `@${telegramUser.username}` : `ID ${tgId}`) : '';
+
+  const run = async (kind: 'google' | 'telegram') => {
+    setBusy(kind);
+    setMsg(null);
+    try {
+      const r = kind === 'google' ? await linkGoogle() : await linkTelegram();
+      if (r.message) setMsg({ ok: r.ok, text: r.ok ? L('وصل شد.', 'Linked.') : r.message });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const row = (kind: 'google' | 'telegram', linked: boolean, label: string, canLink: boolean) => (
+    <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-900/70 border border-slate-800">
+      {kind === 'telegram' ? <TelegramIcon className="w-7 h-7" /> : <GoogleIcon className="w-7 h-7" />}
+      <div className="min-w-0 flex-1">
+        <div className="text-sm text-white">{kind === 'telegram' ? 'Telegram' : 'Google'}</div>
+        <div dir="ltr" className="text-xs text-slate-400 truncate text-start">
+          {linked ? label : L('وصل نیست', 'Not linked')}
+        </div>
+      </div>
+      {linked ? (
+        <Check className="w-4 h-4 text-emerald-400" />
+      ) : canLink ? (
+        <button
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => void run(kind)}
+          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-60"
+        >
+          {busy === kind ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
+          {L('وصل کردن', 'Link')}
+        </button>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <Card title={L('روش‌های ورود', 'Sign-in methods')} icon={<ShieldCheck className="w-4 h-4 text-emerald-400" />}>
+      <div className="space-y-2">
+        {row('google', Boolean(google), google?.email || '', isTg)}
+        {row('telegram', Boolean(tgId), tgLabel, !isTg)}
+      </div>
+      <p className="text-[11px] text-slate-500 mt-2.5 leading-relaxed">
+        {L(
+          'با وصل کردن هر دو، ورود با گوگل یا تلگرام هر دو همین حساب را باز می‌کنند.',
+          'Link both and signing in with Google or Telegram opens this same account.',
+        )}
+      </p>
+      {msg && (
+        <div className={`mt-2 p-2.5 rounded-lg text-xs ${msg.ok ? 'bg-emerald-950/60 text-emerald-200' : 'bg-rose-950/60 text-rose-200'}`}>{msg.text}</div>
+      )}
+    </Card>
   );
 }
 
@@ -267,6 +449,8 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
             </div>
           </Card>
 
+          {accountKind === 'member' && <WalletLinksCard />}
+
           {evmAddress && (
             <section className="rounded-2xl bg-[#111827] border border-slate-800">
               <button
@@ -318,20 +502,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
             </div>
           </Card>
 
-          {accountKind === 'member' && (
-            <Card title={L('روش ورود', 'Sign-in method')} icon={<ShieldCheck className="w-4 h-4 text-emerald-400" />}>
-              <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-900/70 border border-slate-800">
-                {signInMethod === 'telegram' ? <TelegramIcon className="w-7 h-7" /> : <GoogleIcon className="w-7 h-7" />}
-                <div className="min-w-0">
-                  <div className="text-sm text-white">{signInMethod === 'telegram' ? 'Telegram' : 'Google'}</div>
-                  <div dir="ltr" className="text-xs text-slate-400 truncate text-start">
-                    {accountHandle}
-                  </div>
-                </div>
-                <Check className="w-4 h-4 text-emerald-400 ms-auto" />
-              </div>
-            </Card>
-          )}
+          {accountKind === 'member' && <SignInMethodsCard />}
         </div>
       </div>
     </div>
