@@ -14,6 +14,7 @@ import {
   updateMarket,
 } from './admin.ts';
 import { depth as ammDepth, loadPool, spotPrice } from './amm.ts';
+import { mmMoveFunds, mmOverview, mmStopAll, mmUpdate } from './marketMaker.ts';
 import {
   cancelAllInMarket,
   cancelOrder,
@@ -410,6 +411,49 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       );
     } catch (err) {
       fail(res, err, 'Could not move pool inventory');
+    }
+  });
+
+  /* ---------- admin: market-maker bot ---------- */
+  app.get('/api/admin/spot/mm', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      await requireAdmin(req, deps);
+      res.json(await mmOverview());
+    } catch (err) {
+      fail(res, err, 'Could not load the market maker');
+    }
+  });
+
+  app.patch('/api/admin/spot/mm', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const { symbol: _s, ...patch } = req.body || {};
+      res.json(await mmUpdate(symbolParam(req), patch, admin.uid));
+    } catch (err) {
+      fail(res, err, 'Could not update the market maker');
+    }
+  });
+
+  app.post('/api/admin/spot/mm/funds', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const b = req.body || {};
+      res.json(await mmMoveFunds(String(b.asset || '').toUpperCase(), String(b.amount || ''), b.direction, admin.uid));
+    } catch (err) {
+      fail(res, err, 'Could not move market maker funds');
+    }
+  });
+
+  app.post('/api/admin/spot/mm/stop', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      res.json(await mmStopAll(admin.uid));
+    } catch (err) {
+      fail(res, err, 'Could not stop the market maker');
     }
   });
 

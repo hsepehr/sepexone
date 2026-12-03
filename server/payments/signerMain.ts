@@ -11,6 +11,7 @@ import { runMigrations } from '../ledger/migrate.ts';
 import { checkLowBalances, telegramNotifier, writeHeartbeat, type SignerHeartbeat } from './hotWallet.ts';
 import { loadHotWallet, signerTick, type HotWallet } from './signer.ts';
 import { promoteDelayed } from './withdrawals.ts';
+import { startMarketMaker } from '../spot/marketMaker.ts';
 
 const VERSION = (process.env.SIGNER_VERSION || 'dev').slice(0, 40);
 const startedAt = new Date().toISOString();
@@ -33,6 +34,9 @@ process.on('SIGTERM', () => (stopping = true));
 
 // ---- startup: retried every minute until it works, never exits on a config error ----
 const pool = getPool(); // throws only when DATABASE_URL is missing: then nothing can be reported anyway
+// Spot market-maker bot: its own loop, independent of the hot wallet (it touches no on-chain funds).
+// It waits quietly until migration 006 is applied; admins switch it on per market in the admin panel.
+const marketMaker = (process.env.MARKET_MAKER || 'on').toLowerCase() === 'off' ? null : startMarketMaker(pool, { version: VERSION });
 let hot: HotWallet | null = null;
 while (!stopping && !hot) {
   try {
@@ -81,5 +85,6 @@ while (!stopping && hot) {
   }
   await sleep(interval);
 }
+await marketMaker?.stop();
 await pool.end();
 process.exit(0);
