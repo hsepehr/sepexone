@@ -7,25 +7,54 @@ dotenv.config();
 // (sepex-server-env, a JSON object {"NAME": "value"}), exposed as SERVER_ENV_JSON. Variables set
 // directly (apphosting.yaml, console, Cloud Run) always win over values from this secret.
 const blob = (process.env.SERVER_ENV_JSON || '').trim();
-/** One JSON object, or several written one after another (merged; later values win). */
+/**
+ * Normally one JSON object. Also accepts several objects and NAME=value lines mixed together
+ * (after manual edits of the secret); later values win. Returns null if nothing readable.
+ */
 export function parseEnvBlob(text: string): Record<string, unknown> | null {
   try {
-    return JSON.parse(text) as Record<string, unknown>;
+    const one = JSON.parse(text) as unknown;
+    if (one && typeof one === 'object' && !Array.isArray(one)) return one as Record<string, unknown>;
   } catch {
-    // fall through: maybe several objects, e.g. "{...}\n{...}" after a manual edit
+    // fall through to the tolerant reader
   }
   const out: Record<string, unknown> = {};
   let found = 0;
-  for (const chunk of text.split(/(?<=\})\s*[\r\n,]+\s*(?=\{)/)) {
-    try {
-      const obj = JSON.parse(chunk) as unknown;
-      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
-        Object.assign(out, obj);
-        found++;
-      }
-    } catch {
-      return null;
+  let i = 0;
+  while (i < text.length) {
+    if (' \t\r\n,'.includes(text[i])) {
+      i++;
+      continue;
     }
+    if (text[i] === '{') {
+      // find the end of this object: try every closing brace until it parses
+      let parsed = false;
+      for (let j = text.indexOf('}', i); j >= 0; j = text.indexOf('}', j + 1)) {
+        try {
+          const obj = JSON.parse(text.slice(i, j + 1)) as unknown;
+          if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+            Object.assign(out, obj);
+            found++;
+          }
+          i = j + 1;
+          parsed = true;
+          break;
+        } catch {
+          // keep looking
+        }
+      }
+      if (parsed) continue;
+    }
+    let end = text.indexOf('\n', i);
+    if (end < 0) end = text.length;
+    const m = /^(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$/.exec(text.slice(i, end).trim());
+    if (m) {
+      let v = m[2].trim();
+      if (v.length >= 2 && v[0] === v[v.length - 1] && (v[0] === '"' || v[0] === "'")) v = v.slice(1, -1);
+      out[m[1]] = v;
+      found++;
+    }
+    i = end;
   }
   return found ? out : null;
 }

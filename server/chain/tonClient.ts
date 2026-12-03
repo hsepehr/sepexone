@@ -37,16 +37,35 @@ export interface V3Transaction {
   };
 }
 
+// Toncenter allows ~1 request/second without an API key and ~10/second with a free one.
+// Requests are spaced accordingly, and a 429 "Ratelimit exceed" is retried with backoff.
+let nextSlot = 0;
+async function waitForSlot(hasKey: boolean): Promise<void> {
+  const gap = hasKey ? 110 : 1100;
+  const now = Date.now();
+  const at = Math.max(now, nextSlot);
+  nextSlot = at + gap;
+  if (at > now) await new Promise((r) => setTimeout(r, at - now));
+}
+
 async function defaultFetchJson(url: string, init?: RequestInit): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12_000);
-  try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`Toncenter ${res.status}: ${text.slice(0, 200)}`);
-    return text ? JSON.parse(text) : {};
-  } finally {
-    clearTimeout(timer);
+  const hasKey = Boolean((init?.headers as Record<string, string> | undefined)?.['X-API-Key']);
+  for (let attempt = 0; ; attempt++) {
+    await waitForSlot(hasKey);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      const text = await res.text();
+      if (res.status === 429 && attempt < 4) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        continue;
+      }
+      if (!res.ok) throw new Error(`Toncenter ${res.status}: ${text.slice(0, 200)}`);
+      return text ? JSON.parse(text) : {};
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 
