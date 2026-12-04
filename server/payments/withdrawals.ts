@@ -12,6 +12,11 @@ import type pg from 'pg';
 import { LedgerError, postTransactionInClient, toLedgerError, userAccount, SYSTEM } from '../ledger/ledger.ts';
 import { getPool } from '../ledger/db.ts';
 import { loadAssets } from './deposits.ts';
+import { normalizeEvmAddress } from '../chain/bscClient.ts';
+import { loadBscListings, ownBscAddresses, toOnchain } from './bsc.ts';
+
+export type Network = 'TON' | 'BSC';
+export const NETWORKS: Network[] = ['TON', 'BSC'];
 
 export const UNVERIFIED_DESTINATION_DELAY_HOURS = 24;
 
@@ -28,6 +33,7 @@ export interface WithdrawalRow {
   public_id: string;
   uid: string;
   asset: string;
+  network: Network;
   amount: string;
   fee: string;
   net_amount: string;
@@ -81,36 +87,74 @@ export interface RequestWithdrawalInput {
   asset: string;
   amount: string; // human units, gross (fee included)
   toAddress: string;
+  network?: Network; // default TON
 }
 
-export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.Pool = getPool()): Promise<WithdrawalRow> {
+/** What a network's listing of an asset allows (amounts in ledger units). */
+interface NetLimits {
+  code: string;
+  decimals: number;
+  withdrawals_enabled: boolean;
+  min_withdrawal: string;
+  withdrawal_fee: string;
+  daily_withdrawal_cap: string;
+  auto_approve_max: string;
+  hot_daily_cap: string;
+  check?: (net: bigint) => void;
+}
+
+async function limitsFor(c: pg.PoolClient, network: Network, code: string): Promise<NetLimits | undefined> {
+  if (network === 'TON') return (await loadAssets(c)).find((a) => a.code === code);
+  const l = (await loadBscListings(c)).find((x) => x.asset === code);
+  if (!l) return undefined;
+  return { ...l, code: l.asset, check: (net) => void toOnchain(net, l) };
+}
+
+/** Validates the destination for the network and returns its stored form (TON raw / lowercase 0x). */
+function parseDestination(network: Network, input: string): { raw: string; ton?: Address } {
+  if (network === 'BSC') {
+    const a = normalizeEvmAddress(input);
+    if (!a || /^0x0{40}$/.test(a)) throw new WithdrawalError(400, 'Invalid BSC (BEP20) address');
+    return { raw: a };
+  }
   let dest: Address;
   try {
-    dest = Address.parse(input.toAddress.trim());
+    dest = Address.parse(input.trim());
   } catch {
     throw new WithdrawalError(400, 'Invalid TON address');
   }
   if (dest.workChain !== 0) throw new WithdrawalError(400, 'Only basechain (workchain 0) addresses are supported');
-  const destRaw = dest.toRawString();
+  return { raw: dest.toRawString(), ton: dest };
+}
+
+export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.Pool = getPool()): Promise<WithdrawalRow> {
+  const network: Network = input.network || 'TON';
+  if (!NETWORKS.includes(network)) throw new WithdrawalError(400, 'Unknown network');
+  const { raw: destRaw, ton: dest } = parseDestination(network, input.toAddress);
 
   try {
     return await withTx(pool, async (c) => {
       // Serialise all withdrawal requests of one user (daily cap must not be raced).
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`wd:${input.uid}`]);
 
-      const asset = (await loadAssets(c)).find((a) => a.code === input.asset);
-      if (!asset || !asset.withdrawals_enabled) throw new WithdrawalError(400, `Withdrawals of ${input.asset} are not enabled`);
+      const asset = await limitsFor(c, network, input.asset);
+      if (!asset || !asset.withdrawals_enabled) throw new WithdrawalError(400, `Withdrawals of ${input.asset} on ${network} are not enabled`);
       const amount = parseAmount(input.amount, asset.decimals);
       const fee = BigInt(asset.withdrawal_fee);
       if (amount < BigInt(asset.min_withdrawal)) throw new WithdrawalError(400, 'Amount is below the minimum withdrawal');
       if (amount <= fee) throw new WithdrawalError(400, 'Amount must be larger than the network fee');
+      asset.check?.(amount - fee);
 
-      const blocked = await c.query('SELECT 1 FROM blocked_addresses WHERE address = $1', [destRaw]);
+      const blocked = await c.query('SELECT 1 FROM blocked_addresses WHERE lower(address) = lower($1)', [destRaw]);
       if (blocked.rowCount) throw new WithdrawalError(400, 'Withdrawals to this address are not allowed');
-      const hot = (process.env.HOT_WALLET_ADDRESS || '').trim();
-      const depositAddr = (process.env.DEPOSIT_TON_ADDRESS || '').trim();
-      for (const own of [hot, depositAddr]) {
-        if (own && Address.parse(own).equals(dest)) throw new WithdrawalError(400, 'Cannot withdraw to an exchange address');
+      if (dest) {
+        const hot = (process.env.HOT_WALLET_ADDRESS || '').trim();
+        const depositAddr = (process.env.DEPOSIT_TON_ADDRESS || '').trim();
+        for (const own of [hot, depositAddr]) {
+          if (own && Address.parse(own).equals(dest)) throw new WithdrawalError(400, 'Cannot withdraw to an exchange address');
+        }
+      } else if ((await ownBscAddresses(c)).includes(destRaw)) {
+        throw new WithdrawalError(400, 'Cannot withdraw to an exchange address');
       }
 
       const used = await c.query<{ total: string }>(
@@ -125,20 +169,21 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
 
       const verified = await c.query('SELECT 1 FROM wallet_links WHERE uid = $1 AND chain = $2 AND address = $3', [
         input.uid,
-        'TON',
+        network,
         destRaw,
       ]);
       const toVerified = Boolean(verified.rowCount);
-      const auto = toVerified && (await autoApprovable(c, asset.code, amount - fee, amount, asset.auto_approve_max, asset.hot_daily_cap));
+      const auto =
+        toVerified && (await autoApprovable(c, asset.code, amount - fee, amount, asset.auto_approve_max, asset.hot_daily_cap, network));
       const status = !toVerified ? 'pending_delay' : auto ? 'approved' : 'review';
       const availableAt = toVerified ? new Date() : new Date(Date.now() + UNVERIFIED_DESTINATION_DELAY_HOURS * 3600_000);
 
       const publicId = `W${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       const row = await c.query<WithdrawalRow>(
-        `INSERT INTO withdrawals (public_id, uid, asset, amount, fee, net_amount, to_address, to_verified, status, available_at, auto_approved_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+        `INSERT INTO withdrawals (public_id, uid, asset, amount, fee, net_amount, to_address, to_verified, status, available_at, auto_approved_at, network)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
         [publicId, input.uid, asset.code, amount.toString(), fee.toString(), (amount - fee).toString(), destRaw, toVerified, status, availableAt,
-         status === 'approved' ? new Date() : null],
+         status === 'approved' ? new Date() : null, network],
       );
       const w = row.rows[0];
       await addEvent(c, w.id, null, status, input.uid);
@@ -227,6 +272,7 @@ export async function adminDecide(
  *  - the withdrawal is at most `auto_approve_max` (gross), and
  *  - everything auto-approved for this asset in the last 24h, ALL users together, plus this
  *    payout stays within `hot_daily_cap` (net, what actually leaves the hot wallet).
+ * Each network has its own hot wallet, so the 24h sum is per asset AND network.
  * Takes a per-asset lock so parallel requests from different users cannot overshoot the cap.
  */
 export async function autoApprovable(
@@ -236,14 +282,15 @@ export async function autoApprovable(
   gross: bigint,
   autoApproveMax: string | bigint,
   hotDailyCap: string | bigint,
+  network: Network = 'TON',
 ): Promise<boolean> {
   if (gross > BigInt(autoApproveMax) || net > BigInt(hotDailyCap)) return false;
-  await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`wd_hot:${asset}`]);
+  await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`wd_hot:${network}:${asset}`]);
   const used = await c.query<{ total: string }>(
     `SELECT coalesce(sum(net_amount), 0)::text AS total FROM withdrawals
-      WHERE asset = $1 AND auto_approved_at > now() - interval '24 hours'
+      WHERE asset = $1 AND network = $2 AND auto_approved_at > now() - interval '24 hours'
         AND status NOT IN ('cancelled', 'rejected')`,
-    [asset],
+    [asset, network],
   );
   return BigInt(used.rows[0].total) + net <= BigInt(hotDailyCap);
 }
@@ -252,11 +299,15 @@ export async function autoApprovable(
 export async function promoteDelayed(pool: pg.Pool = getPool()): Promise<number> {
   return withTx(pool, async (c) => {
     const due = await c.query<WithdrawalRow & { auto_approve_max: string; hot_daily_cap: string }>(
-      `SELECT w.*, a.auto_approve_max::text, a.hot_daily_cap::text FROM withdrawals w JOIN assets a ON a.code = w.asset
+      `SELECT w.*,
+              (CASE WHEN w.network = 'TON' THEN a.auto_approve_max ELSE coalesce(n.auto_approve_max, 0) END)::text AS auto_approve_max,
+              (CASE WHEN w.network = 'TON' THEN a.hot_daily_cap ELSE coalesce(n.hot_daily_cap, 0) END)::text AS hot_daily_cap
+         FROM withdrawals w JOIN assets a ON a.code = w.asset
+         LEFT JOIN asset_networks n ON n.asset = w.asset AND n.network = w.network
         WHERE w.status = 'pending_delay' AND w.available_at <= now() ORDER BY w.id FOR UPDATE OF w SKIP LOCKED`,
     );
     for (const w of due.rows) {
-      const auto = await autoApprovable(c, w.asset, BigInt(w.net_amount), BigInt(w.amount), w.auto_approve_max, w.hot_daily_cap);
+      const auto = await autoApprovable(c, w.asset, BigInt(w.net_amount), BigInt(w.amount), w.auto_approve_max, w.hot_daily_cap, w.network);
       const next = auto ? 'approved' : 'review';
       await c.query(`UPDATE withdrawals SET status = $2::text, auto_approved_at = CASE WHEN $2::text = 'approved' THEN now() END WHERE id = $1`, [w.id, next]);
       await addEvent(c, w.id, 'pending_delay', next, 'system', 'security delay passed');
@@ -306,10 +357,12 @@ export function publicView(w: WithdrawalRow) {
   return {
     id: w.public_id,
     asset: w.asset,
+    network: w.network || 'TON',
     amount: w.amount,
     fee: w.fee,
     netAmount: w.net_amount,
-    toAddress: Address.parseRaw(w.to_address).toString({ bounceable: false, urlSafe: true }),
+    toAddress:
+      (w.network || 'TON') === 'TON' ? Address.parseRaw(w.to_address).toString({ bounceable: false, urlSafe: true }) : w.to_address,
     toVerified: w.to_verified,
     status: w.status,
     availableAt: w.available_at,

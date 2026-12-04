@@ -6,6 +6,7 @@ interface Row {
   id: string;
   uid: string;
   asset: string;
+  network?: 'TON' | 'BSC';
   amount: string;
   netAmount: string;
   toAddress: string;
@@ -76,12 +77,26 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
           {rows.map((w) => (
             <tr key={w.id} className="border-t border-slate-800 text-slate-200">
               <td className="py-2 font-mono-num">{w.id}</td>
-              <td className="py-2">{w.asset}</td>
+              <td className="py-2">
+                {w.asset}
+                {w.network === 'BSC' && <span className="ms-1 px-1 rounded bg-amber-500/20 text-amber-200 text-[10px]">BSC</span>}
+              </td>
               <td className="py-2 font-mono-num" title={fa ? 'خالص پس از کارمزد' : 'net after fee'}>
                 {formatUnits(w.amount, w.decimals)}
                 <span className="text-slate-500"> ({fa ? 'خالص' : 'net'} {formatUnits(w.netAmount, w.decimals)})</span>
               </td>
-              <td className="py-2 font-mono-num">{w.toAddress.slice(0, 8)}… {w.toVerified ? '✓' : ''}</td>
+              <td className="py-2 font-mono-num">
+                <a
+                  href={w.network === 'BSC' ? `https://bscscan.com/address/${w.toAddress}` : `https://tonviewer.com/${w.toAddress}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-sky-300"
+                  dir="ltr"
+                >
+                  {w.toAddress.slice(0, 8)}…
+                </a>{' '}
+                {w.toVerified ? '✓' : ''}
+              </td>
               <td className="py-2 text-rose-300">{w.error || ''}</td>
               <td className="py-2 text-end space-x-2 whitespace-nowrap">
                 {['review', 'failed', 'pending_delay'].includes(w.status) && (

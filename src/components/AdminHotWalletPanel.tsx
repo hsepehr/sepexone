@@ -180,7 +180,7 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
 }
 
 /** Is the separate signer service running? It writes a heartbeat after every pass (every SIGNER_INTERVAL_MS, default 30 min). */
-function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | null }) {
+export function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | null }) {
   const L = (f: string, e: string) => (fa ? f : e);
   if (!signer) {
     return (
