@@ -22,6 +22,7 @@ interface SignerInfo {
   addressMatches: boolean;
   version: string | null;
   startedAt: string | null;
+  intervalSeconds?: number;
 }
 interface HotInfo {
   address: string | null;
@@ -178,7 +179,7 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
   );
 }
 
-/** Is the separate signer service running? It writes a heartbeat after every loop (every ~10 s). */
+/** Is the separate signer service running? It writes a heartbeat after every pass (every SIGNER_INTERVAL_MS, default 30 min). */
 function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | null }) {
   const L = (f: string, e: string) => (fa ? f : e);
   if (!signer) {
@@ -191,7 +192,10 @@ function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | null }) 
       </p>
     );
   }
-  const offline = signer.secondsAgo > 120;
+  const every = signer.intervalSeconds ?? 10;
+  // A pass can start up to one interval after the last one, plus time for the pass itself.
+  const offline = signer.secondsAgo > every + 300;
+  const everyText = every >= 120 ? L(`هر ${Math.round(every / 60)} دقیقه`, `every ${Math.round(every / 60)} min`) : L(`هر ${every} ثانیه`, `every ${every}s`);
   const ago = signer.secondsAgo < 120 ? `${signer.secondsAgo}s` : signer.secondsAgo < 7200 ? `${Math.round(signer.secondsAgo / 60)}m` : `${Math.round(signer.secondsAgo / 3600)}h`;
   const labels: Record<string, string> = {
     idle: L('آماده، چیزی در صف نیست', 'ready, nothing queued'),
@@ -214,6 +218,7 @@ function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | null }) 
         {offline ? L(`خاموش (آخرین بار ${ago} پیش)`, `offline (last seen ${ago} ago)`) : L(`روشن (${ago} پیش)`, `running (${ago} ago)`)}
         {' · '}
         {labels[signer.result] || signer.result}
+        <span className="text-slate-500"> · {everyText}</span>
         {signer.version && <span className="text-slate-500"> · {L('نسخه', 'version')} {signer.version.slice(0, 7)}</span>}
       </p>
       {signer.error && <p className="break-all">{signer.error}</p>}

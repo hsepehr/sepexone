@@ -44,6 +44,33 @@ export function DepositSheet({
 
   const info = assets.find((a) => a.code === asset);
 
+  // The server scans the deposit address on its own only every 30 minutes (to keep the database asleep), so
+  // after a transfer we ask it to look now, a few times while TON confirms it.
+  const [checking, setChecking] = useState(false);
+  const checkNow = async () => {
+    await authedPost('/api/deposits/check', {}).catch(() => undefined);
+    await funds.load();
+  };
+  const checkSoon = () => {
+    for (const ms of [12_000, 30_000, 60_000, 120_000]) setTimeout(() => void checkNow(), ms);
+  };
+  const checkByHand = async () => {
+    setChecking(true);
+    try {
+      await checkNow();
+      setMsg({
+        kind: 'ok',
+        text: L(
+          'بررسی شد. اگر انتقال روی شبکه ثبت شده باشد، به موجودی اضافه شده است؛ اگر نه، یک دقیقه بعد دوباره بزنید.',
+          'Checked. If the transfer is confirmed on TON it is now in your balance; otherwise try again in a minute.'
+        ),
+      });
+      checkSoon();
+    } finally {
+      setChecking(false);
+    }
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
@@ -73,7 +100,7 @@ export function DepositSheet({
         ),
       });
       setAmount('');
-      setTimeout(() => void funds.load(), 15000);
+      checkSoon();
     } catch (err) {
       setMsg({
         kind: 'error',
@@ -202,6 +229,9 @@ export function DepositSheet({
                 <div className="text-xs text-slate-400" dir="ltr">
                   {assets.map((a) => `${a.code} min ${formatUnits(a.minDeposit || '0', a.decimals, 6)}`).join(' · ')}
                 </div>
+                <PrimaryButton type="button" onClick={() => void checkByHand()} disabled={checking}>
+                  {checking ? L('در حال بررسی…', 'Checking…') : L('فرستادم، بررسی کن', 'I sent it, check now')}
+                </PrimaryButton>
               </div>
             )}
 

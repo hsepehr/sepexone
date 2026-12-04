@@ -38,6 +38,7 @@ import {
   type Side,
 } from './engine.ts';
 import { stonfiPrice, type PriceAsset } from './mmPrices.ts';
+import { backgroundIntervalMs, sleepUntilNextSlot } from '../schedule.ts';
 
 export const MM_OWNER: Owner = { type: 'system', id: 'market_maker' };
 /** Without a fresh price for this long the bot pulls its orders. */
@@ -556,21 +557,40 @@ export async function marketMakerTick(db: pg.Pool, priceFn: PriceFn = defaultPri
   return results;
 }
 
+/** True when some market has the bot switched on, or the bot still has open orders to look after. */
+export async function mmHasWork(db: pg.Pool): Promise<boolean> {
+  const r = await db.query<{ busy: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM mm_markets WHERE enabled)
+         OR EXISTS (SELECT 1 FROM orders WHERE owner_type = $1 AND owner_id = $2 AND status IN ('open', 'partially_filled')) AS busy`,
+    [MM_OWNER.type, MM_OWNER.id],
+  );
+  return Boolean(r.rows[0]?.busy);
+}
+
 /**
  * Background loop (runs inside the signer worker). Never throws; stop() ends it after the current pass.
- * MARKET_MAKER_INTERVAL_MS (default 15000) sets the pace; MARKET_MAKER=off disables the loop.
+ * MARKET_MAKER_INTERVAL_MS (default 15000) sets the pace while a market is on; MARKET_MAKER=off disables the loop.
+ * While no market is on and the bot has no open orders, it only checks once per idle slot (`idleMs`, the
+ * signer's SIGNER_INTERVAL_MS, default 30 minutes, on the same wall-clock slots as the signer), so the
+ * database can suspend. A market switched on in the admin panel starts quoting at the next slot.
  */
-export function startMarketMaker(db: pg.Pool, opts: { intervalMs?: number; version?: string; log?: (m: string) => void } = {}) {
+export function startMarketMaker(db: pg.Pool, opts: { intervalMs?: number; idleMs?: number; version?: string; log?: (m: string) => void } = {}) {
   const intervalMs = Math.max(3000, opts.intervalMs ?? Number(process.env.MARKET_MAKER_INTERVAL_MS || 15_000));
+  const idleMs = Math.max(intervalMs, opts.idleMs ?? backgroundIntervalMs());
   const log = opts.log ?? console.log;
   const holder = `${process.env.K_REVISION || 'local'}:${crypto.randomUUID().slice(0, 8)}`;
   let stopped = false;
   let lastErr = '';
+  let wasIdle: boolean | null = null;
   const done = (async () => {
-    log(`[mm] market maker loop every ${intervalMs} ms (${holder})`);
+    log(`[mm] market maker loop every ${intervalMs} ms while a market is on, else every ${idleMs} ms (${holder})`);
     while (!stopped) {
+      let idle = true;
       try {
-        if (await acquireLease(db, holder, Math.max(30_000, intervalMs * 4), opts.version)) {
+        idle = !(await mmHasWork(db));
+        // The lease doubles as the heartbeat: while idle it is held until just after the next slot.
+        const leaseMs = idle ? idleMs + 5 * 60_000 : Math.max(30_000, intervalMs * 4);
+        if ((await acquireLease(db, holder, leaseMs, opts.version)) && !idle) {
           await marketMakerTick(db, defaultPriceFn, log);
         }
         lastErr = '';
@@ -580,13 +600,18 @@ export function startMarketMaker(db: pg.Pool, opts: { intervalMs?: number; versi
         if (msg !== lastErr) log(`[mm] tick error: ${msg}`);
         lastErr = msg;
       }
-      for (let waited = 0; waited < intervalMs && !stopped; waited += 500) await new Promise((r) => setTimeout(r, 500));
+      if (idle !== wasIdle) log(idle ? '[mm] no market on: idle until the next slot' : '[mm] quoting');
+      wasIdle = idle;
+      if (idle) await sleepUntilNextSlot(idleMs, () => stopped);
+      else for (let waited = 0; waited < intervalMs && !stopped; waited += 500) await new Promise((r) => setTimeout(r, 500));
     }
   })();
   return {
     stop: async () => {
       stopped = true;
       await done;
+      // Hand the lease back so a new revision can start quoting right away.
+      await db.query('UPDATE mm_runner SET lease_until = now() WHERE holder = $1', [holder]).catch(() => undefined);
     },
   };
 }
@@ -644,7 +669,9 @@ export async function mmOverview(db: pg.Pool = getPool()) {
     runner: run
       ? {
           heartbeatAt: run.heartbeat_at,
-          alive: Date.now() - new Date(run.heartbeat_at).getTime() < 2 * 60_000,
+          // Alive while its lease runs (idle leases last until just after the next slot).
+          alive: Date.now() - new Date(run.heartbeat_at).getTime() < 2 * 60_000 || new Date(run.lease_until).getTime() > Date.now(),
+          idle: new Date(run.lease_until).getTime() - new Date(run.heartbeat_at).getTime() > 5 * 60_000,
           version: run.version,
         }
       : null,
