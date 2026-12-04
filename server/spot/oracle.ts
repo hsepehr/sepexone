@@ -1,0 +1,494 @@
+/**
+ * Live reference prices for the spot markets ("oracle"), kept in memory only.
+ *
+ * Each market's price is base USD / quote USD, from outside markets:
+ *   - stablecoins (USDT, USDC) count as 1 USD,
+ *   - native coins (GRAM/TON, BNB) come from the big exchanges (Binance public data, then OKX),
+ *     TON falls back to STON.fi / CoinGecko,
+ *   - TON jettons come from STON.fi (then DexScreener),
+ *   - BSC tokens come from DexScreener (the most liquid pair of that contract).
+ * A market can instead use a price the admin sets (source 'manual') or none at all ('off').
+ *
+ * Nothing here writes to the database. Settings are read at most every 30 s, and only while someone is
+ * asking for prices, so the database can still go to sleep. Prices are fetched lazily: at most one outside
+ * request per asset every few seconds, however many users are watching.
+ *
+ * Safety for the house pool: a price is only "tradable" when it is fresh (FRESH_MS) and not a sudden jump.
+ * A move bigger than max_jump_bps from the last accepted price must be seen JUMP_CONFIRMATIONS times in a
+ * row before it is accepted; until then the house pool does not trade.
+ */
+import type pg from 'pg';
+import { getPool } from '../ledger/db.ts';
+import { toUnits, usdPrice as stonfiUsdPrice } from './mmPrices.ts';
+
+let SAMPLE_MS = 5_000;
+/** Tests: how often an outside price may be fetched again. */
+export function setSampleMs(ms: number) {
+  SAMPLE_MS = ms;
+}
+export const FRESH_MS = 60_000;
+export const JUMP_CONFIRMATIONS = 3;
+const CFG_MS = 30_000;
+const STABLES = new Set(['USDT', 'USDC', 'USDE', 'FDUSD', 'DAI']);
+
+export type FeedSource = 'auto' | 'manual' | 'off';
+
+export interface FeedConfig {
+  market: string;
+  base: OracleAsset;
+  quote: OracleAsset;
+  source: FeedSource;
+  manualPrice: bigint | null;
+  maxJumpBps: number;
+}
+
+export interface OracleAsset {
+  code: string;
+  chain: string;
+  decimals: number;
+  contract_address: string | null;
+}
+
+export interface LivePrice {
+  /** quote smallest units per 1 whole base token */
+  price: bigint;
+  /** when this price was accepted (ms) */
+  at: number;
+  source: string;
+  /** ok | jump (a big move waiting for confirmation) | stale (no fresh price) */
+  status: 'ok' | 'jump' | 'stale';
+  message: string | null;
+  /** true when the house pool may trade at this price */
+  tradable: boolean;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* outside requests                                                                           */
+/* ------------------------------------------------------------------------------------------ */
+
+type Fetcher = (url: string, init?: { headers?: Record<string, string> }) => Promise<unknown>;
+
+const defaultFetch: Fetcher = async (url, init) => {
+  const r = await fetch(url, { signal: AbortSignal.timeout(6000), headers: { accept: 'application/json', ...(init?.headers || {}) } });
+  if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
+  return r.json();
+};
+let getJson: Fetcher = defaultFetch;
+
+/** Tests: replace the HTTP layer and/or the USD price function. */
+export function setOracleFetch(f: Fetcher | null) {
+  getJson = f ?? defaultFetch;
+}
+type UsdFn = (a: OracleAsset) => Promise<{ usd: number; source: string }>;
+let usdOverride: UsdFn | null = null;
+export function setUsdPriceFn(f: UsdFn | null) {
+  usdOverride = f;
+}
+
+const num = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const isNative = (a: OracleAsset) => !a.contract_address?.trim() || /^EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c$/.test(a.contract_address.trim());
+const cexSymbol = (a: OracleAsset) => (a.code === 'GRAM' || a.code === 'TON' ? 'TON' : a.code);
+
+async function cexUsd(sym: string): Promise<{ usd: number; source: string }> {
+  try {
+    const d = (await getJson(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${sym}USDT`)) as { price?: string };
+    const p = num(d.price);
+    if (p) return { usd: p, source: 'binance' };
+  } catch {
+    /* try the next one */
+  }
+  const d = (await getJson(`https://www.okx.com/api/v5/market/ticker?instId=${sym}-USDT`)) as { data?: Array<{ last?: string }> };
+  const p = num(d.data?.[0]?.last);
+  if (!p) throw new Error(`No exchange price for ${sym}`);
+  return { usd: p, source: 'okx' };
+}
+
+async function dexscreenerUsd(a: OracleAsset): Promise<{ usd: number; source: string }> {
+  const addr = a.contract_address!.trim();
+  const d = (await getJson(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(addr)}`)) as {
+    pairs?: Array<{ chainId?: string; priceUsd?: string; baseToken?: { address?: string }; liquidity?: { usd?: number } }>;
+  };
+  const chain = a.chain === 'BSC' ? 'bsc' : 'ton';
+  const best = (d.pairs || [])
+    .filter((p) => p.chainId === chain && p.baseToken?.address?.toLowerCase() === addr.toLowerCase() && num(p.priceUsd))
+    .sort((x, y) => (y.liquidity?.usd || 0) - (x.liquidity?.usd || 0))[0];
+  if (!best) throw new Error(`No DEX price for ${a.code}`);
+  return { usd: Number(best.priceUsd), source: 'dexscreener' };
+}
+
+async function resolveUsd(a: OracleAsset): Promise<{ usd: number; source: string }> {
+  if (usdOverride) return usdOverride(a);
+  if (STABLES.has(a.code)) return { usd: 1, source: 'stable' };
+  if (a.chain === 'INTERNAL') throw new Error(`${a.code} has no outside market`);
+  if (isNative(a)) {
+    try {
+      return await cexUsd(cexSymbol(a));
+    } catch (err) {
+      if (a.chain !== 'TON') throw err;
+      return { usd: await stonfiUsdPrice({ code: 'TON', decimals: 9, contract_address: null }), source: 'stonfi' };
+    }
+  }
+  if (a.chain === 'TON') {
+    try {
+      return { usd: await stonfiUsdPrice(a), source: 'stonfi' };
+    } catch {
+      return dexscreenerUsd(a);
+    }
+  }
+  return dexscreenerUsd(a);
+}
+
+const usdCache = new Map<string, { at: number; usd: number; source: string }>();
+const inflight = new Map<string, Promise<{ usd: number; source: string }>>();
+
+async function assetUsd(a: OracleAsset): Promise<{ usd: number; source: string }> {
+  const key = `${a.chain}:${a.contract_address?.trim() || a.code}`;
+  const hit = usdCache.get(key);
+  if (hit && Date.now() - hit.at < SAMPLE_MS) return hit;
+  let p = inflight.get(key);
+  if (!p) {
+    p = resolveUsd(a)
+      .then((v) => {
+        usdCache.set(key, { ...v, at: Date.now() });
+        return v;
+      })
+      .finally(() => inflight.delete(key));
+    inflight.set(key, p);
+  }
+  return p;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* settings (read from the database at most every 30 s)                                       */
+/* ------------------------------------------------------------------------------------------ */
+
+let cfgCache: { at: number; map: Map<string, FeedConfig> } | null = null;
+let cfgLoading: Promise<Map<string, FeedConfig>> | null = null;
+
+export async function loadFeedConfigs(db: pg.Pool | pg.PoolClient = getPool(), force = false): Promise<Map<string, FeedConfig>> {
+  if (!force && cfgCache && Date.now() - cfgCache.at < CFG_MS) return cfgCache.map;
+  if (!force && cfgLoading) return cfgLoading;
+  const run = (async () => {
+    const r = await db.query<{
+      symbol: string;
+      b_code: string; b_chain: string; b_dec: number; b_addr: string | null;
+      q_code: string; q_chain: string; q_dec: number; q_addr: string | null;
+      source: FeedSource | null; manual_price: string | null; max_jump_bps: number | null;
+    }>(
+      `SELECT m.symbol, b.code AS b_code, b.chain AS b_chain, b.decimals AS b_dec, b.contract_address AS b_addr,
+              q.code AS q_code, q.chain AS q_chain, q.decimals AS q_dec, q.contract_address AS q_addr,
+              f.source, f.manual_price::text, f.max_jump_bps
+         FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset
+         LEFT JOIN market_price_feeds f ON f.market = m.symbol`,
+    );
+    const map = new Map<string, FeedConfig>();
+    for (const x of r.rows) {
+      map.set(x.symbol, {
+        market: x.symbol,
+        base: { code: x.b_code, chain: x.b_chain, decimals: x.b_dec, contract_address: x.b_addr },
+        quote: { code: x.q_code, chain: x.q_chain, decimals: x.q_dec, contract_address: x.q_addr },
+        source: x.source ?? 'auto',
+        manualPrice: x.manual_price ? BigInt(x.manual_price) : null,
+        maxJumpBps: x.max_jump_bps ?? 1500,
+      });
+    }
+    cfgCache = { at: Date.now(), map };
+    return map;
+  })().finally(() => {
+    cfgLoading = null;
+  });
+  cfgLoading = run;
+  return run;
+}
+
+/** Call after an admin changes a feed, so the next request sees it at once. */
+export function invalidateFeedConfigs() {
+  cfgCache = null;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* live price per market                                                                       */
+/* ------------------------------------------------------------------------------------------ */
+
+interface MarketState {
+  accepted: { price: bigint; at: number; source: string } | null;
+  pending: { price: bigint; count: number } | null;
+  lastTry: number;
+  error: string | null;
+  sampling: Promise<void> | null;
+}
+const states = new Map<string, MarketState>();
+/** Recent accepted prices per market (for the chart when there is no outside candle history). */
+const ticks = new Map<string, Array<{ t: number; p: number }>>();
+
+const absDiff = (a: bigint, b: bigint) => (a > b ? a - b : b - a);
+const movedMore = (a: bigint, b: bigint, bps: number) => absDiff(a, b) * 10000n > BigInt(bps) * b;
+
+function remember(symbol: string, price: bigint, decimals: number) {
+  const list = ticks.get(symbol) || [];
+  list.push({ t: Date.now(), p: Number(price) / 10 ** decimals });
+  if (list.length > 5000) list.splice(0, list.length - 5000);
+  ticks.set(symbol, list);
+}
+
+async function sample(cfg: FeedConfig, st: MarketState) {
+  st.lastTry = Date.now();
+  try {
+    const [b, q] = await Promise.all([assetUsd(cfg.base), assetUsd(cfg.quote)]);
+    const price = toUnits(b.usd / q.usd, cfg.quote.decimals);
+    if (price <= 0n) throw new Error('Price rounds to 0');
+    const source = q.source === 'stable' || q.source === b.source ? b.source : `${b.source}+${q.source}`;
+    const prev = st.accepted;
+    const recent = prev && Date.now() - prev.at < 5 * 60_000;
+    if (recent && movedMore(price, prev!.price, cfg.maxJumpBps)) {
+      const same = st.pending && !movedMore(price, st.pending.price, Math.max(50, Math.floor(cfg.maxJumpBps / 4)));
+      const count = same ? st.pending!.count + 1 : 1;
+      if (count < JUMP_CONFIRMATIONS) {
+        st.pending = { price, count };
+        st.error = `price moved from ${prev!.price} to ${price}; waiting for confirmation (${count}/${JUMP_CONFIRMATIONS})`;
+        return;
+      }
+    }
+    st.pending = null;
+    st.error = null;
+    st.accepted = { price, at: Date.now(), source };
+    remember(cfg.market, price, cfg.quote.decimals);
+  } catch (err) {
+    st.error = err instanceof Error ? err.message : String(err);
+  }
+}
+
+/**
+ * The live price of a market, or null when it has none (source off, or never priced).
+ * Waits for an outside request only when there is no usable price yet; otherwise refreshes in the background.
+ */
+export async function livePrice(symbol: string, db: pg.Pool | pg.PoolClient = getPool(), opts: { wait?: boolean } = {}): Promise<LivePrice | null> {
+  const cfg = (await loadFeedConfigs(db)).get(symbol);
+  if (!cfg || cfg.source === 'off') return null;
+  if (cfg.source === 'manual') {
+    if (!cfg.manualPrice) return null;
+    return { price: cfg.manualPrice, at: Date.now(), source: 'manual', status: 'ok', message: null, tradable: true };
+  }
+  let st = states.get(symbol);
+  if (!st) {
+    st = { accepted: null, pending: null, lastTry: 0, error: null, sampling: null };
+    states.set(symbol, st);
+  }
+  const s = st;
+  if (Date.now() - s.lastTry >= SAMPLE_MS && !s.sampling) {
+    s.sampling = sample(cfg, s).finally(() => {
+      s.sampling = null;
+    });
+  }
+  const usable = () => s.accepted && Date.now() - s.accepted.at < FRESH_MS && !s.pending;
+  if (s.sampling && (opts.wait || !usable())) await s.sampling;
+  if (!s.accepted) return null;
+  const fresh = Date.now() - s.accepted.at < FRESH_MS;
+  const status: LivePrice['status'] = s.pending ? 'jump' : fresh ? 'ok' : 'stale';
+  return {
+    price: s.accepted.price,
+    at: s.accepted.at,
+    source: s.accepted.source,
+    status,
+    message: s.error,
+    tradable: status === 'ok',
+  };
+}
+
+/** Price the house pool may trade at right now, or null (no price, stale, or an unconfirmed jump). */
+export async function tradablePrice(symbol: string, db: pg.Pool | pg.PoolClient = getPool()): Promise<bigint | null> {
+  const p = await livePrice(symbol, db, { wait: true }).catch(() => null);
+  return p?.tradable ? p.price : null;
+}
+
+/** Tests. */
+export function resetOracle() {
+  states.clear();
+  ticks.clear();
+  usdCache.clear();
+  inflight.clear();
+  cfgCache = null;
+  candleCache.clear();
+  poolAddr.clear();
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* candles from outside markets                                                                */
+/* ------------------------------------------------------------------------------------------ */
+
+export interface Candle {
+  /** bucket start, unix seconds */
+  t: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+}
+
+export const INTERVAL_SEC: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
+const OKX_BAR: Record<string, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1Dutc' };
+const GT_TF: Record<string, [string, number]> = {
+  '1m': ['minute', 1], '5m': ['minute', 5], '15m': ['minute', 15], '1h': ['hour', 1], '4h': ['hour', 4], '1d': ['day', 1],
+};
+
+const candleCache = new Map<string, { at: number; data: Candle[] | null; p?: Promise<Candle[] | null> }>();
+const poolAddr = new Map<string, { at: number; addr: string | null }>();
+
+const toCandle = (row: unknown[], tMs: boolean): Candle | null => {
+  const t = Number(row[0]);
+  const [o, h, l, c] = [num(row[1]), num(row[2]), num(row[3]), num(row[4])];
+  if (!Number.isFinite(t) || !o || !h || !l || !c) return null;
+  return { t: tMs ? Math.floor(t / 1000) : t, o, h, l, c };
+};
+
+async function cexCandles(sym: string, interval: string, limit: number): Promise<Candle[]> {
+  try {
+    const rows = (await getJson(
+      `https://data-api.binance.vision/api/v3/klines?symbol=${sym}USDT&interval=${interval}&limit=${Math.min(1000, limit)}`,
+    )) as unknown[][];
+    const out = rows.map((r) => toCandle(r, true)).filter((x): x is Candle => !!x);
+    if (out.length) return out;
+  } catch {
+    /* next */
+  }
+  const d = (await getJson(
+    `https://www.okx.com/api/v5/market/candles?instId=${sym}-USDT&bar=${OKX_BAR[interval]}&limit=${Math.min(300, limit)}`,
+  )) as { data?: unknown[][] };
+  return (d.data || []).map((r) => toCandle(r, true)).filter((x): x is Candle => !!x).reverse();
+}
+
+async function dexCandles(a: OracleAsset, interval: string, limit: number): Promise<Candle[]> {
+  const net = a.chain === 'BSC' ? 'bsc' : 'ton';
+  const addr = a.contract_address!.trim();
+  const headers = { accept: 'application/json;version=20230302' };
+  let pa = poolAddr.get(addr);
+  if (!pa || Date.now() - pa.at > 6 * 3600_000) {
+    const d = (await getJson(`https://api.geckoterminal.com/api/v2/networks/${net}/tokens/${encodeURIComponent(addr)}/pools?page=1`, {
+      headers,
+    })) as { data?: Array<{ attributes?: { address?: string } }> };
+    pa = { at: Date.now(), addr: d.data?.[0]?.attributes?.address || null };
+    poolAddr.set(addr, pa);
+  }
+  if (!pa.addr) throw new Error(`No DEX pool for ${a.code}`);
+  const [tf, agg] = GT_TF[interval];
+  const d = (await getJson(
+    `https://api.geckoterminal.com/api/v2/networks/${net}/pools/${encodeURIComponent(pa.addr)}/ohlcv/${tf}?aggregate=${agg}&limit=${Math.min(1000, limit)}&currency=usd&token=${encodeURIComponent(addr)}`,
+    { headers },
+  )) as { data?: { attributes?: { ohlcv_list?: unknown[][] } } };
+  return (d.data?.attributes?.ohlcv_list || []).map((r) => toCandle(r, false)).filter((x): x is Candle => !!x).sort((x, y) => x.t - y.t);
+}
+
+/** USD candles of one asset; null for stablecoins (= 1 USD). Cached per asset and interval. */
+async function assetCandles(a: OracleAsset, interval: string, limit: number): Promise<Candle[] | null> {
+  if (STABLES.has(a.code)) return null;
+  const key = `${a.chain}:${a.contract_address?.trim() || a.code}:${interval}:${limit}`;
+  const ttl = interval === '1m' ? 20_000 : 60_000;
+  const hit = candleCache.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.data;
+  if (hit?.p) return hit.p;
+  const p = (async () => {
+    if (a.chain === 'INTERNAL') return [];
+    if (isNative(a)) return cexCandles(cexSymbol(a), interval, limit);
+    return dexCandles(a, interval, limit);
+  })();
+  candleCache.set(key, { at: hit?.at ?? 0, data: hit?.data ?? null, p });
+  try {
+    const data = await p;
+    candleCache.set(key, { at: Date.now(), data });
+    return data;
+  } catch (err) {
+    candleCache.set(key, { at: Date.now() - ttl + 10_000, data: hit?.data ?? null }); // retry in 10 s
+    if (hit?.data) return hit.data;
+    throw err;
+  }
+}
+
+/** base/quote candles from two USD series (bucket by bucket). */
+export function divideCandles(base: Candle[], quote: Candle[] | null): Candle[] {
+  if (!quote) return base;
+  const q = new Map(quote.map((c) => [c.t, c]));
+  const out: Candle[] = [];
+  for (const b of base) {
+    const x = q.get(b.t);
+    if (!x) continue;
+    const o = b.o / x.o;
+    const c = b.c / x.c;
+    out.push({ t: b.t, o, c, h: Math.max(o, c, b.h / x.c), l: Math.min(o, c, b.l / x.c) });
+  }
+  return out;
+}
+
+/** Candles built from the prices this server saw (used when no outside history exists). */
+function tickCandles(symbol: string, interval: string): Candle[] {
+  const sec = INTERVAL_SEC[interval];
+  const out: Candle[] = [];
+  for (const { t, p } of ticks.get(symbol) || []) {
+    const b = Math.floor(t / 1000 / sec) * sec;
+    const last = out[out.length - 1];
+    if (last && last.t === b) {
+      last.c = p;
+      last.h = Math.max(last.h, p);
+      last.l = Math.min(last.l, p);
+    } else out.push({ t: b, o: last ? last.c : p, h: p, l: p, c: p });
+  }
+  return out;
+}
+
+/**
+ * Market candles in whole quote per whole base, newest last, with the last candle moved to the live price.
+ * null when the market has no outside price (source off / manual).
+ */
+export async function marketCandles(
+  symbol: string,
+  interval: string,
+  limit = 300,
+  db: pg.Pool | pg.PoolClient = getPool(),
+): Promise<{ candles: Candle[]; source: string } | null> {
+  const sec = INTERVAL_SEC[interval];
+  if (!sec) throw new Error('Unsupported interval');
+  const cfg = (await loadFeedConfigs(db)).get(symbol);
+  if (!cfg || cfg.source !== 'auto') return null;
+  const n = Math.max(10, Math.min(1000, limit));
+  let candles: Candle[] = [];
+  let source = 'market';
+  try {
+    const [b, q] = await Promise.all([assetCandles(cfg.base, interval, n), assetCandles(cfg.quote, interval, n)]);
+    candles = b ? divideCandles(b, q) : (q || []).map((x) => ({ t: x.t, o: 1 / x.o, c: 1 / x.c, h: 1 / x.l, l: 1 / x.h }));
+  } catch {
+    candles = [];
+  }
+  if (!candles.length) {
+    candles = tickCandles(symbol, interval);
+    source = 'live';
+  }
+  const live = await livePrice(symbol, db).catch(() => null);
+  if (live) {
+    const p = Number(live.price) / 10 ** cfg.quote.decimals;
+    const b = Math.floor(Date.now() / 1000 / sec) * sec;
+    const last = candles[candles.length - 1];
+    if (last && last.t === b) {
+      last.c = p;
+      last.h = Math.max(last.h, p);
+      last.l = Math.min(last.l, p);
+    } else if (!last || last.t < b) candles.push({ t: b, o: last ? last.c : p, h: Math.max(p, last?.c ?? p), l: Math.min(p, last?.c ?? p), c: p });
+  }
+  return { candles: candles.slice(-n), source };
+}
+
+/** 24 h open / high / low from hourly market candles (cached), or null. */
+export async function stats24h(symbol: string, db: pg.Pool | pg.PoolClient = getPool()) {
+  const r = await marketCandles(symbol, '1h', 25, db).catch(() => null);
+  if (!r || r.candles.length < 2) return null;
+  const since = Date.now() / 1000 - 24 * 3600;
+  const last = r.candles.filter((c) => c.t + 3600 > since);
+  if (!last.length) return null;
+  return {
+    open: last[0].o,
+    high: Math.max(...last.map((c) => c.h)),
+    low: Math.min(...last.map((c) => c.l)),
+    close: last[last.length - 1].c,
+  };
+}

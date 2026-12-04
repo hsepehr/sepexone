@@ -3,6 +3,7 @@ import { RefreshCw, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
+import { SpotChart } from './spot/SpotChart';
 
 interface Ticker {
   last: string | null;
@@ -26,9 +27,14 @@ interface Market {
   makerFeeBps: number;
   takerFeeBps: number;
   status: string;
-  /** pool price if the market has a virtual pool, else last trade / best price */
+  /** live market price, else the virtual pool's price, else last trade / best price */
   price: string | null;
   pool: boolean;
+  /** 'oracle' = the house trades at the live market price; 'curve' = virtual pool; null = no pool */
+  priceMode: 'oracle' | 'curve' | null;
+  live: { price: string; source: string; status: 'ok' | 'jump' | 'stale'; at: string } | null;
+  /** outside market, whole quote per whole base */
+  market24h: { open: number; high: number; low: number; close: number } | null;
   ticker: Ticker | null;
 }
 interface Preview {
@@ -72,6 +78,13 @@ interface Order {
 
 const POLL_MS = 3000;
 
+/** 24 h change: the outside market's when the pair follows one, else this exchange's own trades. */
+function marketChange(x: Market, priceUnits?: string | null): number | null {
+  const p = priceUnits ?? x.price;
+  if (x.market24h && x.market24h.open > 0 && p) return ((Number(p) / 10 ** x.quoteDecimals - x.market24h.open) / x.market24h.open) * 100;
+  return changePct(x.ticker);
+}
+
 function changePct(t: Ticker | null): number | null {
   if (!t?.last || !t.open24h) return null;
   const o = Number(t.open24h);
@@ -103,6 +116,10 @@ export function SpotView() {
   const [history, setHistory] = useState<Order[]>([]);
   const [tab, setTab] = useState<'open' | 'history'>('open');
   const [loadError, setLoadError] = useState('');
+  const [search, setSearch] = useState('');
+  /** live price from the order book poll (every 3 s), quote units */
+  const [livePx, setLivePx] = useState<{ symbol: string; price: string | null; status: string | null } | null>(null);
+  const [tick, setTick] = useState<'up' | 'down'>('up');
 
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [type, setType] = useState<'limit' | 'market'>('limit');
@@ -140,6 +157,14 @@ export function SpotView() {
       fetch(`/api/spot/trades?symbol=${q}&limit=30`).then((r) => r.json()).catch(() => null),
     ]);
     if (b?.bids) setBook({ bids: b.bids, asks: b.asks });
+    if (b && 'price' in b) {
+      setLivePx((prev) => {
+        if (prev?.symbol === symbol && prev.price && b.price && prev.price !== b.price) {
+          setTick(BigInt(b.price) < BigInt(prev.price) ? 'down' : 'up');
+        }
+        return { symbol, price: b.price ?? null, status: b.live?.status ?? null };
+      });
+    }
     if (t?.trades) setTrades(t.trades);
   }, [symbol]);
 
@@ -308,14 +333,18 @@ export function SpotView() {
   const maxAsk = book.asks.reduce((x, l) => (BigInt(l.base) > x ? BigInt(l.base) : x), 1n);
   const maxBid = book.bids.reduce((x, l) => (BigInt(l.base) > x ? BigInt(l.base) : x), 1n);
   const depthPct = (v: string, max: bigint) => Number((BigInt(v) * 100n) / max);
-  const pct = changePct(m?.ticker || null);
+  const nowPrice = livePx && m && livePx.symbol === m.symbol && livePx.price ? livePx.price : (m?.price ?? null);
+  const liveStatus = livePx && m && livePx.symbol === m.symbol ? livePx.status : (m?.live?.status ?? null);
+  const nowPriceNum = m && nowPrice ? Number(nowPrice) / 10 ** m.quoteDecimals : null;
+  const fpNum = (v: number | null | undefined) => (v && m ? v.toFixed(priceDp) : '-');
+  const pct = m ? marketChange(m, nowPrice) : null;
 
   return (
-    <div className="max-w-6xl mx-auto px-3 lg:px-6 py-4 pb-24 md:pb-10 space-y-3">
-      {/* market selector */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+    <div className="max-w-[1400px] mx-auto px-3 lg:px-6 py-4 pb-24 md:pb-10 space-y-3">
+      {/* market selector (phones / tablets) */}
+      <div className="flex gap-2 overflow-x-auto pb-1 lg:hidden">
         {markets.map((x) => {
-          const c = changePct(x.ticker);
+          const c = marketChange(x);
           return (
             <button
               key={x.symbol}
@@ -335,68 +364,89 @@ export function SpotView() {
       </div>
 
       {m && (
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 rounded-xl border border-slate-800 bg-[#111827] px-4 py-3" dir="ltr">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-slate-800 bg-[#111827] px-4 py-3" dir="ltr">
           <div>
             <span className="text-lg font-bold text-white">{m.symbol}</span>
             {m.status !== 'active' && <span className="ms-2 text-xs text-amber-400">{L('فقط لغو', 'cancel only')}</span>}
           </div>
-          <div className={`text-lg font-semibold ${pct !== null && pct < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-            {fp(m.price)}
+          <div className={`text-xl font-semibold tabular-nums transition-colors ${tick === 'down' ? 'text-rose-400' : 'text-emerald-400'}`}>
+            {fp(nowPrice)}
           </div>
-          {m.pool && (
-            <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-300">
-              {L('استخر نقدینگی فعال', 'Liquidity pool')}
+          {m.priceMode === 'oracle' ? (
+            <span
+              className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] ${
+                liveStatus === 'ok' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+              }`}
+              title={liveStatus === 'ok' ? '' : L('قیمت بیرونی موقتاً در دسترس نیست؛ صرافی فعلاً معامله نمی‌کند', 'Outside price unavailable; the house is paused')}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${liveStatus === 'ok' ? 'animate-pulse bg-emerald-400' : 'bg-amber-400'}`} />
+              {liveStatus === 'ok' ? L('بازار زنده', 'Live market') : L('در انتظار قیمت', 'Waiting for price')}
             </span>
-          )}
-          <Stat k={L('تغییر ۲۴س', '24h')} v={pct === null ? '-' : `${pct.toFixed(2)}%`} />
-          <Stat k={L('بیشترین', 'High')} v={fp(m.ticker?.high24h)} />
-          <Stat k={L('کمترین', 'Low')} v={fp(m.ticker?.low24h)} />
-          <Stat k={`${L('حجم', 'Vol')} ${m.quote}`} v={fQuote(m.ticker?.volumeQuote24h)} />
+          ) : m.pool ? (
+            <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-300">
+              {L('استخر مجازی', 'Virtual pool')}
+            </span>
+          ) : null}
+          <Stat k={L('تغییر ۲۴س', '24h')} v={pct === null ? '-' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`} tone={pct === null ? undefined : pct >= 0 ? 'up' : 'down'} />
+          <Stat k={L('بیشترین', 'High')} v={m.market24h ? fpNum(m.market24h.high) : fp(m.ticker?.high24h)} />
+          <Stat k={L('کمترین', 'Low')} v={m.market24h ? fpNum(m.market24h.low) : fp(m.ticker?.low24h)} />
+          <Stat k={`${L('حجم ۲۴س', '24h Vol')} ${m.quote}`} v={fQuote(m.ticker?.volumeQuote24h)} />
         </div>
       )}
 
-      <div className="grid gap-3 md:grid-cols-[1fr_1fr] lg:grid-cols-[300px_1fr_300px]">
-        {/* order book */}
-        <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs" dir="ltr">
-          <div className="mb-2 flex justify-between text-slate-500">
-            <span>{L('قیمت', 'Price')} ({m?.quote})</span>
-            <span>{L('مقدار', 'Amount')} ({m?.base})</span>
+      <div className="grid gap-3 lg:grid-cols-[250px_minmax(0,1fr)_290px]">
+        {/* pair list (desktop) */}
+        <div className="hidden lg:flex flex-col rounded-xl border border-slate-800 bg-[#111827] p-2 text-xs max-h-[860px]">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={L('جستجوی جفت', 'Search pair')}
+            className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+          />
+          <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-2 pb-1 text-[11px] text-slate-500" dir="ltr">
+            <span>{L('جفت / حجم', 'Pair / Vol')}</span>
+            <span className="text-right">{L('قیمت', 'Price')}</span>
+            <span className="w-14 text-right">{L('تغییر', 'Change')}</span>
           </div>
-          <div className="space-y-px">
-            {[...book.asks].reverse().map((l) => (
-              <button
-                key={`a${l.price}`}
-                onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
-                className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
-              >
-                <span className="absolute inset-y-0 right-0 bg-rose-500/10" style={{ width: `${depthPct(l.base, maxAsk)}%` }} />
-                <span className="relative text-rose-400">{fp(l.price)}</span>
-                <span className="relative text-slate-300">{fq(l.base)}</span>
-              </button>
-            ))}
-            {!book.asks.length && <div className="py-2 text-center text-slate-600">{L('فروشنده‌ای نیست', 'No asks')}</div>}
-          </div>
-          <div className="my-2 border-y border-slate-800 py-1.5 text-center text-sm font-semibold text-white">
-            {fp(m?.price)}
-          </div>
-          <div className="space-y-px">
-            {book.bids.map((l) => (
-              <button
-                key={`b${l.price}`}
-                onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
-                className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
-              >
-                <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${depthPct(l.base, maxBid)}%` }} />
-                <span className="relative text-emerald-400">{fp(l.price)}</span>
-                <span className="relative text-slate-300">{fq(l.base)}</span>
-              </button>
-            ))}
-            {!book.bids.length && <div className="py-2 text-center text-slate-600">{L('خریداری نیست', 'No bids')}</div>}
+          <div className="space-y-px overflow-y-auto">
+            {markets
+              .filter((x) => !search.trim() || x.symbol.toLowerCase().includes(search.trim().toLowerCase()))
+              .map((x) => {
+                const c = marketChange(x);
+                return (
+                  <button
+                    key={x.symbol}
+                    onClick={() => setSymbol(x.symbol)}
+                    className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-slate-800/60 ${
+                      x.symbol === symbol ? 'bg-sky-500/10' : ''
+                    }`}
+                    dir="ltr"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold text-slate-100">{x.symbol}</span>
+                      <span className="block truncate text-[10px] text-slate-500">
+                        {formatUnits(x.ticker?.volumeQuote24h || '0', x.quoteDecimals, 2)} {x.quote}
+                      </span>
+                    </span>
+                    <span className="text-right tabular-nums text-slate-200">
+                      {x.price ? formatUnits(x.price, x.quoteDecimals, stepDecimals(x.priceTick, x.quoteDecimals)) : '-'}
+                    </span>
+                    <span className={`w-14 text-right tabular-nums ${c === null ? 'text-slate-500' : c >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {c === null ? '-' : `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`}
+                    </span>
+                  </button>
+                );
+              })}
           </div>
         </div>
 
-        {/* order form */}
-        <div className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-3 lg:order-none order-first md:order-none">
+        {/* chart + order form */}
+        <div className="min-w-0 space-y-3">
+          <div className="h-[340px] md:h-[440px] overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">
+            {m && <SpotChart symbol={m.symbol} priceDp={priceDp} livePrice={nowPriceNum} fa={fa} />}
+          </div>
+          {/* order form */}
+        <div className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-3">
           <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-900 p-1">
             {(['buy', 'sell'] as const).map((s) => (
               <button
@@ -508,14 +558,58 @@ export function SpotView() {
           )}
         </div>
 
+        </div>
+
+        {/* order book + recent trades */}
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-1 content-start">
+        {/* order book */}
+        <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs" dir="ltr">
+          <div className="mb-2 flex justify-between text-slate-500">
+            <span>{L('قیمت', 'Price')} ({m?.quote})</span>
+            <span>{L('مقدار', 'Amount')} ({m?.base})</span>
+          </div>
+          <div className="space-y-px">
+            {[...book.asks].reverse().map((l) => (
+              <button
+                key={`a${l.price}`}
+                onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
+                className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
+              >
+                <span className="absolute inset-y-0 right-0 bg-rose-500/10" style={{ width: `${depthPct(l.base, maxAsk)}%` }} />
+                <span className="relative text-rose-400">{fp(l.price)}</span>
+                <span className="relative text-slate-300">{fq(l.base)}</span>
+              </button>
+            ))}
+            {!book.asks.length && <div className="py-2 text-center text-slate-600">{L('فروشنده‌ای نیست', 'No asks')}</div>}
+          </div>
+          <div className="my-2 flex items-center justify-center gap-2 border-y border-slate-800 py-1.5">
+            <span className={`text-sm font-semibold ${tick === 'down' ? 'text-rose-400' : 'text-emerald-400'}`}>{fp(nowPrice)}</span>
+            {m?.priceMode === 'oracle' && <span className="text-[10px] text-slate-500">{L('قیمت بازار', 'market')}</span>}
+          </div>
+          <div className="space-y-px">
+            {book.bids.map((l) => (
+              <button
+                key={`b${l.price}`}
+                onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
+                className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
+              >
+                <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${depthPct(l.base, maxBid)}%` }} />
+                <span className="relative text-emerald-400">{fp(l.price)}</span>
+                <span className="relative text-slate-300">{fq(l.base)}</span>
+              </button>
+            ))}
+            {!book.bids.length && <div className="py-2 text-center text-slate-600">{L('خریداری نیست', 'No bids')}</div>}
+          </div>
+        </div>
+
         {/* recent trades */}
-        <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs md:col-span-2 lg:col-span-1" dir="ltr">
+        <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs" dir="ltr">
           <div className="mb-2 flex justify-between text-slate-500">
             <span>{L('قیمت', 'Price')}</span>
             <span>{L('مقدار', 'Amount')}</span>
             <span>{L('زمان', 'Time')}</span>
           </div>
-          <div className="max-h-[420px] space-y-px overflow-y-auto">
+          <div className="max-h-[300px] space-y-px overflow-y-auto">
             {trades.map((t) => (
               <div key={t.id} className="flex justify-between px-1 py-0.5">
                 <span className={t.taker_side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}>{fp(t.price)}</span>
@@ -525,6 +619,7 @@ export function SpotView() {
             ))}
             {!trades.length && <div className="py-4 text-center text-slate-600">{L('هنوز معامله‌ای نیست', 'No trades yet')}</div>}
           </div>
+        </div>
         </div>
       </div>
 
@@ -590,11 +685,11 @@ export function SpotView() {
   );
 }
 
-function Stat({ k, v }: { k: string; v: string }) {
+function Stat({ k, v, tone }: { k: string; v: string; tone?: 'up' | 'down' }) {
   return (
     <div className="text-xs">
       <span className="text-slate-500">{k} </span>
-      <span className="text-slate-200">{v}</span>
+      <span dir="ltr" className={tone === 'up' ? 'text-emerald-400' : tone === 'down' ? 'text-rose-400' : 'text-slate-200'}>{v}</span>
     </div>
   );
 }

@@ -53,12 +53,13 @@ async function healthy() {
 }
 
 async function resetPool(opts: { x?: string; y?: string; cap?: string } = {}) {
+  // these tests cover the free-floating ("virtual") pool; the live-price mode is in oracle.test.ts
   const r = await db.query<{ public_id: string }>(
     `SELECT public_id::text FROM orders WHERE market = $1 AND status IN ('open', 'partially_filled')`,
     [M],
   );
   for (const o of r.rows) await cancelOrder(null, o.public_id, db, 'test');
-  await setPool(M, { enabled: true, baseReserve: opts.x ?? '10000000', quoteReserve: opts.y ?? '10000', dailySellCap: opts.cap ?? '500' }, ADMIN, db);
+  await setPool(M, { enabled: true, baseReserve: opts.x ?? '10000000', quoteReserve: opts.y ?? '10000', dailySellCap: opts.cap ?? '500', priceMode: 'curve' }, ADMIN, db);
 }
 
 const rejects = async (p: Promise<unknown>, status: number, re?: RegExp) => {

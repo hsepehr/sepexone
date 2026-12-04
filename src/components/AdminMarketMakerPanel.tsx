@@ -259,7 +259,7 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
                 <label className="block">
                   <span className="mb-0.5 block text-[11px] text-slate-500">{L('منبع قیمت', 'Price source')}</span>
                   <select className={input} value={form.priceSource} onChange={(e) => setForm({ ...form, priceSource: e.target.value })}>
-                    <option value="stonfi">{L('STON.fi (قیمت بازار)', 'STON.fi (market price)')}</option>
+                    <option value="stonfi">{L('قیمت زندهٔ بازار', 'Live market price')}</option>
                     <option value="amm">{L('استخر مجازی همین بازار', 'This market’s virtual pool')}</option>
                     <option value="manual">{L('قیمت دستی', 'Manual price')}</option>
                   </select>
