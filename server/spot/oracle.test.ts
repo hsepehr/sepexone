@@ -22,7 +22,7 @@ import {
   type PlaceOrderInput,
 } from './engine.ts';
 import { clearPriceCache } from './mmPrices.ts';
-import { divideCandles, fillGaps, livePrice, resetOracle, setSampleMs, setUsdPriceFn, tradablePrice } from './oracle.ts';
+import { assetUsdPrice, divideCandles, fillGaps, livePrice, setOracleFetch, resetOracle, setSampleMs, setUsdPriceFn, tradablePrice } from './oracle.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -355,5 +355,55 @@ describe('GRAM (the renamed TON coin)', () => {
     const p = await fresh();
     assert.equal(p?.price, 800_000n);
     assert.equal(p?.source, 'binance');
+  });
+});
+
+describe('BSC token prices', () => {
+  const calls: string[] = [];
+  before(() => {
+    setSampleMs(0);
+    setOracleFetch(async (url) => {
+      calls.push(url);
+      const u = new URL(url);
+      if (u.host === 'data-api.binance.vision') {
+        const sym = (u.searchParams.get('symbol') || '').replace(/USDT$/, '');
+        if (sym === 'BNB') return { lastPrice: '600', count: 10, closeTime: Date.now() };
+        throw new Error('400');
+      }
+      if (u.host === 'api.dexscreener.com') {
+        return {
+          pairs: [
+            { chainId: 'bsc', priceUsd: '0.5', baseToken: { address: '0xAAaa000000000000000000000000000000000001' }, liquidity: { usd: 1000 } },
+            { chainId: 'bsc', priceUsd: '0.52', baseToken: { address: '0xaaaa000000000000000000000000000000000001' }, liquidity: { usd: 90000 } },
+            { chainId: 'ethereum', priceUsd: '9', baseToken: { address: '0xaaaa000000000000000000000000000000000001' }, liquidity: { usd: 1e9 } },
+          ],
+        };
+      }
+      throw new Error('blocked');
+    });
+  });
+  after(() => {
+    setOracleFetch(null);
+    setSampleMs(5000);
+  });
+
+  test('BNB (native) comes from the big exchanges', async () => {
+    resetOracle();
+    const p = await assetUsdPrice({ code: 'BNB', chain: 'BSC', decimals: 18, contract_address: null });
+    assert.deepEqual([p.usd, p.source], [600, 'binance']);
+  });
+
+  test('WBNB follows BNB; any other BEP20 token uses its most liquid BSC pair', async () => {
+    resetOracle();
+    const w = await assetUsdPrice({ code: 'WBNB', chain: 'BSC', decimals: 18, contract_address: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c' });
+    assert.deepEqual([w.usd, w.source], [600, 'binance']);
+    const t = await assetUsdPrice({ code: 'NEWT', chain: 'BSC', decimals: 18, contract_address: '0xaaaa000000000000000000000000000000000001' });
+    assert.deepEqual([t.usd, t.source], [0.52, 'dexscreener']);
+  });
+
+  test('a BEP20 token named like a big coin is NOT priced as that coin', async () => {
+    resetOracle();
+    const t = await assetUsdPrice({ code: 'BNB2', chain: 'BSC', decimals: 18, contract_address: '0xaaaa000000000000000000000000000000000001' });
+    assert.equal(t.source, 'dexscreener');
   });
 });
