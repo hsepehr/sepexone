@@ -49,7 +49,14 @@ Use the App Hosting URL `https://sepexone--sepex-one.us-central1.hosted.app`. Al
 Neon: the database suspends only after 5 quiet minutes and every wake-up is billed for at least those 5 minutes.
 The signer (section 7) does the deposit scan, delayed-withdrawal promotion and payouts once per
 `SIGNER_INTERVAL_MS` (default 30 min, on :00/:30), and the idle market maker checks on the same slots, so
-background work wakes the database about 48 times a day. Do not schedule any job more often than that. The audit returns HTTP 409 if any asset does not sum to zero
+background work wakes the database about 48 times a day. Do not schedule any job more often than that.
+Immediate paths, which run only while a user is active and the database is awake anyway:
+- **Withdrawals:** when a withdrawal is approved (automatically or by an admin) or payouts are switched on, the
+  website calls `POST <SIGNER_URL>/wake` with a Google ID token, and the signer runs its pass at once. It then
+  follows an in-flight payout every 20 s until it is confirmed. The setup script grants the App Hosting account
+  `roles/run.invoker` on `sepex-signer` and writes `SIGNER_URL` to `sepex-server-env`.
+- **Deposits:** after a transfer, the deposit sheet calls `POST /api/deposits/check` (signed-in users, at most
+  one scan per 10 s per instance) a few times, and offers an "I sent it, check now" button. The audit returns HTTP 409 if any asset does not sum to zero
 or any balance differs from its entries: alert on non-200.
 
 ## 6. Ledger tests

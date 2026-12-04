@@ -8,7 +8,8 @@
 # 2. Creates a service account that is the ONLY reader of that secret.
 # 3. Builds the signer from Dockerfile.signer and deploys it as its own Cloud Run service
 #    (sepex-signer, exactly one instance). It never touches the website services.
-# 4. Gives the wallet ADDRESS (not the key) to the website (sepex-server-env, read by App Hosting).
+# 4. Gives the wallet ADDRESS (not the key) and the signer URL to the website (sepex-server-env, read by App Hosting),
+#    and lets the website account wake the signer (roles/run.invoker; a wake only makes it look sooner).
 # Safe to run again. Payouts stay OFF until the admin presses "Turn on payouts" in the admin panel.
 set -euo pipefail
 
@@ -117,17 +118,30 @@ gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-latest --q
 echo "     now serving: $(gcloud run services describe "$SERVICE" --region="$REGION" \
   --format='value(status.traffic[0].revisionName)') (version $VERSION)"
 
-echo "5/5  Telling the website the hot wallet ADDRESS (not the key)..."
-# App Hosting reads it from sepex-server-env. (The website never calls the signer: no SIGNER_URL is needed.)
+# The website may only WAKE the signer (POST /wake: "run your pass now", e.g. right after a withdrawal is
+# approved); it can never make the signer pay anything that is not approved in the ledger.
+SIGNER_URL=$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')
+WEB_SA=firebase-app-hosting-compute@${PROJECT}.iam.gserviceaccount.com
+if gcloud iam service-accounts describe "$WEB_SA" >/dev/null 2>&1; then
+  gcloud run services add-iam-policy-binding "$SERVICE" --region="$REGION" \
+    --member="serviceAccount:$WEB_SA" --role=roles/run.invoker --quiet >/dev/null
+  echo "     the website may wake the signer ($SIGNER_URL)."
+else
+  SIGNER_URL=""
+  echo "     App Hosting account not found: withdrawals wait for the signer's next 30-minute pass."
+fi
+
+echo "5/5  Telling the website the hot wallet ADDRESS (not the key) and the signer URL..."
+# App Hosting reads both from sepex-server-env.
 if gcloud secrets describe sepex-server-env >/dev/null 2>&1; then
   gcloud secrets versions access latest --secret sepex-server-env > "$WORK/env.json"
   # Adds the address and repairs the secret into ONE JSON object (the website ignores anything else).
   # Accepts JSON objects and KEY=VALUE lines mixed together; never prints a value.
   # Exit: 0 = written, 1 = already correct, 2 = unreadable content (left untouched).
   RC=0
-  python3 - "$WORK/env.json" "$ADDRESS" <<'PY' || RC=$?
+  python3 - "$WORK/env.json" "$ADDRESS" "$SIGNER_URL" <<'PY' || RC=$?
 import json, re, sys
-p, addr = sys.argv[1], sys.argv[2]
+p, addr, signer_url = sys.argv[1], sys.argv[2], sys.argv[3]
 text = open(p).read()
 dec, env, i, json_parts, kv_lines, bad = json.JSONDecoder(), {}, 0, 0, 0, []
 while i < len(text):
@@ -160,9 +174,12 @@ if bad and not env:
     print(f"     sepex-server-env could not be read ({len(bad)} unknown line(s)); left as is.")
     sys.exit(2)
 clean = json_parts == 1 and kv_lines == 0 and not bad
-if clean and env.get("HOT_WALLET_ADDRESS") == addr and "HOT_WALLET_MNEMONIC" not in env:
+if clean and env.get("HOT_WALLET_ADDRESS") == addr and "HOT_WALLET_MNEMONIC" not in env \
+        and (not signer_url or env.get("SIGNER_URL") == signer_url):
     sys.exit(1)
 env["HOT_WALLET_ADDRESS"] = addr
+if signer_url:
+    env["SIGNER_URL"] = signer_url
 env.pop("HOT_WALLET_MNEMONIC", None)
 json.dump(env, open(p, "w"))
 if not clean:

@@ -21,10 +21,19 @@ import { startMarketMaker } from '../spot/marketMaker.ts';
 const VERSION = (process.env.SIGNER_VERSION || 'dev').slice(0, 40);
 const startedAt = new Date().toISOString();
 
+// POST /wake (from the website, after a withdrawal is approved) runs the next pass now instead of at the
+// next slot. Cloud Run only lets callers with roles/run.invoker through (--no-allow-unauthenticated), and a
+// wake can only make the signer look sooner, never change what it pays.
+let wakeRequested = false;
 // Answer Cloud Run's health checks right away, before anything that can fail or take time,
 // so a configuration problem shows up in the admin panel instead of a crash loop.
 if (process.env.PORT) {
-  http.createServer((_req, res) => res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok')).listen(Number(process.env.PORT));
+  http
+    .createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/wake') wakeRequested = true;
+      res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok');
+    })
+    .listen(Number(process.env.PORT));
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -105,7 +114,11 @@ while (!stopping && hot) {
     lastErrorLogged = message;
     await beat(pool, { address: hotText, result: 'error', error: message });
   }
-  await sleepUntilNextSlot(interval, () => stopping);
+  // A payout in flight is followed up every 20 s until the network confirms it; otherwise sleep to the next slot.
+  const inFlight = ['signed', 'waiting', 'waiting_index', 'resigned'].includes(lastResult);
+  if (!wakeRequested) await sleepUntilNextSlot(inFlight ? 20_000 : interval, () => stopping || wakeRequested);
+  if (wakeRequested) console.log('[signer] woken by the website');
+  wakeRequested = false;
 }
 await marketMaker?.stop();
 await pool.end();

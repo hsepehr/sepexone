@@ -7,6 +7,7 @@ import { createProofPayload, verifyTonProof, type TonProofInput } from '../chain
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 
+import { wakeSigner } from './signerWake.ts';
 import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits } from './deposits.ts';
 import { hotAssets, hotBalance, isPaused, readHeartbeat, setPaused } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
@@ -55,6 +56,20 @@ function depositAddress(): Address {
 }
 
 const tonClient = () => new TonClient({ apiKey: process.env.TONCENTER_API_KEY || undefined });
+
+// Deposit scan on demand: the signer scans only every 30 minutes (so Neon can sleep), and a user who just sent
+// a deposit asks for a scan right away. One scan at a time per instance, at most one every 10 seconds.
+let depositScan: Promise<unknown> | null = null;
+let lastDepositScanAt = 0;
+function scanDepositsNow(): Promise<unknown> {
+  if (depositScan) return depositScan;
+  if (Date.now() - lastDepositScanAt < 10_000) return Promise.resolve(null);
+  lastDepositScanAt = Date.now();
+  depositScan = scanDeposits(getPool(), tonClient(), depositAddress()).finally(() => {
+    depositScan = null;
+  });
+  return depositScan;
+}
 
 /** Same bootstrap admin as firestore.rules and the web app (AuthBridgeContext). */
 const BOOTSTRAPPED_ADMIN_EMAIL = 'hamayoon.sepehr@gmail.com';
@@ -256,6 +271,18 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
     }
   });
 
+  /** "I sent it": scan the deposit address now instead of waiting for the signer's next pass. */
+  app.post('/api/deposits/check', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      await requireUser(req, deps);
+      await scanDepositsNow();
+      res.json({ ok: true });
+    } catch (err) {
+      fail(res, err, 'Could not check deposits');
+    }
+  });
+
   app.get('/api/deposits', async (req, res) => {
     try {
       if (!needLedger(res)) return;
@@ -303,6 +330,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         amount: String(body.amount || ''),
         toAddress: String(body.toAddress || ''),
       });
+      if (w.status === 'approved') wakeSigner('withdrawal approved automatically');
       res.json({ withdrawal: publicView(w) });
     } catch (err) {
       fail(res, err, 'Could not create withdrawal');
@@ -356,6 +384,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         throw new WithdrawalError(400, 'action must be approve, reject or mark_paid');
       }
       await adminDecide(String(req.params.id), body.action, admin.uid, String(body.note || '').slice(0, 240), getPool(), body.txHash);
+      if (body.action === 'approve') wakeSigner('withdrawal approved by admin');
       res.json({ ok: true });
     } catch (err) {
       fail(res, err, 'Decision failed');
@@ -455,6 +484,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       const paused = (req.body as { paused?: unknown }).paused;
       if (typeof paused !== 'boolean') throw new WithdrawalError(400, 'paused must be true or false');
       await setPaused(getPool(), paused, admin.uid);
+      if (!paused) wakeSigner('payouts switched on');
       res.json({ paused: await isPaused(getPool()) });
     } catch (err) {
       fail(res, err, 'Could not change the hot wallet switch');
