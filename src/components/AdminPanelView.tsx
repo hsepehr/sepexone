@@ -8,6 +8,7 @@ import { t } from '../i18n/translations';
 import type { StakingPlan, StakingWithdrawal } from '../types/exchange';
 import { AdminSpotPanel } from './AdminSpotPanel';
 import { AdminHotWalletPanel } from './AdminHotWalletPanel';
+import { AdminBscPanel } from './AdminBscPanel';
 import { AdminWithdrawalsPanel } from './AdminWithdrawalsPanel';
 import { AdminTransfersPanel } from './AdminTransfersPanel';
 import { AdminCrossChainPanel } from './AdminCrossChainPanel';
@@ -771,6 +772,7 @@ export function AdminPanelView() {
       </div>
 
       <AdminHotWalletPanel fa={language === 'fa'} />
+      <AdminBscPanel fa={language === 'fa'} />
       <AdminWithdrawalsPanel fa={language === 'fa'} />
       <AdminTransfersPanel fa={language === 'fa'} />
       <AdminSpotPanel fa={language === 'fa'} />

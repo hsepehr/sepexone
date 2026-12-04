@@ -107,7 +107,7 @@ export async function signerTick(deps: SignerDeps): Promise<string> {
   const log = deps.log || ((m: string) => console.log(`[signer] ${m}`));
 
   // 1) Finish the payout that is in flight, if any.
-  const inflight = await pool.query<WithdrawalRow>(`SELECT * FROM withdrawals WHERE status = 'signing' LIMIT 1`);
+  const inflight = await pool.query<WithdrawalRow>(`SELECT * FROM withdrawals WHERE status = 'signing' AND network = 'TON' LIMIT 1`);
   if (inflight.rowCount) {
     const w = inflight.rows[0];
     const tx = w.ext_msg_hash ? await client.findTransactionByMessageHash(w.ext_msg_hash) : null;
@@ -157,7 +157,7 @@ export async function signerTick(deps: SignerDeps): Promise<string> {
     await c.query('BEGIN');
     const queue = await c.query<WithdrawalRow & AssetInfo>(
       `SELECT w.*, a.code, a.contract_address FROM withdrawals w JOIN assets a ON a.code = w.asset
-        WHERE w.status = 'approved' ORDER BY w.id LIMIT 25 FOR UPDATE OF w SKIP LOCKED`,
+        WHERE w.status = 'approved' AND w.network = 'TON' ORDER BY w.id LIMIT 25 FOR UPDATE OF w SKIP LOCKED`,
     );
     if (!queue.rowCount) {
       await c.query('ROLLBACK');

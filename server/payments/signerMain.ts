@@ -17,6 +17,10 @@ import { scanDeposits } from './deposits.ts';
 import { Address } from '@ton/core';
 import { backgroundIntervalMs, sleepUntilNextSlot } from '../schedule.ts';
 import { startMarketMaker } from '../spot/marketMaker.ts';
+import { privateKeyToAccount } from 'viem/accounts';
+import { createBscClient, normalizeEvmAddress } from '../chain/bscClient.ts';
+import { bscSignerTick, checkBscLowBalances, type BscSignerDeps } from './bsc.ts';
+import { BSC_HEARTBEAT_KEY } from './hotWallet.ts';
 
 const VERSION = (process.env.SIGNER_VERSION || 'dev').slice(0, 40);
 const startedAt = new Date().toISOString();
@@ -64,6 +68,38 @@ while (!stopping && !hot) {
   }
 }
 delete process.env.HOT_WALLET_MNEMONIC; // keep the secret out of the environment of anything we spawn
+
+// ---- BSC (BEP20) hot wallet: optional, its own key, limits and emergency stop ----
+let bsc: BscSignerDeps | null = null;
+let bscStartupError: string | null = null;
+{
+  const key = (process.env.BSC_HOT_WALLET_KEY || '').trim();
+  delete process.env.BSC_HOT_WALLET_KEY;
+  if (key) {
+    try {
+      const account = privateKeyToAccount((key.startsWith('0x') ? key : `0x${key}`) as `0x${string}`);
+      const expected = normalizeEvmAddress(process.env.BSC_HOT_WALLET_ADDRESS || '');
+      if (expected && expected !== account.address.toLowerCase()) throw new Error('BSC_HOT_WALLET_KEY does not match BSC_HOT_WALLET_ADDRESS');
+      bsc = { pool, client: createBscClient(), account, notify: telegramNotifier() };
+      console.log(`[signer] BSC hot wallet ${account.address}`);
+    } catch (err) {
+      bscStartupError = errText(err);
+      console.error('[signer] BSC hot wallet not loaded:', bscStartupError);
+    }
+  } else {
+    console.log('[signer] no BSC_HOT_WALLET_KEY: BSC payouts are off');
+  }
+}
+const bscBeat = (result: string, error: string | null) =>
+  writeHeartbeat(
+    pool,
+    { address: bsc?.account.address.toLowerCase() || '', result, error, at: new Date().toISOString(), version: VERSION, startedAt, intervalMs: interval },
+    BSC_HEARTBEAT_KEY,
+  ).catch((err) => console.error('[signer] could not write BSC heartbeat', errText(err)));
+if (bscStartupError) await bscBeat('startup_error', bscStartupError);
+let bscLastResult = '';
+let bscLastError = '';
+let bscLastLowCheck = 0;
 
 const client = new TonClient({ apiKey: process.env.TONCENTER_API_KEY || undefined });
 const depositText = (process.env.DEPOSIT_TON_ADDRESS || '').trim();
@@ -114,8 +150,30 @@ while (!stopping && hot) {
     lastErrorLogged = message;
     await beat(pool, { address: hotText, result: 'error', error: message });
   }
+  // BSC payouts: same pass, separate wallet, so a problem on one network never holds up the other.
+  if (bsc) {
+    try {
+      let result = await bscSignerTick(bsc);
+      while (!stopping && (result === 'completed' || result === 'failed')) result = await bscSignerTick(bsc);
+      if (result !== bscLastResult) console.log(`[signer:bsc] ${result}`);
+      bscLastResult = result;
+      bscLastError = '';
+      await bscBeat(result, null);
+      if (Date.now() - bscLastLowCheck > LOW_BALANCE_CHECK_MS) {
+        bscLastLowCheck = Date.now();
+        await checkBscLowBalances(pool, bsc.client, bsc.account.address.toLowerCase(), bsc.notify!, Math.floor(Date.now() / 1000));
+      }
+    } catch (err) {
+      const message = errText(err);
+      if (message !== bscLastError) console.error('[signer:bsc] tick error', err);
+      bscLastError = message;
+      bscLastResult = 'error';
+      await bscBeat('error', message);
+    }
+  }
   // A payout in flight is followed up every 20 s until the network confirms it; otherwise sleep to the next slot.
-  const inFlight = ['signed', 'waiting', 'waiting_index', 'resigned'].includes(lastResult);
+  const IN_FLIGHT = ['signed', 'waiting', 'waiting_index', 'resigned'];
+  const inFlight = IN_FLIGHT.includes(lastResult) || IN_FLIGHT.includes(bscLastResult);
   if (!wakeRequested) await sleepUntilNextSlot(inFlight ? 20_000 : interval, () => stopping || wakeRequested);
   if (wakeRequested) console.log('[signer] woken by the website');
   wakeRequested = false;

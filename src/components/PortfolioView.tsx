@@ -30,6 +30,7 @@ import { useTonVerify } from './portfolio/useTonVerify';
 import { Segmented } from './portfolio/Sheet';
 import { DepositSheet } from './portfolio/DepositSheet';
 import { WithdrawSheet } from './portfolio/WithdrawSheet';
+import { useEvmVerify } from './portfolio/useEvmVerify';
 import { TransferSheet } from './portfolio/TransferSheet';
 
 type SheetKind = 'deposit' | 'withdraw' | 'transfer' | null;
@@ -143,6 +144,7 @@ export function PortfolioView() {
   const meta = useAssetMeta();
   const funds = useExchangeFunds();
   const ton = useTonVerify(funds.wallets, funds.load);
+  const evm = useEvmVerify(funds.wallets, funds.load);
 
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [withdrawAsset, setWithdrawAsset] = useState<string | undefined>();
@@ -907,7 +909,7 @@ export function PortfolioView() {
 
       {user && (
         <>
-          <DepositSheet open={sheet === 'deposit'} onClose={closeSheet} funds={funds} ton={ton} />
+          <DepositSheet open={sheet === 'deposit'} onClose={closeSheet} funds={funds} ton={ton} evm={evm} />
           <WithdrawSheet open={sheet === 'withdraw'} onClose={closeSheet} funds={funds} initialAsset={withdrawAsset} />
           <TransferSheet open={sheet === 'transfer'} onClose={closeSheet} funds={funds} />
         </>

@@ -8,22 +8,28 @@ import { AmountBox, AssetChips } from './AssetChips';
 import { shortAddr } from './assetMeta';
 import type { ExchangeFunds } from './useExchangeFunds';
 import type { TonVerify } from './useTonVerify';
+import type { EvmVerify } from './useEvmVerify';
+import { BscDepositPanel } from './BscDepositPanel';
 
 export function DepositSheet({
   open,
   onClose,
   funds,
   ton,
+  evm,
 }: {
   open: boolean;
   onClose: () => void;
   funds: ExchangeFunds;
   ton: TonVerify;
+  evm: EvmVerify;
 }) {
   const { language } = useAuthBridge();
   const fa = language === 'fa';
   const L = (f: string, e: string) => (fa ? f : e);
   const { depositInfo, depositUnavailable, wallets } = funds;
+  const [network, setNetwork] = useState<'TON' | 'BSC'>('TON');
+  const bscOn = Boolean(funds.bscInfo?.depositAddress && funds.bscInfo.assets.some((a) => a.depositsEnabled));
   const [method, setMethod] = useState<'wallet' | 'address'>('wallet');
   const [asset, setAsset] = useState('GRAM');
   const [amount, setAmount] = useState('');
@@ -123,9 +129,28 @@ export function DepositSheet({
       open={open}
       onClose={onClose}
       title={L('واریز', 'Deposit')}
-      subtitle={L('واریز به حساب صرافی از شبکه TON', 'Fund your exchange account on TON')}
+      subtitle={
+        network === 'BSC'
+          ? L('واریز به حساب صرافی از شبکه BNB Smart Chain (BEP20)', 'Fund your exchange account on BNB Smart Chain (BEP20)')
+          : L('واریز به حساب صرافی از شبکه TON', 'Fund your exchange account on TON')
+      }
       icon={<ArrowDownToLine className="w-5 h-5 text-emerald-400" />}
     >
+      {bscOn && (
+        <div className="mb-4">
+          <Segmented
+            value={network}
+            onChange={setNetwork}
+            options={[
+              { id: 'TON', label: 'TON' },
+              { id: 'BSC', label: 'BSC (BEP20)' },
+            ]}
+          />
+        </div>
+      )}
+      {network === 'BSC' && bscOn ? (
+        <BscDepositPanel funds={funds} evm={evm} />
+      ) : (
       <div className="space-y-4">
         {depositUnavailable && <Notice kind="warn">{depositUnavailable}</Notice>}
         {ton.verifyMsg && <Notice kind={ton.verifyMsg.kind}>{ton.verifyMsg.text}</Notice>}
@@ -253,6 +278,7 @@ export function DepositSheet({
           </>
         )}
       </div>
+      )}
     </Sheet>
   );
 }

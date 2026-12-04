@@ -5,7 +5,8 @@
 # 1. Creates a NEW TON wallet (V5R1, 24 words) right here and stores the 24 words directly in
 #    Secret Manager (secret hot-wallet-mnemonic). The words are never printed or saved anywhere else.
 #    If that secret already exists, it is reused and nothing new is created.
-# 2. Creates a service account that is the ONLY reader of that secret.
+#    The same for BNB Smart Chain (BSC/BEP20): a NEW EVM key in secret bsc-hot-wallet-key (reused if it exists).
+# 2. Creates a service account that is the ONLY reader of those secrets.
 # 3. Builds the signer from Dockerfile.signer and deploys it as its own Cloud Run service
 #    (sepex-signer, exactly one instance). It never touches the website services.
 # 4. Gives the wallet ADDRESS (not the key) and the signer URL to the website (sepex-server-env, read by App Hosting),
@@ -17,6 +18,7 @@ PROJECT=sepex-one
 REGION=us-west2
 SERVICE=sepex-signer
 SECRET=hot-wallet-mnemonic
+BSC_SECRET=bsc-hot-wallet-key
 SA_NAME=sepex-signer
 SA="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
 REPO=https://github.com/hsepehr/sepexone.git
@@ -30,7 +32,7 @@ git clone -q --depth 1 "$REPO" "$WORK/src"
 # Only the three TON libraries, in a folder of their own, to make the wallet locally.
 mkdir "$WORK/w"
 (cd "$WORK/w" && npm init -y >/dev/null && npm install --no-audit --no-fund --silent --ignore-scripts \
-  @ton/crypto@^3.3.0 @ton/ton@^16.3.0 @ton/core@^0.63.1 >/dev/null)
+  @ton/crypto@^3.3.0 @ton/ton@^16.3.0 @ton/core@^0.63.1 viem@2.58.8 >/dev/null)
 
 # Prints only the ADDRESS for the 24 words given on stdin (or creates new words into $1).
 cat > "$WORK/w/wallet.mjs" <<'JS'
@@ -50,6 +52,22 @@ const w = WalletContractV5R1.create({ workchain: 0, publicKey: kp.publicKey });
 console.log(w.address.toString({ bounceable: false }));
 JS
 
+# Same for the BSC key: prints only the ADDRESS (lowercase) for the key on stdin, or creates a new key into $1.
+cat > "$WORK/w/bsc.mjs" <<'JS'
+import fs from 'node:fs';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+const out = process.argv[2];
+let key;
+if (out) {
+  key = generatePrivateKey();
+  fs.writeFileSync(out, key, { mode: 0o600 });
+} else {
+  key = fs.readFileSync(0, 'utf8').trim();
+  if (!key.startsWith('0x')) key = `0x${key}`;
+}
+console.log(privateKeyToAccount(key).address.toLowerCase());
+JS
+
 echo "2/5  Hot wallet key in Secret Manager ($SECRET)..."
 if gcloud secrets describe "$SECRET" >/dev/null 2>&1; then
   echo "     secret already exists: reusing it (no new wallet)."
@@ -60,12 +78,22 @@ else
   shred -u "$WORK/m.txt" 2>/dev/null || rm -f "$WORK/m.txt"
   echo "     new wallet created; the 24 words are only in Secret Manager."
 fi
+echo "     BSC (BEP20) hot wallet key in Secret Manager ($BSC_SECRET)..."
+if gcloud secrets describe "$BSC_SECRET" >/dev/null 2>&1; then
+  echo "     secret already exists: reusing it (no new BSC wallet)."
+  BSC_ADDRESS=$(gcloud secrets versions access latest --secret "$BSC_SECRET" | (cd "$WORK/w" && node bsc.mjs))
+else
+  BSC_ADDRESS=$(cd "$WORK/w" && node bsc.mjs "$WORK/k.txt")
+  gcloud secrets create "$BSC_SECRET" --replication-policy=automatic --data-file="$WORK/k.txt" >/dev/null
+  shred -u "$WORK/k.txt" 2>/dev/null || rm -f "$WORK/k.txt"
+  echo "     new BSC wallet created; its key is only in Secret Manager."
+fi
 
 echo "3/5  Service account $SA_NAME (the only reader of the key)..."
 gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 \
   || gcloud iam service-accounts create "$SA_NAME" --display-name="Sepex withdrawal signer" >/dev/null
-SECRETS="DATABASE_URL=sepex-database-url:latest,HOT_WALLET_MNEMONIC=${SECRET}:latest"
-for s in "$SECRET" sepex-database-url telegram-bot-token toncenter-key; do
+SECRETS="DATABASE_URL=sepex-database-url:latest,HOT_WALLET_MNEMONIC=${SECRET}:latest,BSC_HOT_WALLET_KEY=${BSC_SECRET}:latest"
+for s in "$SECRET" "$BSC_SECRET" sepex-database-url telegram-bot-token toncenter-key; do
   gcloud secrets describe "$s" >/dev/null 2>&1 || continue
   gcloud secrets add-iam-policy-binding "$s" --member="serviceAccount:$SA" \
     --role=roles/secretmanager.secretAccessor --condition=None >/dev/null
@@ -88,7 +116,7 @@ gcloud artifacts repositories describe "$AR_REPO" --location="$REGION" >/dev/nul
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${AR_REPO}/${SERVICE}:${VERSION}-$(date +%Y%m%d%H%M%S)"
 gcloud builds submit "$WORK/src" --tag "$IMAGE" --quiet >/dev/null
 
-ENVS="HOT_WALLET_ADDRESS=$ADDRESS,SIGNER_VERSION=$VERSION"
+ENVS="HOT_WALLET_ADDRESS=$ADDRESS,BSC_HOT_WALLET_ADDRESS=$BSC_ADDRESS,SIGNER_VERSION=$VERSION"
 # The signer also scans the deposit address (so no frequent payments-tick cron is needed and the database can
 # sleep between passes). The address is public; it is read from the website settings (sepex-server-env).
 DEPOSIT=""
@@ -131,7 +159,7 @@ else
   echo "     App Hosting account not found: withdrawals wait for the signer's next 30-minute pass."
 fi
 
-echo "5/5  Telling the website the hot wallet ADDRESS (not the key) and the signer URL..."
+echo "5/5  Telling the website the hot wallet ADDRESSES (not the keys) and the signer URL..."
 # App Hosting reads both from sepex-server-env.
 if gcloud secrets describe sepex-server-env >/dev/null 2>&1; then
   gcloud secrets versions access latest --secret sepex-server-env > "$WORK/env.json"
@@ -139,9 +167,9 @@ if gcloud secrets describe sepex-server-env >/dev/null 2>&1; then
   # Accepts JSON objects and KEY=VALUE lines mixed together; never prints a value.
   # Exit: 0 = written, 1 = already correct, 2 = unreadable content (left untouched).
   RC=0
-  python3 - "$WORK/env.json" "$ADDRESS" "$SIGNER_URL" <<'PY' || RC=$?
+  python3 - "$WORK/env.json" "$ADDRESS" "$SIGNER_URL" "$BSC_ADDRESS" <<'PY' || RC=$?
 import json, re, sys
-p, addr, signer_url = sys.argv[1], sys.argv[2], sys.argv[3]
+p, addr, signer_url, bsc_addr = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 text = open(p).read()
 dec, env, i, json_parts, kv_lines, bad = json.JSONDecoder(), {}, 0, 0, 0, []
 while i < len(text):
@@ -175,9 +203,12 @@ if bad and not env:
     sys.exit(2)
 clean = json_parts == 1 and kv_lines == 0 and not bad
 if clean and env.get("HOT_WALLET_ADDRESS") == addr and "HOT_WALLET_MNEMONIC" not in env \
+        and "BSC_HOT_WALLET_KEY" not in env and env.get("BSC_HOT_WALLET_ADDRESS") == bsc_addr \
         and (not signer_url or env.get("SIGNER_URL") == signer_url):
     sys.exit(1)
 env["HOT_WALLET_ADDRESS"] = addr
+env["BSC_HOT_WALLET_ADDRESS"] = bsc_addr
+env.pop("BSC_HOT_WALLET_KEY", None)
 if signer_url:
     env["SIGNER_URL"] = signer_url
 env.pop("HOT_WALLET_MNEMONIC", None)
@@ -200,9 +231,10 @@ sleep 60
 gcloud run services logs read "$SERVICE" --region="$REGION" --limit=20 2>/dev/null | grep -v "GET " || true
 
 echo
-echo "Done. Hot wallet address:"
-echo "  $ADDRESS"
+echo "Done. Hot wallet addresses:"
+echo "  TON: $ADDRESS"
+echo "  BSC: $BSC_ADDRESS"
 echo
 echo "Next: Firebase console -> App Hosting -> sepexone -> Create rollout (branch main),"
-echo "then send a small amount of TON (and jettons) to this address from your COLD wallet,"
-echo "and press \"Turn on payouts\" in the admin panel."
+echo "then send a small amount of TON (and jettons) to the TON address, and BNB (for gas) plus BEP20 tokens"
+echo "to the BSC address, from your COLD wallets. Then press \"Turn on payouts\" in the admin panel (TON and BSC separately)."

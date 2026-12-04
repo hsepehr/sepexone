@@ -8,6 +8,7 @@ import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 
 import { wakeSigner } from './signerWake.ts';
+import { registerBscRoutes } from './bscRoutes.ts';
 import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits } from './deposits.ts';
 import { hotAssets, hotBalance, isPaused, readHeartbeat, setPaused } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
@@ -33,7 +34,7 @@ export function fail(res: Response, err: unknown, fallback: string) {
   res.status(500).json({ error: fallback });
 }
 
-function proofSecret(): string {
+export function proofSecret(): string {
   const s = (process.env.TON_PROOF_SECRET || '').trim();
   if (s.length < 32) throw new WithdrawalError(503, 'Wallet verification is not configured (TON_PROOF_SECRET)');
   return s;
@@ -323,12 +324,13 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
     try {
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
-      const body = req.body as { asset?: unknown; amount?: unknown; toAddress?: unknown };
+      const body = req.body as { asset?: unknown; amount?: unknown; toAddress?: unknown; network?: unknown };
       const w = await requestWithdrawal({
         uid: user.uid,
         asset: String(body.asset || ''),
         amount: String(body.amount || ''),
         toAddress: String(body.toAddress || ''),
+        network: body.network === 'BSC' ? 'BSC' : 'TON',
       });
       if (w.status === 'approved') wakeSigner('withdrawal approved automatically');
       res.json({ withdrawal: publicView(w) });
@@ -412,10 +414,10 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       );
       const usage = await pool.query<{ asset: string; used: string }>(
         `SELECT asset, coalesce(sum(net_amount), 0)::text AS used FROM withdrawals
-          WHERE auto_approved_at > now() - interval '24 hours' AND status NOT IN ('cancelled', 'rejected') GROUP BY asset`,
+          WHERE network = 'TON' AND auto_approved_at > now() - interval '24 hours' AND status NOT IN ('cancelled', 'rejected') GROUP BY asset`,
       );
       const waiting = await pool.query<{ asset: string; n: string }>(
-        `SELECT asset, count(*)::text AS n FROM withdrawals WHERE status IN ('approved', 'signing') GROUP BY asset`,
+        `SELECT asset, count(*)::text AS n FROM withdrawals WHERE network = 'TON' AND status IN ('approved', 'signing') GROUP BY asset`,
       );
       const client = tonClient();
       const cache = new Map<string, bigint>();
@@ -490,6 +492,8 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       fail(res, err, 'Could not change the hot wallet switch');
     }
   });
+
+  registerBscRoutes(app, deps, needLedger);
 
   /* ---------- cron: deposits scan + delayed withdrawals (no keys here) ---------- */
   app.all('/api/cron/payments-tick', async (req, res) => {
