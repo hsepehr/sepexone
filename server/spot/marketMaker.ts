@@ -38,6 +38,7 @@ import {
   type Side,
 } from './engine.ts';
 import { stonfiPrice, type PriceAsset } from './mmPrices.ts';
+import { livePrice } from './oracle.ts';
 import { backgroundIntervalMs, sleepUntilNextSlot } from '../schedule.ts';
 
 export const MM_OWNER: Owner = { type: 'system', id: 'market_maker' };
@@ -340,8 +341,11 @@ export const defaultPriceFn: PriceFn = async (m, cfg, db) => {
   if (cfg.priceSource === 'amm') {
     const p = await loadPool(db, m.symbol);
     if (!p?.enabled) throw new Error('The virtual pool of this market is off');
-    return spotPrice(p, m.base_decimals);
+    if (p.priceMode !== 'oracle') return spotPrice(p, m.base_decimals);
   }
+  // 'stonfi' (shown as "market price") and an oracle pool: the same live price the Spot page shows
+  const live = await livePrice(m.symbol, db, { wait: true }).catch(() => null);
+  if (live?.status === 'ok') return live.price;
   return stonfiPrice(await assetRow(db, m.base_asset), await assetRow(db, m.quote_asset));
 };
 

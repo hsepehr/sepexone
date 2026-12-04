@@ -47,6 +47,11 @@ interface PoolInfo {
   paidToday: string;
   inventoryBase: string;
   inventoryQuote: string;
+  /** 'oracle' = live market price; 'curve' = virtual (the reserves set the price) */
+  priceMode: 'oracle' | 'curve';
+  spreadBps: number;
+  feed: { source: 'auto' | 'manual' | 'off'; manualPrice: string | null; maxJumpBps: number };
+  live: { price: string; source: string; status: string; message: string | null; at: string } | null;
 }
 
 const NATIVE_ZERO = 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c';
@@ -347,6 +352,7 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
   const [info, setInfo] = useState<PoolInfo | null>(null);
   const [form, setForm] = useState({ baseReserve: '', quoteReserve: '', dailySellCap: '' });
   const [move, setMove] = useState({ asset: '', amount: '' });
+  const [feed, setFeed] = useState({ source: 'auto', manualPrice: '', maxJumpBps: '1500', spreadBps: '40' });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -363,6 +369,12 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
       dailySellCap: formatUnits(r.data.dailySellCap, r.data.quoteDecimals).replace(/,/g, ''),
     });
     setMove((mv) => ({ ...mv, asset: mv.asset || r.data.base }));
+    setFeed({
+      source: r.data.feed?.source ?? 'auto',
+      manualPrice: r.data.feed?.manualPrice ? formatUnits(r.data.feed.manualPrice, r.data.quoteDecimals).replace(/,/g, '') : '',
+      maxJumpBps: String(r.data.feed?.maxJumpBps ?? 1500),
+      spreadBps: String(r.data.spreadBps ?? 40),
+    });
   }, [symbol]);
 
   useEffect(() => {
@@ -393,7 +405,7 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
   return (
     <div className="space-y-3 rounded-lg border border-sky-900/60 bg-sky-950/20 p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="text-xs font-semibold text-slate-200">{L('استخر مجازی (AMM مثل STON.fi)', 'Virtual pool (AMM, STON.fi style)')}</div>
+        <div className="text-xs font-semibold text-slate-200">{L('نقدینگی صرافی (استخر)', 'House liquidity (pool)')}</div>
         <select className="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-xs" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
           {markets.map((mk) => (
             <option key={mk.symbol} value={mk.symbol}>
@@ -402,17 +414,97 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
           ))}
         </select>
       </div>
-      <p className="text-[11px] text-slate-400">
-        {L(
-          'قیمت = ذخیره USDT ÷ ذخیره توکن. هرچه ذخیره‌ها بزرگ‌تر باشند، قیمت با هر معامله کمتر تغییر می‌کند. خرید قیمت را بالا و فروش آن را پایین می‌برد. ذخیره‌ها مجازی‌اند؛ توکنی که به کاربران داده می‌شود از «موجودی واقعی» استخر است که خودتان از حساب صرافی خود به آن واریز می‌کنید.',
-          'Price = quote reserve ÷ base reserve. Bigger reserves mean each trade moves the price less. Buying raises the price, selling lowers it. Reserves are virtual; what users receive comes from the pool\'s real inventory, which you fund from your own exchange balance.',
-        )}
-      </p>
       {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
+      {info && (
+        <div className="space-y-2 rounded-md border border-slate-800 bg-slate-900/40 p-2">
+          <div className="text-[11px] font-semibold text-slate-300">{L('حالت قیمت این جفت', 'Price mode of this pair')}</div>
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-900 p-1 text-xs">
+            {(['oracle', 'curve'] as const).map((md) => (
+              <button
+                key={md}
+                disabled={busy || !info.exists}
+                onClick={() =>
+                  void run(
+                    () => authedPatch('/api/admin/spot/pool', { symbol, priceMode: md }),
+                    md === 'oracle' ? L('حالت بازار زنده فعال شد', 'Live market mode on') : L('حالت مجازی فعال شد', 'Virtual mode on'),
+                  )
+                }
+                className={`rounded-md py-1.5 ${info.priceMode === md ? 'bg-sky-500 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                {md === 'oracle' ? L('بازار زنده', 'Live market') : L('مجازی (قیمت با نقدینگی)', 'Virtual (price from reserves)')}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-400">
+            {info.priceMode === 'oracle'
+              ? L(
+                  'قیمت از بازار جهانی می‌آید (صرافی‌های بزرگ، STON.fi یا DexScreener) و هر چند ثانیه به‌روز می‌شود. صرافی با همین قیمت طرف معامله است: نصف اسپرد بالاتر می‌فروشد و نصف اسپرد پایین‌تر می‌خرد. ذخیره‌های پایین فقط «عمق» را تعیین می‌کنند (هرچه بزرگ‌تر، لغزش قیمت در سفارش‌های بزرگ کمتر). اگر قیمت بیرونی قطع شود یا ناگهان جهش کند، صرافی تا تأیید قیمت معامله نمی‌کند.',
+                  'The price comes from the global market (big exchanges, STON.fi or DexScreener) and updates every few seconds. The exchange trades at that price: it sells half the spread above and buys half the spread below. The reserves below only set the depth (bigger = less slippage on big orders). If the outside price stops or jumps suddenly, the house pauses until the price is confirmed.',
+                )
+              : L(
+                  'قیمت را خودتان با ذخیره‌ها تعیین می‌کنید (قیمت = ذخیره ' + info.quote + ' ÷ ذخیره ' + info.base + ') و فقط با معاملات همین صرافی تغییر می‌کند. برای توکنی که هیچ بازار بیرونی ندارد.',
+                  'You set the price with the reserves (price = ' + info.quote + ' reserve ÷ ' + info.base + ' reserve) and only trades here move it. For a token with no outside market.',
+                )}
+          </p>
+          <div className="grid gap-2 text-xs sm:grid-cols-4" dir="ltr">
+            <label className="block">
+              <span className="mb-0.5 block text-[11px] text-slate-500">{L('منبع قیمت', 'Price source')}</span>
+              <select className={input} value={feed.source} onChange={(e) => setFeed({ ...feed, source: e.target.value })}>
+                <option value="auto">{L('بازار جهانی (خودکار)', 'Global market (auto)')}</option>
+                <option value="manual">{L('قیمت دستی', 'Manual price')}</option>
+                <option value="off">{L('خاموش', 'Off')}</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block text-[11px] text-slate-500">{L('قیمت دستی', 'Manual price')} ({info.quote})</span>
+              <input dir="ltr" className={input} value={feed.manualPrice} onChange={(e) => setFeed({ ...feed, manualPrice: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block text-[11px] text-slate-500">{L('اسپرد کل (bps، ۴۰ = ۰٫۴٪)', 'Total spread (bps, 40 = 0.4%)')}</span>
+              <input dir="ltr" className={input} value={feed.spreadBps} onChange={(e) => setFeed({ ...feed, spreadBps: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block text-[11px] text-slate-500">{L('محافظ جهش قیمت (bps)', 'Price jump guard (bps)')}</span>
+              <input dir="ltr" className={input} value={feed.maxJumpBps} onChange={(e) => setFeed({ ...feed, maxJumpBps: e.target.value })} />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400" dir="ltr">
+              {L('قیمت زنده', 'Live price')}:{' '}
+              {info.live ? `${formatUnits(info.live.price, info.quoteDecimals)} ${info.quote} · ${info.live.source} · ${info.live.status}` : L('ندارد', 'none')}
+              {info.live?.message ? ` (${info.live.message})` : ''}
+            </span>
+            <button
+              className={btn}
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () =>
+                    authedPatch('/api/admin/spot/pool', {
+                      symbol,
+                      feed: { source: feed.source, manualPrice: feed.manualPrice, maxJumpBps: feed.maxJumpBps },
+                      ...(info.exists ? { spreadBps: feed.spreadBps } : {}),
+                    }),
+                  L('تنظیمات قیمت ذخیره شد', 'Price settings saved'),
+                )
+              }
+            >
+              {L('ذخیره تنظیمات قیمت', 'Save price settings')}
+            </button>
+          </div>
+        </div>
+      )}
       {info && (
         <>
           <div className="grid gap-2 text-xs sm:grid-cols-4" dir="ltr">
-            <Info k={L('قیمت فعلی', 'Price now')} v={info.price ? `${formatUnits(info.price, info.quoteDecimals)} ${info.quote}` : '-'} />
+            <Info
+              k={info.priceMode === 'oracle' ? L('قیمت بازار', 'Market price') : L('قیمت فعلی', 'Price now')}
+              v={
+                info.priceMode === 'oracle'
+                  ? info.live ? `${formatUnits(info.live.price, info.quoteDecimals)} ${info.quote}` : '-'
+                  : info.price ? `${formatUnits(info.price, info.quoteDecimals)} ${info.quote}` : '-'
+              }
+            />
             <Info k={L('وضعیت', 'Status')} v={info.enabled ? L('فعال', 'enabled') : L('خاموش', 'disabled')} />
             <Info k={`${L('موجودی واقعی', 'Real inventory')} ${info.base}`} v={formatUnits(info.inventoryBase, info.baseDecimals, 2)} />
             <Info k={`${L('موجودی واقعی', 'Real inventory')} ${info.quote}`} v={formatUnits(info.inventoryQuote, info.quoteDecimals, 2)} />
@@ -420,11 +512,11 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="block">
-              <span className="mb-0.5 block text-[11px] text-slate-500">{L('ذخیره مجازی', 'Virtual reserve')} {info.base} (x)</span>
+              <span className="mb-0.5 block text-[11px] text-slate-500">{info.priceMode === 'oracle' ? L('عمق', 'Depth') : L('ذخیره مجازی', 'Virtual reserve')} {info.base} (x)</span>
               <input dir="ltr" className={input} value={form.baseReserve} onChange={(e) => setForm({ ...form, baseReserve: e.target.value })} />
             </label>
             <label className="block">
-              <span className="mb-0.5 block text-[11px] text-slate-500">{L('ذخیره مجازی', 'Virtual reserve')} {info.quote} (y)</span>
+              <span className="mb-0.5 block text-[11px] text-slate-500">{info.priceMode === 'oracle' ? L('عمق', 'Depth') : L('ذخیره مجازی', 'Virtual reserve')} {info.quote} (y)</span>
               <input dir="ltr" className={input} value={form.quoteReserve} onChange={(e) => setForm({ ...form, quoteReserve: e.target.value })} />
             </label>
             <label className="block">
@@ -433,9 +525,11 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-slate-400" dir="ltr">
-              {L('قیمت جدید', 'New price')}: {newPrice !== null ? `${formatUnits(newPrice, info.quoteDecimals)} ${info.quote}` : '-'}
-            </span>
+            {info.priceMode === 'curve' && (
+              <span className="text-slate-400" dir="ltr">
+                {L('قیمت جدید', 'New price')}: {newPrice !== null ? `${formatUnits(newPrice, info.quoteDecimals)} ${info.quote}` : '-'}
+              </span>
+            )}
             <button
               className={btn}
               disabled={busy}

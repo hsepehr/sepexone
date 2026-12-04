@@ -11,10 +11,12 @@ import {
   listAssetsAdmin,
   movePoolInventory,
   setPool,
+  setPriceFeed,
   updateAsset,
   updateMarket,
 } from './admin.ts';
-import { depth as ammDepth, loadPool, spotPrice } from './amm.ts';
+import { anchorPool, depth as ammDepth, housePrice, loadPool, spotPrice, type Pool } from './amm.ts';
+import { INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
 import { mmMoveFunds, mmOverview, mmStopAll, mmUpdate } from './marketMaker.ts';
 import {
   cancelAllInMarket,
@@ -24,6 +26,7 @@ import {
   getOrderBook,
   getRecentTrades,
   getTickers,
+  houseSweep,
   listMarkets,
   listOwnerOrders,
   listOwnerTrades,
@@ -94,6 +97,32 @@ function orderView(o: OrderRow) {
   };
 }
 
+/** The pool as users meet it right now: an oracle pool centred on the live price, one side each. */
+function housePools(p: Pool | null, live: LivePrice | null, bd: number): { bid: Pool; ask: Pool } | null {
+  if (!p?.enabled) return null;
+  if (p.priceMode !== 'oracle') return { bid: p, ask: p };
+  if (!live?.tradable) return null;
+  return {
+    bid: anchorPool(p, housePrice(live.price, p.spreadBps, 'sell'), bd),
+    ask: anchorPool(p, housePrice(live.price, p.spreadBps, 'buy'), bd),
+  };
+}
+
+const liveView = (l: LivePrice | null) =>
+  l ? { price: l.price.toString(), source: l.source, status: l.status, at: new Date(l.at).toISOString() } : null;
+
+/** At most one house sweep per market every few seconds, started by page views (no background polling). */
+const lastSweep = new Map<string, number>();
+function maybeSweep(symbol: string) {
+  const now = Date.now();
+  if (now - (lastSweep.get(symbol) || 0) < 5000) return;
+  lastSweep.set(symbol, now);
+  houseSweep(symbol).catch((err) => console.warn(`[spot] house sweep ${symbol}: ${(err as Error).message}`));
+}
+
+const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T | null> =>
+  Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+
 function symbolParam(req: Request): string {
   const s = String(req.query.symbol || req.body?.symbol || '').toUpperCase();
   if (!/^[A-Z0-9]{2,16}\/[A-Z0-9]{2,16}$/.test(s)) throw new SpotError(400, 'Invalid market symbol');
@@ -123,18 +152,30 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const [markets, tickers] = await Promise.all([listMarkets(), getTickers()]);
       const byS = new Map(tickers.map((t) => [t.symbol, t]));
       const out = [];
-      for (const m of markets) {
-        const p = await loadPool(getPool(), m.symbol);
-        const poolPrice = p?.enabled ? spotPrice(p, m.base_decimals).toString() : null;
-        const t = byS.get(m.symbol) || null;
-        out.push({
-          ...marketView(m),
-          pool: !!p?.enabled,
-          // the price users see: pool price if there is a pool, else last trade, else best bid/ask
-          price: poolPrice ?? t?.last ?? t?.bestAsk ?? t?.bestBid ?? null,
-          ticker: t ? { ...t, poolPrice } : null,
-        });
-      }
+      const rows = await Promise.all(
+        markets.map(async (m) => {
+          const [p, live, stats] = await Promise.all([
+            loadPool(getPool(), m.symbol),
+            withTimeout(livePrice(m.symbol), 4000),
+            withTimeout(stats24h(m.symbol), 4000),
+          ]);
+          const house = housePools(p, live, m.base_decimals);
+          const poolPrice = house && p?.priceMode !== 'oracle' ? spotPrice(house.ask, m.base_decimals).toString() : null;
+          const t = byS.get(m.symbol) || null;
+          return {
+            ...marketView(m),
+            pool: !!p?.enabled,
+            priceMode: p?.enabled ? p.priceMode : null,
+            // the price users see: live market price, else the virtual pool's price, else last trade / best bid / ask
+            price: live?.price.toString() ?? poolPrice ?? t?.last ?? t?.bestAsk ?? t?.bestBid ?? null,
+            live: liveView(live),
+            // 24 h change / high / low of the outside market (whole quote per whole base)
+            market24h: stats,
+            ticker: t ? { ...t, poolPrice } : null,
+          };
+        }),
+      );
+      out.push(...rows);
       res.set('Cache-Control', 'public, max-age=2');
       res.json({ markets: out });
     } catch (err) {
@@ -150,11 +191,26 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const book = await getOrderBook(symbol, n);
       const m = await getMarket(symbol);
       const p = m ? await loadPool(getPool(), symbol) : null;
+      const live = m ? await withTimeout(livePrice(symbol), 4000) : null;
+      const house = m ? housePools(p, live, m.base_decimals) : null;
       let poolPrice: string | null = null;
-      if (m && p?.enabled) {
-        // show the pool's liquidity as price levels (0.5% apart) merged into the book
-        const d = ammDepth(p, m.base_decimals, BigInt(m.price_tick), n, 50n);
+      let houseBid: string | null = null;
+      let houseAsk: string | null = null;
+      if (m && house) {
+        // show the house's liquidity as price levels merged into the book
+        const step = p!.priceMode === 'oracle' ? 20n : 50n;
+        const db = ammDepth(house.bid, m.base_decimals, BigInt(m.price_tick), n, step);
+        const da = ammDepth(house.ask, m.base_decimals, BigInt(m.price_tick), n, step);
+        const d = { mid: live?.price ?? db.mid, bids: db.bids, asks: da.asks };
         poolPrice = d.mid.toString();
+        houseBid = db.mid.toString();
+        houseAsk = da.mid.toString();
+        // users' resting orders the market has reached are filled by the house
+        if (p!.priceMode === 'oracle') {
+          const bb = book.bids[0] ? BigInt(book.bids[0].price) : null;
+          const ba = book.asks[0] ? BigInt(book.asks[0].price) : null;
+          if ((bb !== null && bb >= da.mid) || (ba !== null && ba <= db.mid)) maybeSweep(symbol);
+        }
         const merge = (lv: typeof book.bids, extra: Array<{ price: bigint; base: bigint }>, desc: boolean) => {
           const map = new Map<string, { price: string; base: bigint; orders: number }>();
           for (const l of lv) map.set(l.price, { price: l.price, base: BigInt(l.base), orders: l.orders });
@@ -173,7 +229,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         book.asks = merge(book.asks, d.asks, false);
       }
       res.set('Cache-Control', 'public, max-age=1');
-      res.json({ symbol, poolPrice, ...book });
+      res.json({ symbol, poolPrice, price: live?.price.toString() ?? poolPrice, live: liveView(live), houseBid, houseAsk, ...book });
     } catch (err) {
       fail(res, err, 'Could not load order book');
     }
@@ -194,8 +250,31 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
     try {
       if (!needLedger(res)) return;
       const symbol = symbolParam(req);
-      res.set('Cache-Control', 'public, max-age=5');
-      res.json({ symbol, candles: await getCandles(symbol, String(req.query.interval || '15m'), Number(req.query.limit) || 200) });
+      const interval = String(req.query.interval || '15m');
+      if (!INTERVAL_SEC[interval]) throw new SpotError(400, 'Unsupported interval');
+      const limit = Math.max(10, Math.min(1000, Number(req.query.limit) || 300));
+      const m = await getMarket(symbol);
+      if (!m) throw new SpotError(404, 'Unknown market');
+      // our own trades give the volume bars (real volume only); the outside market gives the price candles
+      const [outside, own] = await Promise.all([
+        withTimeout(marketCandles(symbol, interval, limit), 8000),
+        getCandles(symbol, interval, limit),
+      ]);
+      const qd = 10 ** m.quote_decimals;
+      const bd = 10 ** m.base_decimals;
+      const volume = own.map((c) => ({ t: Math.floor(new Date(c.t).getTime() / 1000), v: Number(c.v) / bd }));
+      const candles =
+        outside && outside.candles.length
+          ? outside.candles
+          : own.map((c) => ({
+              t: Math.floor(new Date(c.t).getTime() / 1000),
+              o: Number(c.o) / qd,
+              h: Number(c.h) / qd,
+              l: Number(c.l) / qd,
+              c: Number(c.c) / qd,
+            }));
+      res.set('Cache-Control', 'public, max-age=3');
+      res.json({ symbol, interval, source: outside?.candles.length ? outside.source : 'trades', candles, volume });
     } catch (err) {
       fail(res, err, 'Could not load candles');
     }
@@ -395,6 +474,13 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       if (!needLedger(res)) return;
       const admin = await requireAdmin(req, deps);
       const b = req.body || {};
+      const feed = b.feed && typeof b.feed === 'object' ? b.feed : null;
+      if (feed) await setPriceFeed(symbolParam(req), feed, admin.uid);
+      const poolKeys = ['enabled', 'baseReserve', 'quoteReserve', 'dailySellCap', 'priceMode', 'spreadBps'];
+      if (!poolKeys.some((k) => b[k] !== undefined)) {
+        res.json(await getPoolAdmin(symbolParam(req)));
+        return;
+      }
       res.json(
         await setPool(
           symbolParam(req),
@@ -403,6 +489,8 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
             baseReserve: b.baseReserve !== undefined ? String(b.baseReserve) : undefined,
             quoteReserve: b.quoteReserve !== undefined ? String(b.quoteReserve) : undefined,
             dailySellCap: b.dailySellCap !== undefined ? String(b.dailySellCap) : undefined,
+            priceMode: b.priceMode !== undefined ? String(b.priceMode) : undefined,
+            spreadBps: b.spreadBps,
           },
           admin.uid,
         ),

@@ -25,6 +25,9 @@ import {
 import {
   addPayout,
   ammAccount,
+  ammOwnerId,
+  anchorPool,
+  housePrice,
   baseForBudget,
   baseToPrice,
   costToBuy,
@@ -36,6 +39,38 @@ import {
   spotPrice,
   type Pool,
 } from './amm.ts';
+import { tradablePrice } from './oracle.ts';
+
+/**
+ * Reference price for house pools in 'oracle' mode (null = no usable price: the house does not trade).
+ * Replaceable for tests.
+ */
+type HousePriceProvider = (symbol: string, db: pg.Pool | pg.PoolClient) => Promise<bigint | null>;
+let houseReference: HousePriceProvider = tradablePrice;
+export function setHousePriceProvider(f: HousePriceProvider | null) {
+  houseReference = f ?? tradablePrice;
+}
+
+/** The market's house reference price, fetched BEFORE the market transaction (no network wait inside it). */
+async function referenceFor(db: pg.Pool, symbol: string): Promise<bigint | null> {
+  const r = await db.query<{ price_mode: string }>('SELECT price_mode FROM amm_pools WHERE market = $1 AND enabled', [symbol]);
+  if (r.rows[0]?.price_mode !== 'oracle') return null;
+  return houseReference(symbol, db).catch(() => null);
+}
+
+/**
+ * The pool a taker on `side` trades with: a 'curve' pool as stored; an 'oracle' pool re-centred on the
+ * house price for that side (reference +/- spread/2), or null when there is no usable reference price.
+ */
+async function takerPool(c: pg.PoolClient, m: MarketRow, side: Side, ref: bigint | null): Promise<Pool | null> {
+  const p = await loadPool(c, m.symbol, true);
+  if (!p?.enabled) return null;
+  if (p.priceMode !== 'oracle') return p;
+  if (ref === null || ref <= 0n) return null;
+  const target = housePrice(ref, p.spreadBps, side);
+  if (target <= 0n) return null;
+  return anchorPool(p, target, m.base_decimals);
+}
 
 export class SpotError extends Error {
   status: number;
@@ -296,20 +331,27 @@ async function finish(
   return r.rows[0];
 }
 
-async function bestOpposite(c: pg.PoolClient, market: string, takerSide: Side, limit: bigint | null): Promise<OrderRow | null> {
+async function bestOpposite(
+  c: pg.PoolClient,
+  market: string,
+  takerSide: Side,
+  limit: bigint | null,
+  usersOnly = false,
+): Promise<OrderRow | null> {
+  const users = usersOnly ? "AND o.owner_type = 'user'" : '';
   const r =
     takerSide === 'buy'
       ? await c.query<OrderRow>(
           `SELECT ${ORDER_COLS} FROM orders o
             WHERE o.market = $1 AND o.side = 'sell' AND o.status IN ('open', 'partially_filled')
-              AND ($2::numeric IS NULL OR o.price <= $2::numeric)
+              AND ($2::numeric IS NULL OR o.price <= $2::numeric) ${users}
             ORDER BY o.price ASC, o.id ASC LIMIT 1 FOR UPDATE`,
           [market, limit?.toString() ?? null],
         )
       : await c.query<OrderRow>(
           `SELECT ${ORDER_COLS} FROM orders o
             WHERE o.market = $1 AND o.side = 'buy' AND o.status IN ('open', 'partially_filled')
-              AND ($2::numeric IS NULL OR o.price >= $2::numeric)
+              AND ($2::numeric IS NULL OR o.price >= $2::numeric) ${users}
             ORDER BY o.price DESC, o.id ASC LIMIT 1 FOR UPDATE`,
           [market, limit?.toString() ?? null],
         );
@@ -448,7 +490,8 @@ export async function placeOrder(input: PlaceOrderInput, pool: pg.Pool = getPool
     const existing = await findByClientId(pool, input.owner, input.clientOrderId);
     if (existing) return { order: existing, trades: await tradesOfOrder(pool, existing.id), duplicate: true };
   }
-  return withMarketTx(pool, input.market, (c) => execute(c, input, false));
+  const ref = await referenceFor(pool, input.market);
+  return withMarketTx(pool, input.market, async (c) => (await execute(c, input, false, ref)).result);
 }
 
 export interface OrderPreview {
@@ -476,6 +519,7 @@ export interface OrderPreview {
  * rolled back. Uses a synthetic, funded owner, so the caller's own balance does not matter.
  */
 export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clientOrderId'>, pool: pg.Pool = getPool()): Promise<OrderPreview> {
+  const ref = await referenceFor(pool, input.market);
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
@@ -496,13 +540,12 @@ export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clien
       });
     }
     const tif = input.type === 'limit' ? 'IOC' : input.tif;
-    const before = await referencePrice(c, m, input.side);
-    const r = await execute(c, { ...input, tif, owner }, true);
+    const before = await referencePrice(c, m, input.side, await takerPool(c, m, input.side, ref));
+    const { result: r, amm: after } = await execute(c, { ...input, tif, owner }, true, ref);
     const o = r.order;
     const base = BigInt(o.filled_base);
     const quote = BigInt(o.filled_quote);
     const avg = base > 0n ? (quote * pow10(m.base_decimals)) / base : null;
-    const after = await loadPool(c, m.symbol);
     const impact = avg !== null && before ? Number(((avg - before) * 10000n) / before) : null;
     return {
       base: base.toString(),
@@ -528,17 +571,22 @@ export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clien
 }
 
 /** Best price a taker on `side` would get right now: lowest of book ask / pool (buy), highest for sell. */
-async function referencePrice(c: pg.PoolClient, m: MarketRow, side: Side): Promise<bigint | null> {
+async function referencePrice(c: pg.PoolClient, m: MarketRow, side: Side, amm: Pool | null): Promise<bigint | null> {
   const book = await bestOpposite(c, m.symbol, side, null);
-  const pool = await loadPool(c, m.symbol);
   const candidates: bigint[] = [];
   if (book) candidates.push(BigInt(book.price!));
-  if (pool?.enabled) candidates.push(spotPrice(pool, m.base_decimals));
+  if (amm) candidates.push(spotPrice(amm, m.base_decimals));
   if (!candidates.length) return null;
   return candidates.reduce((a, b) => (side === 'buy' ? (b < a ? b : a) : b > a ? b : a));
 }
 
-async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolean): Promise<PlaceOrderResult> {
+async function execute(
+  c: pg.PoolClient,
+  input: PlaceOrderInput,
+  preview: boolean,
+  ref: bigint | null,
+  house = false,
+): Promise<{ result: PlaceOrderResult; amm: Pool | null }> {
   const actor = `${input.owner.type}:${input.owner.id}`;
   const m = await getMarket(input.market, c);
   if (!m) throw new SpotError(404, 'Unknown market');
@@ -548,7 +596,7 @@ async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolea
 
   if (!preview && input.clientOrderId) {
     const existing = await findByClientId(c, input.owner, input.clientOrderId);
-    if (existing) return { order: existing, trades: await tradesOfOrder(c, existing.id), duplicate: true };
+    if (existing) return { result: { order: existing, trades: await tradesOfOrder(c, existing.id), duplicate: true }, amm: null };
   }
 
   if (!preview) {
@@ -560,18 +608,18 @@ async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolea
     if (open.rows[0].n >= m.max_open_orders) throw new SpotError(429, 'Too many open orders in this market');
   }
 
-  const pool = await loadPool(c, m.symbol, true);
-  const amm = pool?.enabled ? pool : null;
+  // the house's own sweep orders only meet users' resting orders, never the pool or the bot
+  const amm = house ? null : await takerPool(c, m, input.side, ref);
   const isBuy = input.side === 'buy';
   const step = BigInt(m.qty_step);
 
   // limit price for matching: the order's own price, or the price band around the best price for market orders
   let limit: bigint | null = input.type === 'limit' ? input.price! : null;
   if (input.type === 'market') {
-    const ref = await referencePrice(c, m, input.side);
-    if (ref === null) throw new SpotError(409, 'No liquidity in this market yet');
-    const band = (ref * MARKET_ORDER_BAND_BPS) / 10000n;
-    limit = isBuy ? ref + band : ref - band > 0n ? ref - band : 1n;
+    const best = await referencePrice(c, m, input.side, amm);
+    if (best === null) throw new SpotError(409, 'No liquidity in this market yet');
+    const band = (best * MARKET_ORDER_BAND_BPS) / 10000n;
+    limit = isBuy ? best + band : best - band > 0n ? best - band : 1n;
     if (lockAmount === null) lockAmount = ceilDiv(limit * input.baseQty!, pow10(m.base_decimals));
   }
 
@@ -622,7 +670,7 @@ async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolea
       endReason = 'done';
       break;
     }
-    const book = await bestOpposite(c, m.symbol, input.side, limit);
+    const book = await bestOpposite(c, m.symbol, input.side, limit, house);
     const bookPrice = book ? BigInt(book.price!) : null;
     const ammPrice = amm ? spotPrice(amm, m.base_decimals) : null;
     const ammUsable = ammPrice !== null && (limit === null || (isBuy ? ammPrice < limit : ammPrice > limit));
@@ -726,7 +774,71 @@ async function execute(c: pg.PoolClient, input: PlaceOrderInput, preview: boolea
     }
     // GTC / POST_ONLY with remaining quantity rests on the book with its funds still locked.
   }
-  return { order: taker, trades, duplicate: false };
+  return { result: { order: taker, trades, duplicate: false }, amm };
+}
+
+/**
+ * The house fills users' resting limit orders that the market price has reached, at each order's own price
+ * (like any exchange: a buy at 0.80 fills once the market sells at 0.80 or lower). The house's side comes
+ * from the pool's real inventory; buying from users also counts against the pool's daily payout cap.
+ * Only for pools in 'oracle' mode with a usable reference price. Returns the number of fills.
+ */
+export async function houseSweep(symbol: string, pool: pg.Pool = getPool()): Promise<number> {
+  const ref = await referenceFor(pool, symbol);
+  if (ref === null) return 0;
+  return withMarketTx(pool, symbol, async (c) => {
+    const m = await getMarket(symbol, c);
+    const p = await loadPool(c, symbol, true);
+    if (!m || m.status !== 'active' || !p?.enabled || p.priceMode !== 'oracle') return 0;
+    const owner: Owner = { type: 'system', id: ammOwnerId(symbol) };
+    const step = BigInt(m.qty_step);
+    const maxOrder = BigInt(m.max_order_base);
+    let fills = 0;
+    for (const houseSide of ['sell', 'buy'] as const) {
+      // the house sells at its ask (to users bidding at least that), buys at its bid (from users asking at most that)
+      const limit = housePrice(ref, p.spreadBps, houseSide === 'sell' ? 'buy' : 'sell');
+      if (limit <= 0n) continue;
+      const crossing = await c.query<{ base: string; worst: string | null }>(
+        `SELECT coalesce(sum(base_qty - filled_base), 0)::text AS base, ${houseSide === 'sell' ? 'min' : 'max'}(price)::text AS worst
+           FROM orders WHERE market = $1 AND side = $2 AND status IN ('open', 'partially_filled') AND owner_type = 'user'
+            AND price ${houseSide === 'sell' ? '>=' : '<='} $3`,
+        [symbol, houseSide === 'sell' ? 'buy' : 'sell', limit.toString()],
+      );
+      let qty = BigInt(crossing.rows[0].base);
+      if (qty <= 0n) continue;
+      const inv = await inventory(c, symbol, m.base_asset, m.quote_asset);
+      if (houseSide === 'sell') {
+        if (qty > inv.base) qty = inv.base;
+      } else {
+        const room = await payoutRoomToday(c, p);
+        const quoteCap = room < inv.quote ? room : inv.quote;
+        const maxBase = (quoteCap * pow10(m.base_decimals)) / limit;
+        if (qty > maxBase) qty = maxBase;
+      }
+      if (maxOrder > 0n && qty > maxOrder) qty = maxOrder;
+      qty -= qty % step;
+      if (qty <= 0n || qty < BigInt(m.min_order_base) || quoteOf(limit, qty, m.base_decimals) < BigInt(m.min_notional)) continue;
+      await c.query('SAVEPOINT house_sweep');
+      try {
+        const { result } = await execute(
+          c,
+          { owner, market: symbol, side: houseSide, type: 'limit', tif: 'IOC', price: limit, baseQty: qty },
+          false,
+          null,
+          true,
+        );
+        if (houseSide === 'buy' && BigInt(result.order.filled_quote) > 0n) {
+          await addPayout(c, symbol, BigInt(result.order.filled_quote));
+        }
+        fills += result.trades.length;
+        await c.query('RELEASE SAVEPOINT house_sweep');
+      } catch (err) {
+        await c.query('ROLLBACK TO SAVEPOINT house_sweep');
+        if (!(err instanceof SpotError) && !(err instanceof LedgerError) && !(err as { code?: string }).code) throw err;
+      }
+    }
+    return fills;
+  });
 }
 
 export async function cancelOrder(

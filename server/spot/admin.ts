@@ -10,6 +10,7 @@ import { getPool } from '../ledger/db.ts';
 import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import { ammAccount, inventory, loadPool, spotPrice } from './amm.ts';
+import { invalidateFeedConfigs, livePrice, type FeedSource } from './oracle.ts';
 import { cancelAllInMarket, SpotError } from './engine.ts';
 
 const CODE_RE = /^[A-Z0-9]{2,16}$/;
@@ -386,6 +387,11 @@ export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
   const a = await marketAssets(pool, symbol);
   const p = await loadPool(pool, symbol);
   const inv = await inventory(pool, symbol, a.base, a.quote);
+  const feed = await pool.query<{ source: string; manual_price: string | null; max_jump_bps: number }>(
+    'SELECT source, manual_price::text, max_jump_bps FROM market_price_feeds WHERE market = $1',
+    [symbol],
+  );
+  const live = await livePrice(symbol, pool, { wait: true }).catch(() => null);
   const paid = await pool.query<{ paid: string }>(
     `SELECT quote_paid::text AS paid FROM amm_daily_payout WHERE market = $1 AND day = (now() AT TIME ZONE 'UTC')::date`,
     [symbol],
@@ -405,7 +411,59 @@ export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
     paidToday: paid.rows[0]?.paid ?? '0',
     inventoryBase: inv.base.toString(),
     inventoryQuote: inv.quote.toString(),
+    priceMode: p?.priceMode ?? 'oracle',
+    spreadBps: p?.spreadBps ?? 40,
+    feed: {
+      source: (feed.rows[0]?.source ?? 'auto') as FeedSource,
+      manualPrice: feed.rows[0]?.manual_price ?? null,
+      maxJumpBps: feed.rows[0]?.max_jump_bps ?? 1500,
+    },
+    live: live
+      ? { price: live.price.toString(), source: live.source, status: live.status, message: live.message, at: new Date(live.at) }
+      : null,
   };
+}
+
+/**
+ * Where a market's live price comes from: 'auto' (outside markets), 'manual' (manualPrice, in whole quote
+ * tokens) or 'off'. maxJumpBps: a bigger sudden move must be confirmed before the house trades at it.
+ */
+export async function setPriceFeed(
+  symbol: string,
+  patch: { source?: unknown; manualPrice?: unknown; maxJumpBps?: unknown },
+  adminUid: string,
+  pool: pg.Pool = getPool(),
+) {
+  const a = await marketAssets(pool, symbol);
+  const cur = await pool.query<{ source: string; manual_price: string | null; max_jump_bps: number }>(
+    'SELECT source, manual_price::text, max_jump_bps FROM market_price_feeds WHERE market = $1',
+    [symbol],
+  );
+  let source = cur.rows[0]?.source ?? 'auto';
+  let manual: bigint | null = cur.rows[0]?.manual_price ? BigInt(cur.rows[0].manual_price) : null;
+  let jump = cur.rows[0]?.max_jump_bps ?? 1500;
+  if (patch.source !== undefined) {
+    if (!['auto', 'manual', 'off'].includes(String(patch.source))) throw new SpotError(400, 'source must be auto, manual or off');
+    source = String(patch.source);
+  }
+  if (patch.manualPrice !== undefined && patch.manualPrice !== null && patch.manualPrice !== '') {
+    manual = units(patch.manualPrice, a.qd, 'manualPrice');
+    if (manual <= 0n) throw new SpotError(400, 'manualPrice must be positive');
+  }
+  if (patch.maxJumpBps !== undefined && patch.maxJumpBps !== '') {
+    const n = Number(patch.maxJumpBps);
+    if (!Number.isInteger(n) || n < 50 || n > 10000) throw new SpotError(400, 'maxJumpBps must be a whole number from 50 to 10000');
+    jump = n;
+  }
+  if (source === 'manual' && !manual) throw new SpotError(400, 'Set a manual price first');
+  await pool.query(
+    `INSERT INTO market_price_feeds (market, source, manual_price, max_jump_bps, updated_by, updated_at)
+     VALUES ($1, $2, $3, $4, $5, now())
+     ON CONFLICT (market) DO UPDATE SET source = EXCLUDED.source, manual_price = EXCLUDED.manual_price,
+       max_jump_bps = EXCLUDED.max_jump_bps, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+    [symbol, source, manual?.toString() ?? null, jump, adminUid],
+  );
+  invalidateFeedConfigs();
 }
 
 /**
@@ -414,7 +472,15 @@ export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
  */
 export async function setPool(
   symbol: string,
-  patch: { enabled?: boolean; baseReserve?: string; quoteReserve?: string; dailySellCap?: string },
+  patch: {
+    enabled?: boolean;
+    baseReserve?: string;
+    quoteReserve?: string;
+    dailySellCap?: string;
+    /** 'oracle' = live market price; 'curve' = virtual, the reserves set the price */
+    priceMode?: string;
+    spreadBps?: unknown;
+  },
   adminUid: string,
   pool: pg.Pool = getPool(),
 ) {
@@ -431,13 +497,24 @@ export async function setPool(
     const cap = patch.dailySellCap !== undefined ? units(patch.dailySellCap, a.qd, 'dailySellCap') : (cur?.dailySellCapQuote ?? 0n);
     if (patch.enabled !== undefined && typeof patch.enabled !== 'boolean') throw new SpotError(400, 'enabled must be true or false');
     const enabled = patch.enabled ?? cur?.enabled ?? false;
+    if (patch.priceMode !== undefined && !['oracle', 'curve'].includes(patch.priceMode)) {
+      throw new SpotError(400, 'priceMode must be oracle or curve');
+    }
+    const mode = patch.priceMode ?? cur?.priceMode ?? 'oracle';
+    let spread = cur?.spreadBps ?? 40;
+    if (patch.spreadBps !== undefined && patch.spreadBps !== '') {
+      const n = Number(patch.spreadBps);
+      if (!Number.isInteger(n) || n < 0 || n > 2000) throw new SpotError(400, 'spreadBps must be a whole number from 0 to 2000');
+      spread = n;
+    }
     await c.query(
-      `INSERT INTO amm_pools (market, enabled, base_reserve, quote_reserve, daily_sell_cap_quote, updated_by, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, now())
+      `INSERT INTO amm_pools (market, enabled, base_reserve, quote_reserve, daily_sell_cap_quote, price_mode, spread_bps, updated_by, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
        ON CONFLICT (market) DO UPDATE SET enabled = EXCLUDED.enabled, base_reserve = EXCLUDED.base_reserve,
          quote_reserve = EXCLUDED.quote_reserve, daily_sell_cap_quote = EXCLUDED.daily_sell_cap_quote,
+         price_mode = EXCLUDED.price_mode, spread_bps = EXCLUDED.spread_bps,
          updated_by = EXCLUDED.updated_by, updated_at = now()`,
-      [symbol, enabled, x.toString(), y.toString(), cap.toString(), adminUid],
+      [symbol, enabled, x.toString(), y.toString(), cap.toString(), mode, spread, adminUid],
     );
     await c.query('COMMIT');
   } catch (err) {

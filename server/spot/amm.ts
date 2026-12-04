@@ -16,6 +16,10 @@ export interface Pool {
   x: bigint;
   y: bigint;
   dailySellCapQuote: bigint;
+  /** 'curve' = free-floating x*y=k; 'oracle' = re-centred on the market price before every trade */
+  priceMode: 'curve' | 'oracle';
+  /** total spread of an oracle pool in bps (half on each side) */
+  spreadBps: number;
 }
 
 export const ammOwnerId = (market: string) => `amm:${market}`;
@@ -70,17 +74,47 @@ export function baseToPrice(p: Pick<Pool, 'x' | 'y'>, target: bigint, bd: number
   return xNew > p.x ? xNew - p.x : 0n;
 }
 
+/**
+ * The house price for a taker on `side`: reference + spread/2 for buyers, reference - spread/2 for sellers.
+ */
+export function housePrice(reference: bigint, spreadBps: number, side: 'buy' | 'sell'): bigint {
+  const half = BigInt(spreadBps); // in 1/20000
+  return side === 'buy' ? ceilDiv(reference * (20000n + half), 20000n) : (reference * (20000n - half)) / 20000n;
+}
+
+/**
+ * Re-centres a pool on `target` (quote units per whole base) keeping k = x * y, so its depth stays the same.
+ * The new y is rounded up, so k never decreases. Returns a new pool object; the caller decides to save it.
+ */
+export function anchorPool<T extends Pick<Pool, 'x' | 'y'>>(p: T, target: bigint, bd: number): T {
+  if (target <= 0n) throw new Error('amm: invalid anchor price');
+  const k = p.x * p.y;
+  let x = isqrt((k * pow10(bd)) / target);
+  if (x < 1n) x = 1n;
+  const y = ceilDiv(k, x);
+  return { ...p, x, y };
+}
+
 /* ------------------------------------------------------------------------------------------ */
 
 export async function loadPool(db: pg.Pool | pg.PoolClient, market: string, forUpdate = false): Promise<Pool | null> {
-  const r = await db.query<{ market: string; enabled: boolean; x: string; y: string; cap: string }>(
-    `SELECT market, enabled, base_reserve::text AS x, quote_reserve::text AS y, daily_sell_cap_quote::text AS cap
+  const r = await db.query<{ market: string; enabled: boolean; x: string; y: string; cap: string; price_mode: 'curve' | 'oracle'; spread_bps: number }>(
+    `SELECT market, enabled, base_reserve::text AS x, quote_reserve::text AS y, daily_sell_cap_quote::text AS cap,
+            price_mode, spread_bps
        FROM amm_pools WHERE market = $1 ${forUpdate ? 'FOR UPDATE' : ''}`,
     [market],
   );
   const row = r.rows[0];
   if (!row) return null;
-  return { market: row.market, enabled: row.enabled, x: BigInt(row.x), y: BigInt(row.y), dailySellCapQuote: BigInt(row.cap) };
+  return {
+    market: row.market,
+    enabled: row.enabled,
+    x: BigInt(row.x),
+    y: BigInt(row.y),
+    dailySellCapQuote: BigInt(row.cap),
+    priceMode: row.price_mode ?? 'curve',
+    spreadBps: row.spread_bps ?? 0,
+  };
 }
 
 /** Writes the new reserves after a pool fill (settings are protected by a trigger). */
