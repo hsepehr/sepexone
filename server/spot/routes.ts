@@ -16,7 +16,7 @@ import {
   updateMarket,
 } from './admin.ts';
 import { anchorPool, depth as ammDepth, housePrice, loadPool, spotPrice, type Pool } from './amm.ts';
-import { INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
+import { assetUsdPrice, INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
 import { mmMoveFunds, mmOverview, mmStopAll, mmUpdate } from './marketMaker.ts';
 import {
   cancelAllInMarket,
@@ -391,7 +391,15 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
     try {
       if (!needLedger(res)) return;
       await requireAdmin(req, deps);
-      res.json({ assets: await listAssetsAdmin() });
+      const assets = await listAssetsAdmin();
+      // live USD price of each token and its source, so the admin can check it before opening a market
+      const priced = await Promise.all(
+        assets.map(async (a: { code: string; chain: string; decimals: number; contract_address: string | null }) => {
+          const p = await withTimeout(assetUsdPrice({ code: a.code, chain: a.chain, decimals: a.decimals, contract_address: a.contract_address }), 6000);
+          return { ...a, usd: p ? { price: p.usd, source: p.source, disputed: p.disputed ?? null } : null };
+        }),
+      );
+      res.json({ assets: priced });
     } catch (err) {
       fail(res, err, 'Could not load assets');
     }

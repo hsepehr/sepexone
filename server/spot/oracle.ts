@@ -133,6 +133,14 @@ async function cexUsd(a: OracleAsset): Promise<{ usd: number; source: string }> 
   throw last instanceof Error ? last : new Error(`No live exchange price for ${a.code}`);
 }
 
+/** BEP20 contracts that are the big coins themselves (priced like the coin on the big exchanges). */
+const BSC_MAJORS: Record<string, string> = {
+  '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c': 'BNB', // WBNB
+  '0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c': 'BTC', // BTCB
+  '0x2170ed0880ac9a755fd29b2688956bd959f933f8': 'ETH', // ETH (Binance-Peg)
+  '0x76a797a59ba2c17726896976b7b3747bfd1d220f': 'TON', // TON (Binance-Peg), now GRAM; checked for live trading
+};
+
 const gap = (x: number, y: number) => Math.abs(x - y) / Math.min(x, y);
 
 async function dexscreenerUsd(a: OracleAsset): Promise<{ usd: number; source: string }> {
@@ -168,6 +176,18 @@ async function resolveUsd(a: OracleAsset): Promise<Usd> {
     throw new Error(`No price for ${a.code} from STON.fi or the exchanges`);
   }
   if (isNative(a)) return cexUsd(a);
+  if (a.chain === 'BSC') {
+    // wrapped majors on BSC follow their big-exchange price; any other BEP20 token its most liquid DEX pair
+    const major = BSC_MAJORS[a.contract_address!.trim().toLowerCase()];
+    if (major) {
+      try {
+        return await cexUsd({ ...a, code: major });
+      } catch {
+        /* fall back to the DEX price */
+      }
+    }
+    return dexscreenerUsd(a);
+  }
   if (a.chain === 'TON') {
     try {
       return { usd: await stonfiUsdPrice(a), source: 'stonfi' };
@@ -196,6 +216,11 @@ async function assetUsd(a: OracleAsset): Promise<Usd> {
     inflight.set(key, p);
   }
   return p;
+}
+
+/** USD price of one token and where it came from (for the admin token list). */
+export async function assetUsdPrice(a: OracleAsset): Promise<{ usd: number; source: string; disputed?: string }> {
+  return assetUsd(a);
 }
 
 /* ------------------------------------------------------------------------------------------ */

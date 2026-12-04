@@ -16,7 +16,24 @@ interface AssetRow {
   withdrawal_fee: string;
   daily_withdrawal_cap: string;
   auto_approve_max: string;
+  /** home network of the token: 'TON', 'BSC' or 'INTERNAL' */
+  chain: string;
+  /** extra deposit/withdraw networks (asset_networks), e.g. ['BSC'] */
+  networks?: string[];
+  bsc_contract?: string | null;
+  /** live USD price and where it comes from */
+  usd?: { price: number; source: string; disputed: string | null } | null;
 }
+
+const SOURCE_LABEL: Record<string, string> = {
+  stable: 'stablecoin = $1',
+  stonfi: 'STON.fi',
+  binance: 'Binance',
+  okx: 'OKX',
+  dexscreener: 'DEX (DexScreener)',
+};
+const sourceLabel = (s: string) => s.split('+').map((x) => SOURCE_LABEL[x] || x).join(' + ');
+const fmtUsd = (n: number) => (n >= 1 ? n.toFixed(4) : n.toPrecision(4));
 interface MarketRow {
   symbol: string;
   base: string;
@@ -67,7 +84,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
   const [markets, setMarkets] = useState<MarketRow[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [na, setNa] = useState({ code: '', name: '', decimals: '9', contractAddress: '' });
+  const [na, setNa] = useState({ network: 'TON' as 'TON' | 'BSC', code: '', name: '', decimals: '9', contractAddress: '' });
   const [nm, setNm] = useState({ base: '', quote: 'USDT', priceTick: '0.000001', qtyStep: '1', minOrder: '100', minNotional: '0.1', makerFeeBps: '10', takerFeeBps: '20' });
 
   const load = useCallback(async () => {
@@ -97,7 +114,16 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
   };
 
   const addAsset = () =>
-    run(() => authedPost('/api/admin/spot/assets', { ...na, decimals: Number(na.decimals) }), L('توکن اضافه شد', 'Token added'));
+    na.network === 'BSC'
+      ? // one BSC listing serves both the spot market and BSC deposits/withdrawals (no second entry to add later)
+        run(
+          () => authedPost('/api/admin/bsc/networks', { asset: na.code, contract: na.contractAddress || 'native', name: na.name }),
+          L('توکن BSC اضافه شد. واریز و برداشت آن را در بخش هات‌والت BSC روشن کنید.', 'BSC token added. Turn on its deposits/withdrawals in the BSC hot wallet section.'),
+        )
+      : run(
+          () => authedPost('/api/admin/spot/assets', { code: na.code, name: na.name, decimals: Number(na.decimals), contractAddress: na.contractAddress }),
+          L('توکن اضافه شد', 'Token added'),
+        );
 
   const addMarket = () =>
     run(
@@ -215,6 +241,8 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
           <thead className="text-slate-500">
             <tr className="text-left">
               <th className="py-1 pr-2">Token</th>
+              <th className="pr-2">{L('شبکه', 'Network')}</th>
+              <th className="pr-2">{L('قیمت زنده (USD)', 'Live price (USD)')}</th>
               <th className="pr-2">Decimals</th>
               <th className="pr-2">{L('واریز', 'Deposits')}</th>
               <th className="pr-2">{L('برداشت', 'Withdrawals')}</th>
@@ -228,15 +256,50 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
                 <td className="py-1.5 pr-2">
                   <div className="font-semibold text-white">{a.code}</div>
                   <div className="max-w-[180px] truncate text-slate-500" title={a.contract_address || ''}>
-                    {isNativeContract(a.contract_address) ? L('کوین بومی شبکه TON', 'TON network native coin') : a.contract_address}
+                    {isNativeContract(a.contract_address)
+                      ? a.chain === 'BSC'
+                        ? L('کوین بومی شبکه BSC', 'BSC network native coin')
+                        : L('کوین بومی شبکه TON', 'TON network native coin')
+                      : a.contract_address}
                   </div>
                 </td>
+                <td className="pr-2">
+                  <div className="flex flex-wrap gap-1">
+                    {[a.chain, ...(a.networks || []).filter((n) => n !== a.chain)].map((n) => (
+                      <span
+                        key={n}
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${n === 'BSC' ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}`}
+                      >
+                        {n === 'BSC' ? 'BSC · BEP20' : n === 'TON' ? 'TON' : n}
+                      </span>
+                    ))}
+                  </div>
+                </td>
+                <td className="pr-2">
+                  {a.usd ? (
+                    <div title={a.usd.disputed || ''}>
+                      <span className={a.usd.disputed ? 'text-amber-300' : 'text-slate-200'}>${fmtUsd(a.usd.price)}</span>
+                      <div className="text-[10px] text-slate-500">{sourceLabel(a.usd.source)}{a.usd.disputed ? ' ⚠' : ''}</div>
+                    </div>
+                  ) : (
+                    <span className="text-slate-500">{L('بدون قیمت', 'no price')}</span>
+                  )}
+                </td>
                 <td className="pr-2">{a.decimals}</td>
-                {(['deposits_enabled', 'withdrawals_enabled', 'is_active'] as const).map((k) => (
-                  <td key={k} className="pr-2">
-                    <input type="checkbox" checked={a[k]} disabled={busy} onChange={(e) => void patchAsset(a.code, { [k]: e.target.checked })} />
+                {a.chain === 'BSC' ? (
+                  <td colSpan={2} className="pr-2 text-[11px] text-amber-300/80">
+                    {L('واریز/برداشت در بخش هات‌والت BSC', 'Deposits/withdrawals: BSC hot wallet section')}
                   </td>
-                ))}
+                ) : (
+                  (['deposits_enabled', 'withdrawals_enabled'] as const).map((k) => (
+                    <td key={k} className="pr-2">
+                      <input type="checkbox" checked={a[k]} disabled={busy} onChange={(e) => void patchAsset(a.code, { [k]: e.target.checked })} />
+                    </td>
+                  ))
+                )}
+                <td className="pr-2">
+                  <input type="checkbox" checked={a.is_active} disabled={busy} onChange={(e) => void patchAsset(a.code, { is_active: e.target.checked })} />
+                </td>
                 <td className="text-right">
                   <button className="text-sky-400 hover:underline" onClick={() => editLimits(a)}>
                     {L('محدودیت‌ها', 'Limits')}
@@ -254,18 +317,52 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
       </div>
 
       <div className="grid gap-2 rounded-lg border border-slate-800 p-3 sm:grid-cols-5">
-        <div className="sm:col-span-5 text-xs font-semibold text-slate-300">{L('افزودن توکن (جتون TON)', 'Add token (TON jetton)')}</div>
+        <div className="sm:col-span-5 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-slate-300">{L('افزودن توکن', 'Add token')}</span>
+          <div className="flex gap-1 rounded-md bg-slate-900 p-0.5 text-xs">
+            {(['TON', 'BSC'] as const).map((n) => (
+              <button
+                key={n}
+                onClick={() => setNa({ ...na, network: n, contractAddress: '' })}
+                className={`rounded px-2.5 py-1 ${na.network === n ? (n === 'BSC' ? 'bg-amber-500 text-black' : 'bg-sky-600 text-white') : 'text-slate-400'}`}
+              >
+                {n === 'TON' ? L('شبکه TON (جتون)', 'TON network (jetton)') : L('شبکه BSC (BEP20)', 'BSC network (BEP20)')}
+              </button>
+            ))}
+          </div>
+        </div>
         <input className={input} placeholder="CODE" value={na.code} onChange={(e) => setNa({ ...na, code: e.target.value.toUpperCase() })} />
         <input className={input} placeholder={L('نام', 'Name')} value={na.name} onChange={(e) => setNa({ ...na, name: e.target.value })} />
-        <input className={input} placeholder="Decimals" value={na.decimals} onChange={(e) => setNa({ ...na, decimals: e.target.value })} />
-        <input className={`${input} sm:col-span-2`} dir="ltr" placeholder={L('آدرس جتون مستر', 'Jetton master address')} value={na.contractAddress} onChange={(e) => setNa({ ...na, contractAddress: e.target.value.trim() })} />
-        <div className="sm:col-span-5 flex items-center gap-2">
+        {na.network === 'TON' ? (
+          <input className={input} placeholder="Decimals" value={na.decimals} onChange={(e) => setNa({ ...na, decimals: e.target.value })} />
+        ) : (
+          <div className="flex items-center text-[11px] text-slate-500">{L('اعشار خودکار از قرارداد خوانده می‌شود', 'Decimals are read from the contract')}</div>
+        )}
+        <input
+          className={`${input} sm:col-span-2`}
+          dir="ltr"
+          placeholder={na.network === 'TON' ? L('آدرس جتون مستر', 'Jetton master address') : L('آدرس قرارداد 0x… (برای BNB خالی بگذارید)', 'Contract 0x… (empty for BNB)')}
+          value={na.contractAddress}
+          onChange={(e) => setNa({ ...na, contractAddress: e.target.value.trim() })}
+        />
+        <div className="sm:col-span-5 flex flex-wrap items-center gap-2">
           <button className={btn} disabled={busy} onClick={() => void addAsset()}>
             {L('افزودن توکن', 'Add token')}
           </button>
           <span className="text-[11px] text-amber-400">
-            {L('تعداد اعشار و آدرس بعداً قابل تغییر نیست؛ آن را در Tonviewer بررسی کنید.', 'Decimals and address cannot change later; double-check them on Tonviewer.')}
+            {na.network === 'TON'
+              ? L('تعداد اعشار و آدرس بعداً قابل تغییر نیست؛ آن را در Tonviewer بررسی کنید.', 'Decimals and address cannot change later; double-check them on Tonviewer.')
+              : L(
+                  'آدرس را در BscScan بررسی کنید. همین یک بار کافی است: واریز و برداشت BSC هم از همین ثبت استفاده می‌کند.',
+                  'Check the address on BscScan. Adding it once is enough: BSC deposits/withdrawals use this same listing.',
+                )}
           </span>
+        </div>
+        <div className="sm:col-span-5 text-[11px] leading-5 text-slate-500">
+          {L(
+            'قیمت خودکار: کوین TON (GRAM) از STON.fi و صرافی‌های بزرگ، جتون‌های TON از STON.fi، BNB و توکن‌های بزرگ BSC از Binance/OKX، بقیه توکن‌های BSC از استخر PancakeSwap با DexScreener. توکنی که هیچ‌جا بازار ندارد را با قیمت دستی در بخش استخر تنظیم کنید.',
+            'Automatic price: the TON coin (GRAM) from STON.fi and the big exchanges, TON jettons from STON.fi, BNB and big BSC tokens from Binance/OKX, other BSC tokens from their PancakeSwap pool via DexScreener. A token with no market anywhere gets a manual price in the pool section.',
+          )}
         </div>
       </div>
 

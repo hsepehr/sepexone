@@ -135,7 +135,9 @@ export async function listAssetsAdmin(pool: pg.Pool = getPool()) {
   const r = await pool.query(
     `SELECT code, name, chain, decimals, contract_address, is_active, deposits_enabled, withdrawals_enabled,
             min_deposit::text, min_withdrawal::text, withdrawal_fee::text, daily_withdrawal_cap::text,
-            auto_approve_max::text, hot_daily_cap::text, hot_low_balance::text, updated_by
+            auto_approve_max::text, hot_daily_cap::text, hot_low_balance::text, updated_by,
+            ARRAY(SELECT n.network FROM asset_networks n WHERE n.asset = assets.code ORDER BY n.network) AS networks,
+            (SELECT n.contract_address FROM asset_networks n WHERE n.asset = assets.code AND n.network = 'BSC') AS bsc_contract
        FROM assets WHERE delisted_at IS NULL ORDER BY code`,
   );
   return r.rows;
@@ -485,6 +487,8 @@ export async function setPool(
   pool: pg.Pool = getPool(),
 ) {
   const a = await marketAssets(pool, symbol);
+  // looked up before the transaction (an outside request must not hold the market lock)
+  const hasMarket = patch.priceMode ? true : !!(await livePrice(symbol, pool, { wait: true }).catch(() => null));
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
@@ -500,7 +504,9 @@ export async function setPool(
     if (patch.priceMode !== undefined && !['oracle', 'curve'].includes(patch.priceMode)) {
       throw new SpotError(400, 'priceMode must be oracle or curve');
     }
-    const mode = patch.priceMode ?? cur?.priceMode ?? 'oracle';
+    // a new pool follows the outside market if the token has one; otherwise it starts virtual, priced by
+    // the reserves the admin puts in (like opening a pool on STON.fi)
+    const mode = patch.priceMode ?? cur?.priceMode ?? (hasMarket ? 'oracle' : 'curve');
     let spread = cur?.spreadBps ?? 40;
     if (patch.spreadBps !== undefined && patch.spreadBps !== '') {
       const n = Number(patch.spreadBps);
