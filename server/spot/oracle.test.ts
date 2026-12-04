@@ -21,6 +21,7 @@ import {
   SpotError,
   type PlaceOrderInput,
 } from './engine.ts';
+import { clearPriceCache } from './mmPrices.ts';
 import { divideCandles, livePrice, resetOracle, setSampleMs, setUsdPriceFn, tradablePrice } from './oracle.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -277,5 +278,72 @@ describe('live price feed', () => {
     assert.equal(p?.tradable, true);
     setUsdPriceFn(null);
     setSampleMs(5000);
+  });
+});
+
+describe('GRAM (the renamed TON coin)', () => {
+  const G = 'GRAM/USDT';
+  const realFetch = globalThis.fetch;
+  /** fake outside APIs: STON.fi TON price, and Binance tickers by symbol (null = not listed) */
+  function fake(stonfi: number | null, binance: Record<string, { price: number; live: boolean } | null>) {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const u = new URL(String(input instanceof Request ? input.url : input));
+      const ok = (d: unknown) => new Response(JSON.stringify(d), { status: 200 });
+      if (u.host === 'api.ston.fi') return stonfi ? ok({ asset: { dex_usd_price: String(stonfi) } }) : new Response('x', { status: 503 });
+      if (u.host === 'data-api.binance.vision') {
+        const t = binance[(u.searchParams.get('symbol') || '').replace(/USDT$/, '')];
+        if (!t) return new Response('{"code":-1121}', { status: 400 });
+        return ok({
+          lastPrice: String(t.price),
+          count: t.live ? 1000 : 0,
+          closeTime: t.live ? Date.now() : Date.now() - 30 * 86400_000,
+        });
+      }
+      return new Response('x', { status: 503 }); // OKX, CoinGecko, ...
+    }) as typeof fetch;
+  }
+
+  before(async () => {
+    await db.query(`UPDATE markets SET status = 'active' WHERE symbol = $1`, [G]);
+    setSampleMs(0);
+  });
+  after(() => {
+    globalThis.fetch = realFetch;
+    setSampleMs(5000);
+  });
+  const fresh = async () => {
+    resetOracle();
+    clearPriceCache();
+    return livePrice(G, db, { wait: true });
+  };
+
+  test('a frozen old TON ticker (no trades) is ignored: STON.fi price is used', async () => {
+    fake(0.79, { TON: { price: 1.6, live: false } });
+    const p = await fresh();
+    assert.equal(p?.price, 790_000n);
+    assert.equal(p?.status, 'ok');
+  });
+
+  test('STON.fi and a live exchange that agree: ok', async () => {
+    fake(0.79, { GRAM: { price: 0.788, live: true }, TON: { price: 1.6, live: false } });
+    const p = await fresh();
+    assert.equal(p?.price, 790_000n);
+    assert.equal(p?.tradable, true);
+  });
+
+  test('sources that disagree by more than 5%: shown, but the house does not trade', async () => {
+    fake(0.79, { GRAM: { price: 1.6, live: true } });
+    const p = await fresh();
+    assert.equal(p?.price, 790_000n);
+    assert.equal(p?.status, 'disputed');
+    assert.equal(p?.tradable, false);
+    assert.equal(await tradablePrice(G, db), null);
+  });
+
+  test('STON.fi down: a live exchange price is used', async () => {
+    fake(null, { GRAM: { price: 0.8, live: true } });
+    const p = await fresh();
+    assert.equal(p?.price, 800_000n);
+    assert.equal(p?.source, 'binance');
   });
 });
