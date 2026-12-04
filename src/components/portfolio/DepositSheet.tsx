@@ -10,6 +10,7 @@ import type { ExchangeFunds } from './useExchangeFunds';
 import type { TonVerify } from './useTonVerify';
 import type { EvmVerify } from './useEvmVerify';
 import { BscDepositPanel } from './BscDepositPanel';
+import { NetworkPicker } from './NetworkPicker';
 
 export function DepositSheet({
   open,
@@ -136,19 +137,18 @@ export function DepositSheet({
       }
       icon={<ArrowDownToLine className="w-5 h-5 text-emerald-400" />}
     >
-      {bscOn && (
+      {funds.bscInfo && (
         <div className="mb-4">
-          <Segmented
+          <NetworkPicker
             value={network}
             onChange={setNetwork}
-            options={[
-              { id: 'TON', label: 'TON' },
-              { id: 'BSC', label: 'BSC (BEP20)' },
-            ]}
+            label={L('شبکه', 'Network')}
+            offLabel={L('خاموش', 'off')}
+            isOff={(n) => (n === 'BSC' ? !bscOn : !depositInfo)}
           />
         </div>
       )}
-      {network === 'BSC' && bscOn ? (
+      {network === 'BSC' ? (
         <BscDepositPanel funds={funds} evm={evm} />
       ) : (
       <div className="space-y-4">

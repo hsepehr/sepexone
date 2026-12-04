@@ -3,7 +3,8 @@ import { ArrowUpFromLine, ShieldCheck } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedPost } from '../../firebase';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
-import { Notice, PrimaryButton, Segmented, Sheet } from './Sheet';
+import { Notice, PrimaryButton, Sheet } from './Sheet';
+import { NetworkPicker } from './NetworkPicker';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
 import { fmtUsd, shortAddr, useAssetMeta } from './assetMeta';
 import type { ExchangeFunds, Withdrawal } from './useExchangeFunds';
@@ -118,21 +119,22 @@ export function WithdrawSheet({
       }
       icon={<ArrowUpFromLine className="w-5 h-5 text-sky-400" />}
     >
-      {bscAssets.length > 0 && (
+      {bscInfo && (
         <div className="mb-4">
-          <Segmented
+          <NetworkPicker
             value={network}
             onChange={setNetwork}
-            options={[
-              { id: 'TON', label: 'TON' },
-              { id: 'BSC', label: 'BSC (BEP20)' },
-            ]}
+            label={L('شبکه', 'Network')}
+            offLabel={L('خاموش', 'off')}
+            isOff={(n) => (n === 'BSC' ? bscAssets.length === 0 : funds.wdAssets.length === 0)}
           />
         </div>
       )}
       {wdAssets.length === 0 ? (
         <div className="py-10 text-center text-sm text-slate-500">
-          {L('برداشت فعلاً فعال نیست.', 'Withdrawals are not enabled yet.')}
+          {network === 'BSC'
+            ? L('برداشت از شبکه BNB Chain هنوز فعال نشده است.', 'Withdrawals on BNB Chain are not enabled yet.')
+            : L('برداشت فعلاً فعال نیست.', 'Withdrawals are not enabled yet.')}
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-4">
