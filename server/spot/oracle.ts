@@ -464,6 +464,31 @@ async function assetCandles(a: OracleAsset, interval: string, limit: number): Pr
   }
 }
 
+/**
+ * A continuous series: buckets with no trades get a flat candle at the previous close, up to `until`
+ * (a DEX token that trades a few times a day would otherwise draw a handful of huge, far-apart bars).
+ * Keeps at most `max` most recent buckets.
+ */
+export function fillGaps(c: Candle[], sec: number, until: number, max: number): Candle[] {
+  if (!c.length) return c;
+  const sorted = [...c].sort((x, y) => x.t - y.t);
+  const end = Math.max(Math.floor(until / sec) * sec, sorted[sorted.length - 1].t);
+  const first = Math.max(sorted[0].t, end - (max - 1) * sec);
+  const byT = new Map(sorted.map((x) => [x.t, x]));
+  let prev = [...sorted].reverse().find((x) => x.t < first) ?? null;
+  const out: Candle[] = [];
+  for (let t = first; t <= end; t += sec) {
+    const hit = byT.get(t);
+    if (hit) {
+      out.push({ ...hit });
+      prev = hit;
+    } else if (prev) {
+      out.push({ t, o: prev.c, h: prev.c, l: prev.c, c: prev.c });
+    }
+  }
+  return out;
+}
+
 /** base/quote candles from two USD series (bucket by bucket). */
 export function divideCandles(base: Candle[], quote: Candle[] | null): Candle[] {
   if (!quote) return base;
@@ -513,8 +538,17 @@ export async function marketCandles(
   let candles: Candle[] = [];
   let source = 'market';
   try {
-    const [b, q] = await Promise.all([assetCandles(cfg.base, interval, n), assetCandles(cfg.quote, interval, n)]);
+    const now = Date.now() / 1000;
+    const [b0, q0] = await Promise.all([assetCandles(cfg.base, interval, n), assetCandles(cfg.quote, interval, n)]);
+    const b = b0 ? fillGaps(b0, sec, now, n) : null;
+    const q = q0 ? fillGaps(q0, sec, now, n) : null;
     candles = b ? divideCandles(b, q) : (q || []).map((x) => ({ t: x.t, o: 1 / x.o, c: 1 / x.c, h: 1 / x.l, l: 1 / x.h }));
+    // where the outside history has no trades yet (flat filler), draw the prices this server sampled
+    if (candles.length) {
+      const lastReal = Math.min(b0?.length ? b0[b0.length - 1].t : Infinity, q0?.length ? q0[q0.length - 1].t : Infinity);
+      const ticks = new Map(tickCandles(symbol, interval).map((x) => [x.t, x]));
+      candles = candles.map((x) => (x.t > lastReal && ticks.has(x.t) ? ticks.get(x.t)! : x));
+    }
   } catch {
     candles = [];
   }
@@ -523,8 +557,9 @@ export async function marketCandles(
     source = 'live';
   }
   const live = await livePrice(symbol, db).catch(() => null);
-  if (live && source === 'market' && candles.length) {
-    // outside history that does not end near the live price is the wrong market: do not draw it
+  const fromExchange = isNative(cfg.base) && STABLES.has(cfg.quote.code);
+  if (live && source === 'market' && candles.length && fromExchange) {
+    // exchange history that does not end near the live price is the wrong (e.g. renamed) market: do not draw it
     const p = Number(live.price) / 10 ** cfg.quote.decimals;
     if (gap(candles[candles.length - 1].c, p) > 0.1) {
       candles = tickCandles(symbol, interval);

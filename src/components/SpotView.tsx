@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, X } from 'lucide-react';
+import { ChevronDown, RefreshCw, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
@@ -78,6 +78,19 @@ interface Order {
 
 const POLL_MS = 3000;
 
+/** true at Tailwind's lg breakpoint (1024 px) and up; the phone layout is a different page arrangement. */
+function useIsDesktop() {
+  const q = '(min-width: 1024px)';
+  const [ok, setOk] = useState(() => (typeof window !== 'undefined' ? window.matchMedia(q).matches : true));
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setOk(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return ok;
+}
+
 /** 24 h change: the outside market's when the pair follows one, else this exchange's own trades. */
 function marketChange(x: Market, priceUnits?: string | null): number | null {
   const p = priceUnits ?? x.price;
@@ -117,6 +130,8 @@ export function SpotView() {
   const [tab, setTab] = useState<'open' | 'history'>('open');
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const isDesktop = useIsDesktop();
   /** live price from the order book poll (every 3 s), quote units */
   const [livePx, setLivePx] = useState<{ symbol: string; price: string | null; status: string | null } | null>(null);
   const [tick, setTick] = useState<'up' | 'down'>('up');
@@ -334,35 +349,348 @@ export function SpotView() {
   const maxBid = book.bids.reduce((x, l) => (BigInt(l.base) > x ? BigInt(l.base) : x), 1n);
   const depthPct = (v: string, max: bigint) => Number((BigInt(v) * 100n) / max);
   const nowPrice = livePx && m && livePx.symbol === m.symbol && livePx.price ? livePx.price : (m?.price ?? null);
-  const liveStatus = livePx && m && livePx.symbol === m.symbol ? livePx.status : (m?.live?.status ?? null);
   const nowPriceNum = m && nowPrice ? Number(nowPrice) / 10 ** m.quoteDecimals : null;
   const fpNum = (v: number | null | undefined) => (v && m ? v.toFixed(priceDp) : '-');
   const pct = m ? marketChange(m, nowPrice) : null;
 
-  return (
-    <div className="max-w-[1400px] mx-auto px-3 lg:px-6 py-4 pb-24 md:pb-10 space-y-3">
-      {/* market selector (phones / tablets) */}
-      <div className="flex gap-2 overflow-x-auto pb-1 lg:hidden">
-        {markets.map((x) => {
-          const c = marketChange(x);
-          return (
-            <button
-              key={x.symbol}
-              onClick={() => setSymbol(x.symbol)}
-              className={`shrink-0 rounded-xl border px-3 py-2 text-start ${
-                x.symbol === symbol ? 'border-sky-500 bg-sky-500/10' : 'border-slate-800 bg-[#111827]'
-              }`}
-            >
-              <div className="text-sm font-semibold text-white" dir="ltr">{x.symbol}</div>
-              <div className="text-xs text-slate-400" dir="ltr">
-                {x.price ? formatUnits(x.price, x.quoteDecimals, stepDecimals(x.priceTick, x.quoteDecimals)) : '-'}
-                {c !== null && <span className={c >= 0 ? 'text-emerald-400 ms-1' : 'text-rose-400 ms-1'}>{c.toFixed(2)}%</span>}
-              </div>
-            </button>
-          );
-        })}
+  const pairList = (
+    <>
+      <input
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder={L('جستجوی جفت', 'Search pair')}
+        className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+      />
+      <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-2 pb-1 text-[11px] text-slate-500" dir="ltr">
+        <span>{L('جفت / حجم', 'Pair / Vol')}</span>
+        <span className="text-right">{L('قیمت', 'Price')}</span>
+        <span className="w-14 text-right">{L('تغییر', 'Change')}</span>
+      </div>
+      <div className="space-y-px overflow-y-auto">
+        {markets
+          .filter((x) => !search.trim() || x.symbol.toLowerCase().includes(search.trim().toLowerCase()))
+          .map((x) => {
+            const c = marketChange(x);
+            return (
+              <button
+                key={x.symbol}
+                onClick={() => {
+                      setSymbol(x.symbol);
+                      setPickerOpen(false);
+                    }}
+                className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-slate-800/60 ${
+                  x.symbol === symbol ? 'bg-sky-500/10' : ''
+                }`}
+                dir="ltr"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold text-slate-100">{x.symbol}</span>
+                  <span className="block truncate text-[10px] text-slate-500">
+                    {formatUnits(x.ticker?.volumeQuote24h || '0', x.quoteDecimals, 2)} {x.quote}
+                  </span>
+                </span>
+                <span className="text-right tabular-nums text-slate-200">
+                  {x.price ? formatUnits(x.price, x.quoteDecimals, stepDecimals(x.priceTick, x.quoteDecimals)) : '-'}
+                </span>
+                <span className={`w-14 text-right tabular-nums ${c === null ? 'text-slate-500' : c >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {c === null ? '-' : `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`}
+                </span>
+              </button>
+            );
+          })}
       </div>
 
+    </>
+  );
+
+  const stats = (withChange: boolean) => m && (
+    <>
+      {withChange && <Stat k={L('تغییر ۲۴س', '24h')} v={pct === null ? '-' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`} tone={pct === null ? undefined : pct >= 0 ? 'up' : 'down'} />}
+      <Stat k={L('بیشترین', 'High')} v={m.market24h ? fpNum(m.market24h.high) : fp(m.ticker?.high24h)} />
+      <Stat k={L('کمترین', 'Low')} v={m.market24h ? fpNum(m.market24h.low) : fp(m.ticker?.low24h)} />
+      <Stat k={`${L('حجم ۲۴س', '24h Vol')} ${m.quote}`} v={fQuote(m.ticker?.volumeQuote24h)} />
+    </>
+  );
+
+  const chartEl = m && <SpotChart symbol={m.symbol} priceDp={priceDp} livePrice={nowPriceNum} fa={fa} />;
+
+  const formEl = (compact: boolean) => (
+    <div className={`rounded-xl border border-slate-800 bg-[#111827] ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}>
+      <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-900 p-1">
+        {(['buy', 'sell'] as const).map((s) => (
+          <button
+            key={s}
+            onClick={() => setSide(s)}
+            className={`rounded-md py-2 text-sm font-semibold ${
+              side === s ? (s === 'buy' ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white') : 'text-slate-400'
+            }`}
+          >
+            {s === 'buy' ? L('خرید', 'Buy') : L('فروش', 'Sell')} {m?.base}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-4 text-sm">
+        {(['limit', 'market'] as const).map((tp) => (
+          <button key={tp} onClick={() => setType(tp)} className={type === tp ? 'text-sky-400 font-semibold' : 'text-slate-400'}>
+            {tp === 'limit' ? L('محدود (Limit)', 'Limit') : L('بازار (Market)', 'Market')}
+          </button>
+        ))}
+      </div>
+
+      {type === 'limit' && (
+        <Field label={`${L('قیمت', 'Price')} (${m?.quote})`} value={price} onChange={setPrice} />
+      )}
+      <Field label={`${L('مقدار', 'Amount')} (${m?.base})`} value={qty} onChange={setQty} />
+
+      <div className="grid grid-cols-4 gap-1">
+        {[25, 50, 75, 100].map((p) => (
+          <button key={p} onClick={() => setPercent(p)} className="rounded-md bg-slate-800 py-1 text-xs text-slate-300 hover:bg-slate-700">
+            {p}%
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-1 text-xs text-slate-400" dir="ltr">
+        <div className="flex justify-between">
+          <span>{L('موجودی', 'Available')}</span>
+          <span>
+            {side === 'buy'
+              ? `${m ? formatUnits(quoteBal, m.quoteDecimals, 4) : '-'} ${m?.quote}`
+              : `${m ? formatUnits(baseBal, m.baseDecimals, qtyDp) : '-'} ${m?.base}`}
+          </span>
+        </div>
+        {type === 'limit' && (
+          <div className="flex justify-between">
+            <span>{L('جمع', 'Total')}</span>
+            <span>{total !== null && m ? `${formatUnits(total, m.quoteDecimals, 4)} ${m.quote}` : '-'}</span>
+          </div>
+        )}
+        {m && preview?.data && BigInt(preview.data.base) > 0n && (
+          <div className="space-y-1 rounded-lg bg-slate-900/70 p-2 text-slate-300">
+            <div className="flex justify-between">
+              <span>{type === 'limit' ? L('انجام فوری', 'Fills now') : side === 'buy' ? L('پرداخت تقریبی', 'You pay ≈') : L('دریافت تقریبی', 'You get ≈')}</span>
+              <span className="font-semibold text-white">
+                {type === 'limit' ? `${fq(preview.data.base)} ${m.base} · ` : ''}
+                {formatUnits(preview.data.quote, m.quoteDecimals, 4)} {m.quote}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span>{L('قیمت میانگین', 'Avg price')}</span>
+              <span>{fp(preview.data.avgPrice)}</span>
+            </div>
+            {preview.data.impactBps !== null && (
+              <div className="flex justify-between">
+                <span>{L('اثر روی قیمت', 'Price impact')}</span>
+                <span className={Math.abs(preview.data.impactBps) >= 300 ? 'text-amber-400' : ''}>
+                  {(preview.data.impactBps / 100).toFixed(2)}%
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span>{L('کارمزد', 'Fee')}</span>
+              <span>
+                {formatUnits(preview.data.fee, preview.data.feeAsset === m.base ? m.baseDecimals : m.quoteDecimals, 6)} {preview.data.feeAsset}
+              </span>
+            </div>
+            {!preview.data.complete && type === 'market' && (
+              <div className="text-amber-400">{L('فقط بخشی انجام می‌شود', 'Only part would fill')}: {reasonText(preview.data.stopReason)}</div>
+            )}
+          </div>
+        )}
+        {preview?.error && <div className="text-amber-400">{preview.error}</div>}
+        {m && (
+          <div className="flex justify-between">
+            <span>{L('کارمزد', 'Fee')}</span>
+            <span>maker {m.makerFeeBps / 100}% / taker {m.takerFeeBps / 100}%</span>
+          </div>
+        )}
+      </div>
+
+      <button
+        disabled={busy || !m || m.status !== 'active'}
+        onClick={submit}
+        className={`w-full rounded-lg py-3 text-sm font-semibold text-white disabled:opacity-50 ${
+          side === 'buy' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-rose-500 hover:bg-rose-600'
+        }`}
+      >
+        {!user
+          ? L('ورود برای معامله', 'Sign in to trade')
+          : busy
+            ? '...'
+            : `${side === 'buy' ? L('خرید', 'Buy') : L('فروش', 'Sell')} ${m?.base || ''}`}
+      </button>
+      {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
+      {m && (
+        <div className="text-[11px] text-slate-500" dir="ltr">
+          min {fq(m.minOrder)} {m.base} · min value {formatUnits(m.minNotional, m.quoteDecimals)} {m.quote}
+        </div>
+      )}
+    </div>
+
+  );
+
+  const bookEl = (rows: number, compact: boolean) => (
+    <div className={`rounded-xl border border-slate-800 bg-[#111827] text-xs ${compact ? 'p-2 text-[11px]' : 'p-3'}`} dir="ltr">
+      <div className="mb-2 flex justify-between text-slate-500">
+        <span>{L('قیمت', 'Price')}{compact ? '' : ` (${m?.quote})`}</span>
+        <span>{L('مقدار', 'Amount')}{compact ? '' : ` (${m?.base})`}</span>
+      </div>
+      <div className="space-y-px">
+        {[...book.asks.slice(0, rows)].reverse().map((l) => (
+          <button
+            key={`a${l.price}`}
+            onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
+            className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
+          >
+            <span className="absolute inset-y-0 right-0 bg-rose-500/10" style={{ width: `${depthPct(l.base, maxAsk)}%` }} />
+            <span className="relative text-rose-400">{fp(l.price)}</span>
+            <span className="relative text-slate-300">{fq(l.base)}</span>
+          </button>
+        ))}
+        {!book.asks.length && <div className="py-2 text-center text-slate-600">{L('فروشنده‌ای نیست', 'No asks')}</div>}
+      </div>
+      <div className="my-2 flex items-center justify-center gap-2 border-y border-slate-800 py-1.5">
+        <span className={`text-sm font-semibold ${tick === 'down' ? 'text-rose-400' : 'text-emerald-400'}`}>{fp(nowPrice)}</span>
+      </div>
+      <div className="space-y-px">
+        {book.bids.slice(0, rows).map((l) => (
+          <button
+            key={`b${l.price}`}
+            onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
+            className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
+          >
+            <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${depthPct(l.base, maxBid)}%` }} />
+            <span className="relative text-emerald-400">{fp(l.price)}</span>
+            <span className="relative text-slate-300">{fq(l.base)}</span>
+          </button>
+        ))}
+        {!book.bids.length && <div className="py-2 text-center text-slate-600">{L('خریداری نیست', 'No bids')}</div>}
+      </div>
+    </div>
+  );
+
+  const tradesEl = (
+    <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs" dir="ltr">
+      <div className="mb-2 flex justify-between text-slate-500">
+        <span>{L('قیمت', 'Price')}</span>
+        <span>{L('مقدار', 'Amount')}</span>
+        <span>{L('زمان', 'Time')}</span>
+      </div>
+      <div className="max-h-[300px] space-y-px overflow-y-auto">
+        {trades.map((t) => (
+          <div key={t.id} className="flex justify-between px-1 py-0.5">
+            <span className={t.taker_side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}>{fp(t.price)}</span>
+            <span className="text-slate-300">{fq(t.base_amount)}</span>
+            <span className="text-slate-500">{new Date(t.created_at).toLocaleTimeString()}</span>
+          </div>
+        ))}
+        {!trades.length && <div className="py-4 text-center text-slate-600">{L('هنوز معامله‌ای نیست', 'No trades yet')}</div>}
+      </div>
+    </div>
+  );
+
+  const ordersEl = (
+    <div className="rounded-xl border border-slate-800 bg-[#111827] p-3">
+      <div className="mb-2 flex items-center gap-4 text-sm">
+        <button onClick={() => setTab('open')} className={tab === 'open' ? 'text-white font-semibold' : 'text-slate-400'}>
+          {L('سفارش‌های باز', 'Open orders')} ({openOrders.length})
+        </button>
+        <button onClick={() => setTab('history')} className={tab === 'history' ? 'text-white font-semibold' : 'text-slate-400'}>
+          {L('تاریخچه', 'History')}
+        </button>
+        <button onClick={() => void loadMine()} className="ms-auto text-slate-500 hover:text-slate-300" aria-label="refresh">
+          <RefreshCw className="h-4 w-4" />
+        </button>
+      </div>
+      {!user ? (
+        <div className="py-4 text-center text-xs text-slate-500">{L('برای دیدن سفارش‌ها وارد شوید', 'Sign in to see your orders')}</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs" dir="ltr">
+            <thead className="text-slate-500">
+              <tr className="text-left">
+                <th className="py-1 pr-2">{L('نوع', 'Side')}</th>
+                <th className="pr-2">{L('قیمت', 'Price')}</th>
+                <th className="pr-2">{L('مقدار', 'Amount')}</th>
+                <th className="pr-2">{L('انجام‌شده', 'Filled')}</th>
+                <th className="pr-2">{L('وضعیت', 'Status')}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {(tab === 'open' ? openOrders : history).map((o) => (
+                <tr key={o.id} className="border-t border-slate-800/70 text-slate-300">
+                  <td className={`py-1.5 pr-2 ${o.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {o.side} {o.type}
+                  </td>
+                  <td className="pr-2">{o.price ? fp(o.price) : 'market'}</td>
+                  <td className="pr-2">{o.quantity ? fq(o.quantity) : `${fQuote(o.quoteAmount)} ${m?.quote}`}</td>
+                  <td className="pr-2">{fq(o.filled)}</td>
+                  <td className="pr-2">
+                    {o.status}
+                    {o.cancelReason && o.cancelReason !== 'user' ? ` (${o.cancelReason})` : ''}
+                  </td>
+                  <td className="text-right">
+                    {tab === 'open' && (
+                      <button onClick={() => void cancel(o.id)} className="text-slate-400 hover:text-rose-400" aria-label="cancel">
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!(tab === 'open' ? openOrders : history).length && (
+            <div className="py-4 text-center text-xs text-slate-600">{L('چیزی نیست', 'Nothing here')}</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  if (!isDesktop) {
+    // phones / tablets: pair picker on top (opens a list), chart, then book | order form side by side
+    return (
+      <div className="mx-auto max-w-3xl space-y-2 px-2 py-2 pb-24">
+        <div className="relative rounded-xl border border-slate-800 bg-[#111827] px-3 py-2.5" dir="ltr">
+          <div className="flex items-center gap-2">
+            <button onClick={() => setPickerOpen((v) => !v)} className="flex items-center gap-1.5 text-left" aria-expanded={pickerOpen}>
+              <span className="text-base font-bold text-white">{m?.symbol || '-'}</span>
+              <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {pct !== null && (
+              <span className={`text-xs font-medium ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                {pct >= 0 ? '+' : ''}
+                {pct.toFixed(2)}%
+              </span>
+            )}
+            <span className={`ms-auto text-lg font-semibold tabular-nums ${tick === 'down' ? 'text-rose-400' : 'text-emerald-400'}`}>{fp(nowPrice)}</span>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">{stats(false)}</div>
+          {m && m.status !== 'active' && <div className="mt-1 text-xs text-amber-400">{L('فقط لغو', 'cancel only')}</div>}
+          {pickerOpen && (
+            <div className="absolute inset-x-0 top-full z-30 mt-1 flex max-h-[70vh] flex-col rounded-xl border border-slate-700 bg-[#0f172a] p-2 text-xs shadow-2xl">
+              {pairList}
+            </div>
+          )}
+        </div>
+
+        <div className="h-[300px] overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">{chartEl}</div>
+
+        <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-2">
+          {bookEl(7, true)}
+          {formEl(true)}
+        </div>
+
+        {ordersEl}
+        {tradesEl}
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-[1400px] mx-auto px-3 lg:px-6 py-4 pb-10 space-y-3">
       {m && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-slate-800 bg-[#111827] px-4 py-3" dir="ltr">
           <div>
@@ -372,315 +700,25 @@ export function SpotView() {
           <div className={`text-xl font-semibold tabular-nums transition-colors ${tick === 'down' ? 'text-rose-400' : 'text-emerald-400'}`}>
             {fp(nowPrice)}
           </div>
-          {m.priceMode === 'oracle' ? (
-            <span
-              className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] ${
-                liveStatus === 'ok' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-              }`}
-              title={liveStatus === 'ok' ? '' : L('قیمت بیرونی موقتاً در دسترس نیست؛ صرافی فعلاً معامله نمی‌کند', 'Outside price unavailable; the house is paused')}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${liveStatus === 'ok' ? 'animate-pulse bg-emerald-400' : 'bg-amber-400'}`} />
-              {liveStatus === 'ok' ? L('بازار زنده', 'Live market') : L('در انتظار قیمت', 'Waiting for price')}
-            </span>
-          ) : m.pool ? (
-            <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-300">
-              {L('استخر مجازی', 'Virtual pool')}
-            </span>
-          ) : null}
-          <Stat k={L('تغییر ۲۴س', '24h')} v={pct === null ? '-' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`} tone={pct === null ? undefined : pct >= 0 ? 'up' : 'down'} />
-          <Stat k={L('بیشترین', 'High')} v={m.market24h ? fpNum(m.market24h.high) : fp(m.ticker?.high24h)} />
-          <Stat k={L('کمترین', 'Low')} v={m.market24h ? fpNum(m.market24h.low) : fp(m.ticker?.low24h)} />
-          <Stat k={`${L('حجم ۲۴س', '24h Vol')} ${m.quote}`} v={fQuote(m.ticker?.volumeQuote24h)} />
+          {stats(true)}
         </div>
       )}
 
-      <div className="grid gap-3 lg:grid-cols-[250px_minmax(0,1fr)_290px]">
-        {/* pair list (desktop) */}
-        <div className="hidden lg:flex flex-col rounded-xl border border-slate-800 bg-[#111827] p-2 text-xs max-h-[860px]">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={L('جستجوی جفت', 'Search pair')}
-            className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500"
-          />
-          <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-2 pb-1 text-[11px] text-slate-500" dir="ltr">
-            <span>{L('جفت / حجم', 'Pair / Vol')}</span>
-            <span className="text-right">{L('قیمت', 'Price')}</span>
-            <span className="w-14 text-right">{L('تغییر', 'Change')}</span>
-          </div>
-          <div className="space-y-px overflow-y-auto">
-            {markets
-              .filter((x) => !search.trim() || x.symbol.toLowerCase().includes(search.trim().toLowerCase()))
-              .map((x) => {
-                const c = marketChange(x);
-                return (
-                  <button
-                    key={x.symbol}
-                    onClick={() => setSymbol(x.symbol)}
-                    className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-slate-800/60 ${
-                      x.symbol === symbol ? 'bg-sky-500/10' : ''
-                    }`}
-                    dir="ltr"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-semibold text-slate-100">{x.symbol}</span>
-                      <span className="block truncate text-[10px] text-slate-500">
-                        {formatUnits(x.ticker?.volumeQuote24h || '0', x.quoteDecimals, 2)} {x.quote}
-                      </span>
-                    </span>
-                    <span className="text-right tabular-nums text-slate-200">
-                      {x.price ? formatUnits(x.price, x.quoteDecimals, stepDecimals(x.priceTick, x.quoteDecimals)) : '-'}
-                    </span>
-                    <span className={`w-14 text-right tabular-nums ${c === null ? 'text-slate-500' : c >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {c === null ? '-' : `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`}
-                    </span>
-                  </button>
-                );
-              })}
-          </div>
-        </div>
+      <div className="grid gap-3 grid-cols-[250px_minmax(0,1fr)_290px]">
+        <div className="flex flex-col rounded-xl border border-slate-800 bg-[#111827] p-2 text-xs max-h-[860px]">{pairList}</div>
 
-        {/* chart + order form */}
         <div className="min-w-0 space-y-3">
-          <div className="h-[340px] md:h-[440px] overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">
-            {m && <SpotChart symbol={m.symbol} priceDp={priceDp} livePrice={nowPriceNum} fa={fa} />}
-          </div>
-          {/* order form */}
-        <div className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-3">
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-900 p-1">
-            {(['buy', 'sell'] as const).map((s) => (
-              <button
-                key={s}
-                onClick={() => setSide(s)}
-                className={`rounded-md py-2 text-sm font-semibold ${
-                  side === s ? (s === 'buy' ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white') : 'text-slate-400'
-                }`}
-              >
-                {s === 'buy' ? L('خرید', 'Buy') : L('فروش', 'Sell')} {m?.base}
-              </button>
-            ))}
-          </div>
-          <div className="flex gap-4 text-sm">
-            {(['limit', 'market'] as const).map((tp) => (
-              <button key={tp} onClick={() => setType(tp)} className={type === tp ? 'text-sky-400 font-semibold' : 'text-slate-400'}>
-                {tp === 'limit' ? L('محدود (Limit)', 'Limit') : L('بازار (Market)', 'Market')}
-              </button>
-            ))}
-          </div>
-
-          {type === 'limit' && (
-            <Field label={`${L('قیمت', 'Price')} (${m?.quote})`} value={price} onChange={setPrice} />
-          )}
-          <Field label={`${L('مقدار', 'Amount')} (${m?.base})`} value={qty} onChange={setQty} />
-
-          <div className="grid grid-cols-4 gap-1">
-            {[25, 50, 75, 100].map((p) => (
-              <button key={p} onClick={() => setPercent(p)} className="rounded-md bg-slate-800 py-1 text-xs text-slate-300 hover:bg-slate-700">
-                {p}%
-              </button>
-            ))}
-          </div>
-
-          <div className="space-y-1 text-xs text-slate-400" dir="ltr">
-            <div className="flex justify-between">
-              <span>{L('موجودی', 'Available')}</span>
-              <span>
-                {side === 'buy'
-                  ? `${m ? formatUnits(quoteBal, m.quoteDecimals, 4) : '-'} ${m?.quote}`
-                  : `${m ? formatUnits(baseBal, m.baseDecimals, qtyDp) : '-'} ${m?.base}`}
-              </span>
-            </div>
-            {type === 'limit' && (
-              <div className="flex justify-between">
-                <span>{L('جمع', 'Total')}</span>
-                <span>{total !== null && m ? `${formatUnits(total, m.quoteDecimals, 4)} ${m.quote}` : '-'}</span>
-              </div>
-            )}
-            {m && preview?.data && BigInt(preview.data.base) > 0n && (
-              <div className="space-y-1 rounded-lg bg-slate-900/70 p-2 text-slate-300">
-                <div className="flex justify-between">
-                  <span>{type === 'limit' ? L('انجام فوری', 'Fills now') : side === 'buy' ? L('پرداخت تقریبی', 'You pay ≈') : L('دریافت تقریبی', 'You get ≈')}</span>
-                  <span className="font-semibold text-white">
-                    {type === 'limit' ? `${fq(preview.data.base)} ${m.base} · ` : ''}
-                    {formatUnits(preview.data.quote, m.quoteDecimals, 4)} {m.quote}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>{L('قیمت میانگین', 'Avg price')}</span>
-                  <span>{fp(preview.data.avgPrice)}</span>
-                </div>
-                {preview.data.impactBps !== null && (
-                  <div className="flex justify-between">
-                    <span>{L('اثر روی قیمت', 'Price impact')}</span>
-                    <span className={Math.abs(preview.data.impactBps) >= 300 ? 'text-amber-400' : ''}>
-                      {(preview.data.impactBps / 100).toFixed(2)}%
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span>{L('کارمزد', 'Fee')}</span>
-                  <span>
-                    {formatUnits(preview.data.fee, preview.data.feeAsset === m.base ? m.baseDecimals : m.quoteDecimals, 6)} {preview.data.feeAsset}
-                  </span>
-                </div>
-                {!preview.data.complete && type === 'market' && (
-                  <div className="text-amber-400">{L('فقط بخشی انجام می‌شود', 'Only part would fill')}: {reasonText(preview.data.stopReason)}</div>
-                )}
-              </div>
-            )}
-            {preview?.error && <div className="text-amber-400">{preview.error}</div>}
-            {m && (
-              <div className="flex justify-between">
-                <span>{L('کارمزد', 'Fee')}</span>
-                <span>maker {m.makerFeeBps / 100}% / taker {m.takerFeeBps / 100}%</span>
-              </div>
-            )}
-          </div>
-
-          <button
-            disabled={busy || !m || m.status !== 'active'}
-            onClick={submit}
-            className={`w-full rounded-lg py-3 text-sm font-semibold text-white disabled:opacity-50 ${
-              side === 'buy' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-rose-500 hover:bg-rose-600'
-            }`}
-          >
-            {!user
-              ? L('ورود برای معامله', 'Sign in to trade')
-              : busy
-                ? '...'
-                : `${side === 'buy' ? L('خرید', 'Buy') : L('فروش', 'Sell')} ${m?.base || ''}`}
-          </button>
-          {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
-          {m && (
-            <div className="text-[11px] text-slate-500" dir="ltr">
-              min {fq(m.minOrder)} {m.base} · min value {formatUnits(m.minNotional, m.quoteDecimals)} {m.quote}
-            </div>
-          )}
+          <div className="h-[460px] overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">{chartEl}</div>
+          {formEl(false)}
         </div>
 
-        </div>
-
-        {/* order book + recent trades */}
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-1 content-start">
-        {/* order book */}
-        <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs" dir="ltr">
-          <div className="mb-2 flex justify-between text-slate-500">
-            <span>{L('قیمت', 'Price')} ({m?.quote})</span>
-            <span>{L('مقدار', 'Amount')} ({m?.base})</span>
-          </div>
-          <div className="space-y-px">
-            {[...book.asks].reverse().map((l) => (
-              <button
-                key={`a${l.price}`}
-                onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
-                className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
-              >
-                <span className="absolute inset-y-0 right-0 bg-rose-500/10" style={{ width: `${depthPct(l.base, maxAsk)}%` }} />
-                <span className="relative text-rose-400">{fp(l.price)}</span>
-                <span className="relative text-slate-300">{fq(l.base)}</span>
-              </button>
-            ))}
-            {!book.asks.length && <div className="py-2 text-center text-slate-600">{L('فروشنده‌ای نیست', 'No asks')}</div>}
-          </div>
-          <div className="my-2 flex items-center justify-center gap-2 border-y border-slate-800 py-1.5">
-            <span className={`text-sm font-semibold ${tick === 'down' ? 'text-rose-400' : 'text-emerald-400'}`}>{fp(nowPrice)}</span>
-            {m?.priceMode === 'oracle' && <span className="text-[10px] text-slate-500">{L('قیمت بازار', 'market')}</span>}
-          </div>
-          <div className="space-y-px">
-            {book.bids.map((l) => (
-              <button
-                key={`b${l.price}`}
-                onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
-                className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
-              >
-                <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${depthPct(l.base, maxBid)}%` }} />
-                <span className="relative text-emerald-400">{fp(l.price)}</span>
-                <span className="relative text-slate-300">{fq(l.base)}</span>
-              </button>
-            ))}
-            {!book.bids.length && <div className="py-2 text-center text-slate-600">{L('خریداری نیست', 'No bids')}</div>}
-          </div>
-        </div>
-
-        {/* recent trades */}
-        <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs" dir="ltr">
-          <div className="mb-2 flex justify-between text-slate-500">
-            <span>{L('قیمت', 'Price')}</span>
-            <span>{L('مقدار', 'Amount')}</span>
-            <span>{L('زمان', 'Time')}</span>
-          </div>
-          <div className="max-h-[300px] space-y-px overflow-y-auto">
-            {trades.map((t) => (
-              <div key={t.id} className="flex justify-between px-1 py-0.5">
-                <span className={t.taker_side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}>{fp(t.price)}</span>
-                <span className="text-slate-300">{fq(t.base_amount)}</span>
-                <span className="text-slate-500">{new Date(t.created_at).toLocaleTimeString()}</span>
-              </div>
-            ))}
-            {!trades.length && <div className="py-4 text-center text-slate-600">{L('هنوز معامله‌ای نیست', 'No trades yet')}</div>}
-          </div>
-        </div>
+        <div className="grid gap-3 content-start">
+          {bookEl(14, false)}
+          {tradesEl}
         </div>
       </div>
 
-      {/* my orders */}
-      <div className="rounded-xl border border-slate-800 bg-[#111827] p-3">
-        <div className="mb-2 flex items-center gap-4 text-sm">
-          <button onClick={() => setTab('open')} className={tab === 'open' ? 'text-white font-semibold' : 'text-slate-400'}>
-            {L('سفارش‌های باز', 'Open orders')} ({openOrders.length})
-          </button>
-          <button onClick={() => setTab('history')} className={tab === 'history' ? 'text-white font-semibold' : 'text-slate-400'}>
-            {L('تاریخچه', 'History')}
-          </button>
-          <button onClick={() => void loadMine()} className="ms-auto text-slate-500 hover:text-slate-300" aria-label="refresh">
-            <RefreshCw className="h-4 w-4" />
-          </button>
-        </div>
-        {!user ? (
-          <div className="py-4 text-center text-xs text-slate-500">{L('برای دیدن سفارش‌ها وارد شوید', 'Sign in to see your orders')}</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs" dir="ltr">
-              <thead className="text-slate-500">
-                <tr className="text-left">
-                  <th className="py-1 pr-2">{L('نوع', 'Side')}</th>
-                  <th className="pr-2">{L('قیمت', 'Price')}</th>
-                  <th className="pr-2">{L('مقدار', 'Amount')}</th>
-                  <th className="pr-2">{L('انجام‌شده', 'Filled')}</th>
-                  <th className="pr-2">{L('وضعیت', 'Status')}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {(tab === 'open' ? openOrders : history).map((o) => (
-                  <tr key={o.id} className="border-t border-slate-800/70 text-slate-300">
-                    <td className={`py-1.5 pr-2 ${o.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {o.side} {o.type}
-                    </td>
-                    <td className="pr-2">{o.price ? fp(o.price) : 'market'}</td>
-                    <td className="pr-2">{o.quantity ? fq(o.quantity) : `${fQuote(o.quoteAmount)} ${m?.quote}`}</td>
-                    <td className="pr-2">{fq(o.filled)}</td>
-                    <td className="pr-2">
-                      {o.status}
-                      {o.cancelReason && o.cancelReason !== 'user' ? ` (${o.cancelReason})` : ''}
-                    </td>
-                    <td className="text-right">
-                      {tab === 'open' && (
-                        <button onClick={() => void cancel(o.id)} className="text-slate-400 hover:text-rose-400" aria-label="cancel">
-                          <X className="h-4 w-4" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!(tab === 'open' ? openOrders : history).length && (
-              <div className="py-4 text-center text-xs text-slate-600">{L('چیزی نیست', 'Nothing here')}</div>
-            )}
-          </div>
-        )}
-      </div>
+      {ordersEl}
     </div>
   );
 }
