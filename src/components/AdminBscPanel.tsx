@@ -216,14 +216,14 @@ export function AdminBscPanel({ fa }: { fa: boolean }) {
                         {a.contract ? `${a.contract.slice(0, 8)}…${a.contract.slice(-6)}` : 'native BNB'}
                       </div>
                     </td>
-                    <td className="py-2 space-x-1 rtl:space-x-reverse">
+                    <td className="py-2">
                       <button type="button" disabled={busy} onClick={() => void toggle(a, 'deposits_enabled', !a.depositsEnabled)}
-                        className={`px-2 py-0.5 rounded cursor-pointer ${a.depositsEnabled ? 'bg-emerald-700' : 'bg-slate-700'}`}>
-                        {L('واریز', 'Dep')} {a.depositsEnabled ? L('روشن', 'on') : L('خاموش', 'off')}
+                        className={`px-2 py-0.5 rounded cursor-pointer block mb-1 ${a.depositsEnabled ? 'bg-emerald-700' : 'bg-amber-700/60'}`}>
+                        {L('واریز', 'Deposits')}: {a.depositsEnabled ? L('روشن ✓', 'ON ✓') : L('خاموش (بزنید تا روشن شود)', 'OFF (click to turn on)')}
                       </button>
                       <button type="button" disabled={busy} onClick={() => void toggle(a, 'withdrawals_enabled', !a.withdrawalsEnabled)}
-                        className={`px-2 py-0.5 rounded cursor-pointer ${a.withdrawalsEnabled ? 'bg-emerald-700' : 'bg-slate-700'}`}>
-                        {L('برداشت', 'Wd')} {a.withdrawalsEnabled ? L('روشن', 'on') : L('خاموش', 'off')}
+                        className={`px-2 py-0.5 rounded cursor-pointer block ${a.withdrawalsEnabled ? 'bg-emerald-700' : 'bg-amber-700/60'}`}>
+                        {L('برداشت', 'Withdrawals')}: {a.withdrawalsEnabled ? L('روشن ✓', 'ON ✓') : L('خاموش (بزنید تا روشن شود)', 'OFF (click to turn on)')}
                       </button>
                     </td>
                     <td className={`py-2 font-mono-num ${low ? 'text-rose-300' : ''}`}>{a.balance === null ? '-' : formatUnits(a.balance, a.decimals, 4)}</td>

@@ -22,6 +22,7 @@ export function useAssetMeta() {
       if (j.usdPrice > 0) prices.set(k, j.usdPrice);
     }
     logos.set('GRAM', chainLogo('TON'));
+    if (!logos.has('BNB')) logos.set('BNB', chainLogo(56));
     logos.set('TON', chainLogo('TON'));
     if (tonBalance?.usdPrice) {
       prices.set('GRAM', tonBalance.usdPrice);

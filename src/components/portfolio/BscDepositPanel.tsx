@@ -141,7 +141,7 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
   };
 
   if (!info?.depositAddress || !assets.length) {
-    return <Notice kind="warn">{L('واریز از شبکه BSC هنوز فعال نشده است.', 'BSC deposits are not enabled yet.')}</Notice>;
+    return <Notice kind="warn">{L('واریز از شبکه BNB Chain (BEP20) هنوز فعال نشده است.', 'Deposits on BNB Chain (BEP20) are not enabled yet.')}</Notice>;
   }
 
   return (
