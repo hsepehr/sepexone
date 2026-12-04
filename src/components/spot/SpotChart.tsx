@@ -40,7 +40,6 @@ export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; 
   const volume = useRef<ISeriesApi<'Histogram'> | null>(null);
   const last = useRef<Candle | null>(null);
   const [interval, setIntervalName] = useState<Interval>('15m');
-  const [source, setSource] = useState('');
   const [empty, setEmpty] = useState(false);
   const fitted = useRef('');
 
@@ -53,7 +52,8 @@ export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; 
       grid: { vertLines: { color: 'rgba(51,65,85,0.25)' }, horzLines: { color: 'rgba(51,65,85,0.25)' } },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderColor: 'rgba(51,65,85,0.6)' },
-      timeScale: { borderColor: 'rgba(51,65,85,0.6)', timeVisible: true, secondsVisible: false },
+      // a normal default zoom: ~7 px per candle, so a day or more of 15m candles fits with readable time labels
+      timeScale: { borderColor: 'rgba(51,65,85,0.6)', timeVisible: true, secondsVisible: false, barSpacing: 7, minBarSpacing: 1.5, rightOffset: 4 },
     });
     candles.current = c.addSeries(CandlestickSeries, {
       upColor: UP,
@@ -99,11 +99,15 @@ export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; 
             .map((v) => ({ time: v.t as UTCTimestamp, value: v.v, color: up.get(v.t) === false ? 'rgba(244,63,94,0.45)' : 'rgba(16,185,129,0.45)' })),
         );
         last.current = cs[cs.length - 1] || null;
-        setSource(d.source || '');
         setEmpty(!cs.length);
         const key = `${symbol}:${interval}`;
         if (fitted.current !== key && cs.length) {
-          chart.current?.timeScale().fitContent();
+          const ts = chart.current?.timeScale();
+          const width = box.current?.clientWidth || 600;
+          // show the most recent candles at ~7 px each (never stretch a short history across the whole chart)
+          const visible = Math.max(30, Math.floor(width / 7));
+          ts?.applyOptions({ barSpacing: 7 });
+          ts?.setVisibleLogicalRange({ from: cs.length - visible, to: cs.length + 3 });
           fitted.current = key;
         }
       } catch {
@@ -128,15 +132,6 @@ export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; 
     candles.current.update({ time: c.t as UTCTimestamp, open: c.o, high: c.h, low: c.l, close: c.c });
   }, [livePrice]);
 
-  const srcLabel =
-    source === 'market'
-      ? fa ? 'قیمت بازار جهانی' : 'Global market price'
-      : source === 'live'
-        ? fa ? 'قیمت زنده (از زمان باز شدن سرور)' : 'Live price (since server start)'
-        : source === 'trades'
-          ? fa ? 'معاملات همین صرافی' : 'Trades on this exchange'
-          : '';
-
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-1 border-b border-slate-800 px-2 py-1.5 text-xs" dir="ltr">
@@ -149,7 +144,6 @@ export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; 
             {iv}
           </button>
         ))}
-        <span className="ms-auto truncate text-[11px] text-slate-500">{srcLabel}</span>
       </div>
       <div className="relative min-h-[300px] flex-1">
         <div ref={box} className="absolute inset-0" />

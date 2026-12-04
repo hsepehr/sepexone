@@ -22,7 +22,7 @@ import {
   type PlaceOrderInput,
 } from './engine.ts';
 import { clearPriceCache } from './mmPrices.ts';
-import { divideCandles, livePrice, resetOracle, setSampleMs, setUsdPriceFn, tradablePrice } from './oracle.ts';
+import { divideCandles, fillGaps, livePrice, resetOracle, setSampleMs, setUsdPriceFn, tradablePrice } from './oracle.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -108,6 +108,16 @@ describe('house pool math', () => {
       const got = spotPrice(a, 9);
       assert.ok(got >= target - 1n && got <= target + 1n, `target ${target}, got ${got}`);
     }
+  });
+
+  test('gaps between trades become flat candles up to now, at most max buckets', () => {
+    const out = fillGaps([{ t: 60, o: 1, h: 2, l: 1, c: 2 }, { t: 240, o: 2, h: 3, l: 2, c: 3 }], 60, 400, 100);
+    assert.deepEqual(out.map((x) => x.t), [60, 120, 180, 240, 300, 360]);
+    assert.deepEqual(out[1], { t: 120, o: 2, h: 2, l: 2, c: 2 });
+    assert.deepEqual(out[5], { t: 360, o: 3, h: 3, l: 3, c: 3 });
+    const capped = fillGaps([{ t: 60, o: 1, h: 1, l: 1, c: 1 }], 60, 6000, 10);
+    assert.equal(capped.length, 10);
+    assert.equal(capped[0].c, 1);
   });
 
   test('candles of a cross pair are divided bucket by bucket', () => {
