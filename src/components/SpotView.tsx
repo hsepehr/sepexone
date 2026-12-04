@@ -32,7 +32,7 @@ interface Market {
   pool: boolean;
   /** 'oracle' = the house trades at the live market price; 'curve' = virtual pool; null = no pool */
   priceMode: 'oracle' | 'curve' | null;
-  live: { price: string; source: string; status: 'ok' | 'jump' | 'stale'; at: string } | null;
+  live: { price: string; source: string; status: 'ok' | 'jump' | 'stale' | 'disputed'; at: string } | null;
   /** outside market, whole quote per whole base */
   market24h: { open: number; high: number; low: number; close: number } | null;
   ticker: Ticker | null;

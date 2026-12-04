@@ -56,7 +56,7 @@ export interface LivePrice {
   at: number;
   source: string;
   /** ok | jump (a big move waiting for confirmation) | stale (no fresh price) */
-  status: 'ok' | 'jump' | 'stale';
+  status: 'ok' | 'jump' | 'stale' | 'disputed';
   message: string | null;
   /** true when the house pool may trade at this price */
   tradable: boolean;
@@ -79,7 +79,7 @@ let getJson: Fetcher = defaultFetch;
 export function setOracleFetch(f: Fetcher | null) {
   getJson = f ?? defaultFetch;
 }
-type UsdFn = (a: OracleAsset) => Promise<{ usd: number; source: string }>;
+type UsdFn = (a: OracleAsset) => Promise<{ usd: number; source: string; disputed?: string }>;
 let usdOverride: UsdFn | null = null;
 export function setUsdPriceFn(f: UsdFn | null) {
   usdOverride = f;
@@ -90,21 +90,50 @@ const num = (v: unknown) => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 const isNative = (a: OracleAsset) => !a.contract_address?.trim() || /^EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c$/.test(a.contract_address.trim());
-const cexSymbol = (a: OracleAsset) => (a.code === 'GRAM' || a.code === 'TON' ? 'TON' : a.code);
+/**
+ * Exchange tickers to try, in order. TON was renamed GRAM: the old TON pairs can linger with a frozen price,
+ * so GRAM is tried first and every ticker must show recent trading (see cexUsd).
+ */
+const cexSymbols = (a: OracleAsset) => (a.code === 'GRAM' || a.code === 'TON' ? ['GRAM', 'TON'] : [a.code]);
+/** A ticker / candle older than this, or with no trades, is a dead market and is ignored. */
+const CEX_MAX_AGE_MS = 15 * 60_000;
+/** Two sources further apart than this: the house does not trade until they agree again. */
+export const MAX_SOURCE_GAP = 0.05;
 
-async function cexUsd(sym: string): Promise<{ usd: number; source: string }> {
+async function cexUsdOne(sym: string): Promise<{ usd: number; source: string }> {
   try {
-    const d = (await getJson(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${sym}USDT`)) as { price?: string };
-    const p = num(d.price);
-    if (p) return { usd: p, source: 'binance' };
+    const d = (await getJson(`https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${sym}USDT`)) as {
+      lastPrice?: string;
+      count?: number;
+      closeTime?: number;
+    };
+    const p = num(d.lastPrice);
+    if (p && Number(d.count) > 0 && Date.now() - Number(d.closeTime) < CEX_MAX_AGE_MS) return { usd: p, source: 'binance' };
   } catch {
     /* try the next one */
   }
-  const d = (await getJson(`https://www.okx.com/api/v5/market/ticker?instId=${sym}-USDT`)) as { data?: Array<{ last?: string }> };
-  const p = num(d.data?.[0]?.last);
-  if (!p) throw new Error(`No exchange price for ${sym}`);
+  const d = (await getJson(`https://www.okx.com/api/v5/market/ticker?instId=${sym}-USDT`)) as {
+    data?: Array<{ last?: string; ts?: string; vol24h?: string }>;
+  };
+  const t = d.data?.[0];
+  const p = num(t?.last);
+  if (!p || !(Number(t?.vol24h) > 0) || Date.now() - Number(t?.ts) > CEX_MAX_AGE_MS) throw new Error(`No live exchange price for ${sym}`);
   return { usd: p, source: 'okx' };
 }
+
+async function cexUsd(a: OracleAsset): Promise<{ usd: number; source: string }> {
+  let last: unknown = null;
+  for (const sym of cexSymbols(a)) {
+    try {
+      return await cexUsdOne(sym);
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last instanceof Error ? last : new Error(`No live exchange price for ${a.code}`);
+}
+
+const gap = (x: number, y: number) => Math.abs(x - y) / Math.min(x, y);
 
 async function dexscreenerUsd(a: OracleAsset): Promise<{ usd: number; source: string }> {
   const addr = a.contract_address!.trim();
@@ -119,18 +148,26 @@ async function dexscreenerUsd(a: OracleAsset): Promise<{ usd: number; source: st
   return { usd: Number(best.priceUsd), source: 'dexscreener' };
 }
 
-async function resolveUsd(a: OracleAsset): Promise<{ usd: number; source: string }> {
+type Usd = { usd: number; source: string; disputed?: string };
+
+async function resolveUsd(a: OracleAsset): Promise<Usd> {
   if (usdOverride) return usdOverride(a);
   if (STABLES.has(a.code)) return { usd: 1, source: 'stable' };
   if (a.chain === 'INTERNAL') throw new Error(`${a.code} has no outside market`);
-  if (isNative(a)) {
-    try {
-      return await cexUsd(cexSymbol(a));
-    } catch (err) {
-      if (a.chain !== 'TON') throw err;
-      return { usd: await stonfiUsdPrice({ code: 'TON', decimals: 9, contract_address: null }), source: 'stonfi' };
+  if (isNative(a) && a.chain === 'TON') {
+    // the TON network coin (GRAM): STON.fi first, checked against the big exchanges
+    const [dex, cex] = await Promise.all([
+      stonfiUsdPrice({ code: 'TON', decimals: 9, contract_address: null }).catch(() => null),
+      cexUsd(a).catch(() => null),
+    ]);
+    if (dex && cex && gap(dex, cex.usd) > MAX_SOURCE_GAP) {
+      return { usd: dex, source: 'stonfi', disputed: `STON.fi ${dex} and ${cex.source} ${cex.usd} disagree` };
     }
+    if (dex) return { usd: dex, source: cex ? `stonfi+${cex.source}` : 'stonfi' };
+    if (cex) return cex;
+    throw new Error(`No price for ${a.code} from STON.fi or the exchanges`);
   }
+  if (isNative(a)) return cexUsd(a);
   if (a.chain === 'TON') {
     try {
       return { usd: await stonfiUsdPrice(a), source: 'stonfi' };
@@ -141,10 +178,10 @@ async function resolveUsd(a: OracleAsset): Promise<{ usd: number; source: string
   return dexscreenerUsd(a);
 }
 
-const usdCache = new Map<string, { at: number; usd: number; source: string }>();
-const inflight = new Map<string, Promise<{ usd: number; source: string }>>();
+const usdCache = new Map<string, Usd & { at: number }>();
+const inflight = new Map<string, Promise<Usd>>();
 
-async function assetUsd(a: OracleAsset): Promise<{ usd: number; source: string }> {
+async function assetUsd(a: OracleAsset): Promise<Usd> {
   const key = `${a.chain}:${a.contract_address?.trim() || a.code}`;
   const hit = usdCache.get(key);
   if (hit && Date.now() - hit.at < SAMPLE_MS) return hit;
@@ -218,6 +255,8 @@ interface MarketState {
   pending: { price: bigint; count: number } | null;
   lastTry: number;
   error: string | null;
+  /** sources disagree: the price is shown but the house does not trade */
+  disputed: string | null;
   sampling: Promise<void> | null;
 }
 const states = new Map<string, MarketState>();
@@ -253,7 +292,8 @@ async function sample(cfg: FeedConfig, st: MarketState) {
       }
     }
     st.pending = null;
-    st.error = null;
+    st.disputed = b.disputed || q.disputed || null;
+    st.error = st.disputed;
     st.accepted = { price, at: Date.now(), source };
     remember(cfg.market, price, cfg.quote.decimals);
   } catch (err) {
@@ -274,7 +314,7 @@ export async function livePrice(symbol: string, db: pg.Pool | pg.PoolClient = ge
   }
   let st = states.get(symbol);
   if (!st) {
-    st = { accepted: null, pending: null, lastTry: 0, error: null, sampling: null };
+    st = { accepted: null, pending: null, lastTry: 0, error: null, disputed: null, sampling: null };
     states.set(symbol, st);
   }
   const s = st;
@@ -287,7 +327,7 @@ export async function livePrice(symbol: string, db: pg.Pool | pg.PoolClient = ge
   if (s.sampling && (opts.wait || !usable())) await s.sampling;
   if (!s.accepted) return null;
   const fresh = Date.now() - s.accepted.at < FRESH_MS;
-  const status: LivePrice['status'] = s.pending ? 'jump' : fresh ? 'ok' : 'stale';
+  const status: LivePrice['status'] = s.pending ? 'jump' : !fresh ? 'stale' : s.disputed ? 'disputed' : 'ok';
   return {
     price: s.accepted.price,
     at: s.accepted.at,
@@ -344,20 +384,28 @@ const toCandle = (row: unknown[], tMs: boolean): Candle | null => {
   return { t: tMs ? Math.floor(t / 1000) : t, o, h, l, c };
 };
 
+/** A candle series whose last bucket is long past is a dead (e.g. renamed) market. */
+function freshSeries(c: Candle[], interval: string): boolean {
+  const last = c[c.length - 1];
+  return !!last && Date.now() / 1000 - last.t < Math.max(3 * INTERVAL_SEC[interval], CEX_MAX_AGE_MS / 1000);
+}
+
 async function cexCandles(sym: string, interval: string, limit: number): Promise<Candle[]> {
   try {
     const rows = (await getJson(
       `https://data-api.binance.vision/api/v3/klines?symbol=${sym}USDT&interval=${interval}&limit=${Math.min(1000, limit)}`,
     )) as unknown[][];
     const out = rows.map((r) => toCandle(r, true)).filter((x): x is Candle => !!x);
-    if (out.length) return out;
+    if (freshSeries(out, interval)) return out;
   } catch {
     /* next */
   }
   const d = (await getJson(
     `https://www.okx.com/api/v5/market/candles?instId=${sym}-USDT&bar=${OKX_BAR[interval]}&limit=${Math.min(300, limit)}`,
   )) as { data?: unknown[][] };
-  return (d.data || []).map((r) => toCandle(r, true)).filter((x): x is Candle => !!x).reverse();
+  const out = (d.data || []).map((r) => toCandle(r, true)).filter((x): x is Candle => !!x).reverse();
+  if (!freshSeries(out, interval)) throw new Error(`No live candles for ${sym}`);
+  return out;
 }
 
 async function dexCandles(a: OracleAsset, interval: string, limit: number): Promise<Candle[]> {
@@ -391,7 +439,17 @@ async function assetCandles(a: OracleAsset, interval: string, limit: number): Pr
   if (hit?.p) return hit.p;
   const p = (async () => {
     if (a.chain === 'INTERNAL') return [];
-    if (isNative(a)) return cexCandles(cexSymbol(a), interval, limit);
+    if (isNative(a)) {
+      let last: unknown = null;
+      for (const sym of cexSymbols(a)) {
+        try {
+          return await cexCandles(sym, interval, limit);
+        } catch (err) {
+          last = err;
+        }
+      }
+      throw last instanceof Error ? last : new Error(`No candles for ${a.code}`);
+    }
     return dexCandles(a, interval, limit);
   })();
   candleCache.set(key, { at: hit?.at ?? 0, data: hit?.data ?? null, p });
@@ -465,6 +523,14 @@ export async function marketCandles(
     source = 'live';
   }
   const live = await livePrice(symbol, db).catch(() => null);
+  if (live && source === 'market' && candles.length) {
+    // outside history that does not end near the live price is the wrong market: do not draw it
+    const p = Number(live.price) / 10 ** cfg.quote.decimals;
+    if (gap(candles[candles.length - 1].c, p) > 0.1) {
+      candles = tickCandles(symbol, interval);
+      source = 'live';
+    }
+  }
   if (live) {
     const p = Number(live.price) / 10 ** cfg.quote.decimals;
     const b = Math.floor(Date.now() / 1000 / sec) * sec;
