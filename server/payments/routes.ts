@@ -426,6 +426,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
               error: hb.error,
               version: hb.version || null,
               startedAt: hb.startedAt || null,
+              intervalSeconds: Math.round((hb.intervalMs || 10_000) / 1000),
               address: hb.address,
               addressMatches: !address || !hb.address || (() => {
                 try {

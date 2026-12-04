@@ -88,6 +88,21 @@ IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${AR_REPO}/${SERVICE}:${VERSION}-$(da
 gcloud builds submit "$WORK/src" --tag "$IMAGE" --quiet >/dev/null
 
 ENVS="HOT_WALLET_ADDRESS=$ADDRESS,SIGNER_VERSION=$VERSION"
+# The signer also scans the deposit address (so no frequent payments-tick cron is needed and the database can
+# sleep between passes). The address is public; it is read from the website settings (sepex-server-env).
+DEPOSIT=""
+if gcloud secrets describe sepex-server-env >/dev/null 2>&1; then
+  DEPOSIT=$(gcloud secrets versions access latest --secret sepex-server-env 2>/dev/null | python3 -c '
+import re, sys
+m = re.search(r"""["\x27]?DEPOSIT_TON_ADDRESS["\x27]?\s*[:=]\s*["\x27]?([A-Za-z0-9_:+/=-]{40,80})""", sys.stdin.read())
+print(m.group(1) if m else "")' || true)
+fi
+if [ -n "$DEPOSIT" ]; then
+  ENVS="$ENVS,DEPOSIT_TON_ADDRESS=$DEPOSIT"
+  echo "     deposit address found: the signer scans deposits every pass."
+else
+  echo "     DEPOSIT_TON_ADDRESS not found in sepex-server-env: keep the payments-tick cron for deposits."
+fi
 [ -n "$CHAT_ID" ] && ENVS="$ENVS,ADMIN_TELEGRAM_CHAT_ID=$CHAT_ID"
 # --command= / --args= clear any start command set by an earlier manual deploy, so the image's CMD runs.
 gcloud run deploy "$SERVICE" --image "$IMAGE" --region="$REGION" --quiet \

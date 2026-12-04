@@ -41,10 +41,15 @@ firebase deploy --only firestore:rules
 | Job | Endpoint | Schedule |
 | --- | --- | --- |
 | Staking rewards (accrue + credit to exchange accounts from the rewards pool) | `POST /api/cron/distribute-epoch` | daily 00:05 UTC |
-| Ledger audit | `GET /api/cron/ledger-reconcile` | hourly |
-| Deposit scan + 24h-delay promotion | `GET /api/cron/payments-tick` | every minute |
+| Ledger audit (optional) | `GET /api/cron/ledger-reconcile` | daily 00:15 UTC |
+| Deposit scan + 24h-delay promotion | `GET /api/cron/payments-tick` | only if the signer has no `DEPOSIT_TON_ADDRESS`: every 30 min |
 
-Both send `Authorization: Bearer <CRON_SECRET>`. The audit returns HTTP 409 if any asset does not sum to zero
+Use the App Hosting URL `https://sepexone--sepex-one.us-central1.hosted.app`. All send `Authorization: Bearer <CRON_SECRET>`.
+
+Neon: the database suspends only after 5 quiet minutes and every wake-up is billed for at least those 5 minutes.
+The signer (section 7) does the deposit scan, delayed-withdrawal promotion and payouts once per
+`SIGNER_INTERVAL_MS` (default 30 min, on :00/:30), and the idle market maker checks on the same slots, so
+background work wakes the database about 48 times a day. Do not schedule any job more often than that. The audit returns HTTP 409 if any asset does not sum to zero
 or any balance differs from its entries: alert on non-200.
 
 ## 6. Ledger tests

@@ -38,7 +38,7 @@ interface MmMarket {
 }
 interface MmOverview {
   owner: string;
-  runner: { heartbeatAt: string; alive: boolean; version: string | null } | null;
+  runner: { heartbeatAt: string; alive: boolean; idle?: boolean; version: string | null } | null;
   balances: { asset: string; decimals: number; available: string; locked: string }[];
   markets: MmMarket[];
 }
@@ -142,7 +142,9 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
         <div className="text-xs font-semibold text-slate-200">{L('ربات بازارساز (Market maker)', 'Market-maker bot')}</div>
         <div className="flex items-center gap-2 text-[11px]">
           <span className={ov?.runner?.alive ? 'text-emerald-400' : 'text-rose-400'}>
-            {ov?.runner?.alive
+            {ov?.runner?.alive && ov.runner.idle
+              ? L('ربات آماده است (بازاری روشن نیست؛ بعد از روشن کردن، تا ۳۰ دقیقه شروع می‌کند)', 'bot ready (no market on; starts within 30 min of switching one on)')
+              : ov?.runner?.alive
               ? L('ربات در حال اجراست', 'bot process running')
               : L('ربات اجرا نمی‌شود (سرویس sepex-signer را بررسی کنید)', 'bot process not running (check sepex-signer)')}
           </span>

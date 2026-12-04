@@ -11,6 +11,7 @@ import { runMigrations } from '../ledger/migrate.ts';
 import { getMarket, getOrderBook, placeOrder, spotHealth, SpotError, type MarketRow } from './engine.ts';
 import {
   acquireLease,
+  mmHasWork,
   buildLadder,
   marketMakerTick,
   MM_OWNER,
@@ -308,6 +309,20 @@ describe('bot', () => {
     assert.equal(await acquireLease(pool, 'a', 60_000), true);
     await pool.query(`UPDATE mm_runner SET lease_until = now() - interval '1 second'`);
     assert.equal(await acquireLease(pool, 'b', 60_000), true);
+  });
+
+  test('idle check: work only while a market is on or the bot has open orders', async () => {
+    await mmStopAll(ADMIN, pool);
+    assert.equal(await mmHasWork(pool), false);
+    await mmUpdate(
+      M,
+      { priceSource: 'stonfi', orderSize: '1000', spreadBps: 100, levelStepBps: 50, levels: 3, bidBudgetQuote: '100', askBudgetBase: '50000', enabled: true },
+      ADMIN,
+      pool,
+    );
+    assert.equal(await mmHasWork(pool), true);
+    await mmStopAll(ADMIN, pool);
+    assert.equal(await mmHasWork(pool), false);
   });
 
   test('settings are validated', async () => {

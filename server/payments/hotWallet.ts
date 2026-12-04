@@ -85,6 +85,7 @@ export interface SignerHeartbeat {
   error: string | null; // last error message, if the last loop failed
   version?: string; // git commit the signer was built from
   startedAt?: string; // when this signer process started
+  intervalMs?: number; // how often the signer runs a pass (the admin panel judges "offline" from it)
 }
 
 const HEARTBEAT_KEY = 'signer:heartbeat';
