@@ -20,20 +20,38 @@ export async function initLedger(): Promise<void> {
     return;
   }
   if ((process.env.RUN_MIGRATIONS || '').toLowerCase() === 'true') {
-    // Neon's pooler (PgBouncer, transaction mode) can't hold the session advisory lock the migrator
-    // uses, so migrate over the direct connection when one is given (the Neon integration names it
-    // DATABASE_URL_UNPOOLED). Otherwise use the normal pool, as before.
-    const direct = (process.env.DATABASE_URL_UNPOOLED || '').trim();
-    if (direct) {
-      const migrationPool = new pg.Pool({ connectionString: direct, max: 1, application_name: 'sepex-one-migrate' });
-      try {
-        await runMigrations(migrationPool);
-      } finally {
-        await migrationPool.end();
-      }
-    } else {
-      await runMigrations(getPool());
+    // Migrations must never keep the website from starting: Cloud Run kills an instance that does not
+    // listen within its startup probe (4 minutes). Wait at most 90 s, then serve anyway and log loudly.
+    const TIMEOUT_MS = 90_000;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        migrate(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`still running after ${TIMEOUT_MS / 1000} s`)), TIMEOUT_MS);
+        }),
+      ]);
+    } catch (err) {
+      console.error('[ledger] MIGRATIONS DID NOT FINISH; starting the website anyway:', err instanceof Error ? err.message : err);
+    } finally {
+      clearTimeout(timer);
     }
+  }
+}
+
+async function migrate(): Promise<void> {
+  // Migrate over the direct connection when one is given (the Neon integration names it
+  // DATABASE_URL_UNPOOLED). Otherwise use the normal pool.
+  const direct = (process.env.DATABASE_URL_UNPOOLED || '').trim();
+  if (direct) {
+    const migrationPool = new pg.Pool({ connectionString: direct, max: 1, application_name: 'sepex-one-migrate' });
+    try {
+      await runMigrations(migrationPool);
+    } finally {
+      await migrationPool.end();
+    }
+  } else {
+    await runMigrations(getPool());
   }
 }
 
