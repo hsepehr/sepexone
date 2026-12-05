@@ -1,0 +1,299 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { authedGet, authedPatch, authedPost } from '../firebase';
+import { checkText, fmtUsd, shortAddr, type CheckResult } from './listings/labels';
+
+interface Suggested {
+  priceTick: string;
+  qtyStep: string;
+  minOrder: string;
+}
+
+interface AdminListing {
+  id: string;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  symbol: string;
+  name: string;
+  imageUrl: string | null;
+  tokenAddress: string;
+  poolAddress: string;
+  quote: string;
+  assetCode: string | null;
+  market: string | null;
+  website: string | null;
+  telegram: string | null;
+  twitter: string | null;
+  description: string | null;
+  contact: string | null;
+  fee: string;
+  feeAsset: string;
+  reviewNote: string | null;
+  applicantUid: string;
+  createdAt: string;
+  checks: CheckResult;
+  liquidityUsd: number | null;
+  suggested: Suggested | null;
+}
+
+interface Settings {
+  feeAsset: string;
+  defaultFee: string;
+  maxPendingPerUser: number;
+}
+
+const STATUS_FA = { pending: 'در انتظار', approved: 'تأییدشده', rejected: 'ردشده', cancelled: 'لغوشده' } as const;
+const STATUS_EN = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' } as const;
+
+const input = 'w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-sky-500';
+const btn = 'rounded-md px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50';
+
+/** Admin: project listing applications (approve / reject / fee) and the default listing fee. */
+export function AdminListingsPanel({ fa }: { fa: boolean }) {
+  const [status, setStatus] = useState<'pending' | 'approved' | 'rejected' | 'cancelled' | ''>('pending');
+  const [rows, setRows] = useState<AdminListing[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [feeDraft, setFeeDraft] = useState('0');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await authedGet<{ listings: AdminListing[]; settings: Settings }>(`/api/admin/listings${status ? `?status=${status}` : ''}`);
+      if (!r.ok) throw new Error(r.data.error || 'Load failed');
+      setRows(r.data.listings);
+      setSettings(r.data.settings);
+      setFeeDraft(r.data.settings.defaultFee);
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }, [status]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const saveDefaultFee = async () => {
+    setBusy(true);
+    setMsg('');
+    const r = await authedPatch<Settings>('/api/admin/listings/settings', { defaultFee: feeDraft || '0' }).catch((e) => ({ ok: false, data: { error: String(e) } as Settings & { error?: string } }));
+    setBusy(false);
+    if (!r.ok) setMsg(r.data.error || 'Save failed');
+    else {
+      setSettings(r.data);
+      setMsg(fa ? 'هزینه پیش‌فرض ذخیره شد.' : 'Default fee saved.');
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-white">{fa ? 'درخواست‌های لیست پروژه‌ها' : 'Project listing applications'}</h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {fa
+              ? 'تأیید: توکن (خاموش) و بازار TOKEN/USDT (متوقف) با قیمت زنده STON.fi ساخته می‌شود. وقتی نقدینگی پروژه رسید، در بخش اسپات واریز و بازار را باز کنید.'
+              : 'Approve: adds the token (switched off) and a halted TOKEN/USDT market priced live from STON.fi. Open deposits and the market in the Spot panel once the project’s liquidity is in.'}
+          </p>
+        </div>
+        <select className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-sky-500" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+          <option value="pending">{fa ? 'در انتظار' : 'Pending'}</option>
+          <option value="approved">{fa ? 'تأییدشده' : 'Approved'}</option>
+          <option value="rejected">{fa ? 'ردشده' : 'Rejected'}</option>
+          <option value="cancelled">{fa ? 'لغوشده' : 'Cancelled'}</option>
+          <option value="">{fa ? 'همه' : 'All'}</option>
+        </select>
+      </div>
+
+      {settings && (
+        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+          <label className="text-xs text-slate-300">
+            <span className="block mb-1">
+              {fa ? `هزینه لیست پیش‌فرض (${settings.feeAsset}) — ۰ یعنی رایگان` : `Default listing fee (${settings.feeAsset}) — 0 = free`}
+            </span>
+            <input className={`${input} w-40 font-mono-num`} dir="ltr" value={feeDraft} onChange={(e) => setFeeDraft(e.target.value)} />
+          </label>
+          <button type="button" disabled={busy} onClick={saveDefaultFee} className={`${btn} bg-sky-600 hover:bg-sky-500`}>
+            {fa ? 'ذخیره' : 'Save'}
+          </button>
+          <span className="text-[11px] text-slate-500">
+            {fa ? 'فقط روی درخواست‌های جدید اثر دارد. هزینه هر درخواست را جدا هم می‌توانید عوض کنید.' : 'Applies to new applications; each pending one can be changed below.'}
+          </span>
+        </div>
+      )}
+
+      {msg && <div className="rounded-md border border-slate-700 bg-slate-900 p-2 text-xs text-slate-200">{msg}</div>}
+
+      {rows.length === 0 ? (
+        <p className="text-xs text-slate-500">{fa ? 'درخواستی نیست.' : 'No applications.'}</p>
+      ) : (
+        <div className="space-y-3">
+          {rows.map((l) => (
+            <ListingItem key={l.id} l={l} fa={fa} onChanged={(m) => { setMsg(m); load(); }} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onChanged: (msg: string) => void }) {
+  const [fee, setFee] = useState(l.fee);
+  const [code, setCode] = useState(l.symbol.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16));
+  const [tick, setTick] = useState(l.suggested?.priceTick || '');
+  const [step, setStep] = useState(l.suggested?.qtyStep || '');
+  const [minOrder, setMinOrder] = useState(l.suggested?.minOrder || '');
+  const [note, setNote] = useState('');
+  const [recheck, setRecheck] = useState<CheckResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const pending = l.status === 'pending';
+  const shown = recheck || l.checks;
+
+  const call = async (fn: () => Promise<{ ok: boolean; data: { error?: string } }>, okMsg: string) => {
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await fn();
+      if (!r.ok) throw new Error(r.data.error || 'Failed');
+      onChanged(okMsg);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const approve = () => {
+    const custom = tick !== (l.suggested?.priceTick || '') || step !== (l.suggested?.qtyStep || '') || minOrder !== (l.suggested?.minOrder || '');
+    return call(
+      () =>
+        authedPost(`/api/admin/listings/${l.id}/approve`, {
+          code,
+          note: note || undefined,
+          ...(custom || !l.suggested ? { priceTick: tick, qtyStep: step, minOrder } : {}),
+        }),
+      fa ? `${l.symbol} تأیید شد. بازار ${code}/${l.quote} (متوقف) ساخته شد.` : `${l.symbol} approved. Market ${code}/${l.quote} created (halted).`,
+    );
+  };
+
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3 space-y-3 text-xs">
+      <div className="flex flex-wrap items-start gap-3">
+        {l.imageUrl ? <img src={l.imageUrl} alt="" className="w-9 h-9 rounded-full bg-slate-800" /> : <div className="w-9 h-9 rounded-full bg-slate-800" />}
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="text-sm font-semibold text-white">
+            {l.symbol} <span className="font-normal text-slate-400">· {l.name}</span>{' '}
+            <span className="font-mono-num text-slate-500">{l.id}</span>
+          </div>
+          <div className="text-slate-400">
+            {fa ? 'قیمت' : 'Price'} <span className="font-mono-num text-slate-200">{fmtUsd(shown.usdPrice)}</span> ·{' '}
+            {fa ? 'نقدینگی STON.fi' : 'STON.fi liquidity'} <span className="font-mono-num text-slate-200">{fmtUsd(shown.pool?.liquidityUsd ?? l.liquidityUsd)}</span> ·{' '}
+            {fa ? 'وضعیت' : 'Status'} <span className="text-slate-200">{(fa ? STATUS_FA : STATUS_EN)[l.status]}</span>
+            {l.market && <> · {l.market}</>}
+          </div>
+          <div className="flex flex-wrap gap-3 text-sky-300" dir="ltr">
+            <a href={`https://tonviewer.com/${l.tokenAddress}`} target="_blank" rel="noreferrer">token {shortAddr(l.tokenAddress)}</a>
+            <a href={`https://app.ston.fi/pools/${l.poolAddress}`} target="_blank" rel="noreferrer">pool {shortAddr(l.poolAddress)}</a>
+            {l.website && <a href={l.website} target="_blank" rel="noreferrer">website</a>}
+            {l.telegram && <a href={l.telegram} target="_blank" rel="noreferrer">telegram</a>}
+            {l.twitter && <a href={l.twitter} target="_blank" rel="noreferrer">X</a>}
+          </div>
+          {l.description && <p className="text-slate-300 leading-5">{l.description}</p>}
+          <div className="text-slate-500">
+            {fa ? 'متقاضی' : 'Applicant'}: <span className="font-mono-num">{l.applicantUid}</span>
+            {l.contact && <> · {fa ? 'تماس' : 'Contact'}: <span className="text-slate-300">{l.contact}</span></>}
+          </div>
+          {l.reviewNote && <div className="text-slate-300">{fa ? 'یادداشت' : 'Note'}: {l.reviewNote}</div>}
+        </div>
+      </div>
+
+      {(shown.blockers.length > 0 || shown.warnings.length > 0) && (
+        <ul className="list-disc ps-5 space-y-0.5">
+          {shown.blockers.map((b) => (
+            <li key={b} className="text-rose-300">{checkText(b, fa)}</li>
+          ))}
+          {shown.warnings.map((w) => (
+            <li key={w} className="text-amber-200">{checkText(w, fa)}</li>
+          ))}
+        </ul>
+      )}
+
+      {pending && (
+        <div className="space-y-3 border-t border-slate-800 pt-3">
+          <div className="flex flex-wrap items-end gap-2">
+            <label>
+              <span className="block mb-1 text-slate-400">{fa ? `هزینه لیست (${l.feeAsset})` : `Listing fee (${l.feeAsset})`}</span>
+              <input className={`${input} w-28 font-mono-num`} dir="ltr" value={fee} onChange={(e) => setFee(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              disabled={busy || fee === l.fee}
+              onClick={() => call(() => authedPatch(`/api/admin/listings/${l.id}/fee`, { fee: fee || '0' }), fa ? 'هزینه عوض شد.' : 'Fee changed.')}
+              className={`${btn} bg-slate-700 hover:bg-slate-600`}
+            >
+              {fa ? 'ثبت هزینه' : 'Set fee'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setErr('');
+                const r = await authedPost<CheckResult>(`/api/admin/listings/${l.id}/recheck`, {}).catch(() => null);
+                setBusy(false);
+                if (r?.ok) setRecheck(r.data);
+                else setErr(r?.data.error || 'Re-check failed');
+              }}
+              className={`${btn} bg-slate-700 hover:bg-slate-600`}
+            >
+              {fa ? 'بررسی دوباره' : 'Re-check'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label>
+              <span className="block mb-1 text-slate-400">{fa ? 'کد توکن' : 'Code'}</span>
+              <input className={`${input} font-mono-num`} dir="ltr" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+            </label>
+            <label>
+              <span className="block mb-1 text-slate-400">{fa ? `پله قیمت (${l.quote})` : `Price tick (${l.quote})`}</span>
+              <input className={`${input} font-mono-num`} dir="ltr" value={tick} onChange={(e) => setTick(e.target.value)} />
+            </label>
+            <label>
+              <span className="block mb-1 text-slate-400">{fa ? 'پله مقدار' : 'Lot size'}</span>
+              <input className={`${input} font-mono-num`} dir="ltr" value={step} onChange={(e) => setStep(e.target.value)} />
+            </label>
+            <label>
+              <span className="block mb-1 text-slate-400">{fa ? 'حداقل سفارش' : 'Min order'}</span>
+              <input className={`${input} font-mono-num`} dir="ltr" value={minOrder} onChange={(e) => setMinOrder(e.target.value)} />
+            </label>
+          </div>
+          <label className="block">
+            <span className="block mb-1 text-slate-400">{fa ? 'یادداشت برای پروژه (برای رد لازم است)' : 'Note to the project (required to reject)'}</span>
+            <input className={input} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy || !code} onClick={approve} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
+              {Number(l.fee) > 0
+                ? fa
+                  ? `تأیید و دریافت ${l.fee} ${l.feeAsset}`
+                  : `Approve and charge ${l.fee} ${l.feeAsset}`
+                : fa
+                  ? 'تأیید (رایگان)'
+                  : 'Approve (free)'}
+            </button>
+            <button
+              type="button"
+              disabled={busy || !note.trim()}
+              onClick={() => call(() => authedPost(`/api/admin/listings/${l.id}/reject`, { note }), fa ? 'رد شد.' : 'Rejected.')}
+              className={`${btn} bg-rose-700 hover:bg-rose-600`}
+            >
+              {fa ? 'رد' : 'Reject'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {err && <div className="rounded-md border border-rose-500/40 bg-rose-500/10 p-2 text-rose-200">{err}</div>}
+    </div>
+  );
+}
