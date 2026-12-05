@@ -281,6 +281,9 @@ export interface NewMarketInput {
   displayOrder?: number;
 }
 
+/** A live price below this many price units has under 3 significant digits: too coarse to trade. */
+export const MIN_PRICE_UNITS = 100n;
+
 export async function createMarket(input: NewMarketInput, adminUid: string, pool: pg.Pool | pg.PoolClient = getPool()) {
   const base = String(input.base || '').toUpperCase();
   const quote = String(input.quote || '').toUpperCase();
@@ -288,7 +291,9 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
   const bd = await decimalsOf(pool, base);
   const qd = await decimalsOf(pool, quote);
   const rawPd = input.priceDecimals as unknown;
-  const pd = rawPd === undefined || rawPd === null || rawPd === '' ? qd : Number(rawPd);
+  // default: the quote's decimals, or more when the tick itself is finer (e.g. 0.0000000001 USDT -> 10)
+  const tickDp = (String(input.priceTick ?? '').trim().split('.')[1] || '').length;
+  const pd = rawPd === undefined || rawPd === null || rawPd === '' ? Math.min(30, Math.max(qd, tickDp)) : Number(rawPd);
   if (!Number.isInteger(pd) || pd < qd || pd > 30) throw new SpotError(400, `priceDecimals must be a whole number from ${qd} to 30`);
   const tick = units(input.priceTick, pd, 'priceTick');
   const step = units(input.qtyStep, bd, 'qtyStep');
@@ -389,6 +394,20 @@ export async function updateMarket(symbol: string, patch: Record<string, unknown
   }
   if (patch.status !== undefined) {
     if (!['active', 'cancel_only', 'halted'].includes(String(patch.status))) throw new SpotError(400, 'Invalid status');
+    if (patch.status === 'active') {
+      // a tiny token on too few price decimals shows as 1 or 2 units: its price is rounded and the house cannot quote
+      const live = await Promise.race([
+        livePrice(symbol, pool).catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+      ]);
+      if (live && live.price > 0n && live.price < MIN_PRICE_UNITS) {
+        throw new SpotError(
+          409,
+          `The live price is only ${live.price} price unit(s) at ${pd} price decimals, so it is rounded. ` +
+            `Raise the price decimals (e.g. to ${pd + 6}) and set a finer tick before activating ${symbol}`,
+        );
+      }
+    }
     add('status', patch.status);
   }
   if (patch.priceTick !== undefined && patch.priceTick !== '') {

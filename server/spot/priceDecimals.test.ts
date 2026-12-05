@@ -10,7 +10,7 @@ import { Address } from '@ton/core';
 import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
-import { createAsset, createMarket, updateMarket } from './admin.ts';
+import { createAsset, createMarket, setPriceFeed, updateMarket } from './admin.ts';
 import { getMarket, placeOrder, spotHealth, SpotError, type MarketRow } from './engine.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -61,6 +61,8 @@ before(async () => {
   await runMigrations(pool, () => {});
   await createAsset({ code: 'TINY', name: 'Tiny', decimals: 9, contractAddress: jetton() }, 'admin', pool);
   await createAsset({ code: 'OLDT', name: 'Old', decimals: 9, contractAddress: jetton() }, 'admin', pool);
+  await createAsset({ code: 'CRSE', name: 'Coarse', decimals: 9, contractAddress: jetton() }, 'admin', pool);
+  await createAsset({ code: 'AUTO', name: 'Auto', decimals: 9, contractAddress: jetton() }, 'admin', pool);
   await createAsset({ code: 'LOTT', name: 'Lots', decimals: 9, contractAddress: jetton() }, 'admin', pool);
 });
 after(async () => {
@@ -75,7 +77,6 @@ describe('price decimals', () => {
   });
 
   test('a $0.00000099 token trades at its exact price on a 12-decimal USDT market', async () => {
-    await rejects(createMarket({ base: 'TINY', quote: 'USDT', priceTick: '0.0000000001', qtyStep: '100000', minOrder: '1000000' }, 'admin', pool), 400);
     await rejects(
       createMarket({ base: 'TINY', quote: 'USDT', priceDecimals: 5, priceTick: '0.00001', qtyStep: '1000', minOrder: '1000000' }, 'admin', pool),
       400,
@@ -163,5 +164,22 @@ describe('price decimals', () => {
     assert.equal(m.qty_step, (10_000n * ONE).toString());
     assert.equal(m.min_order_base, (100_000n * ONE).toString());
     assert.equal(m.price_tick, '100');
+  });
+
+  test('a tick finer than the quote token sets the price decimals by itself', async () => {
+    await createMarket({ base: 'AUTO', quote: 'USDT', priceTick: '0.0000000001', qtyStep: '100000', minOrder: '1000000' }, 'admin', pool);
+    const m = (await getMarket('AUTO/USDT', pool)) as MarketRow;
+    assert.equal(m.price_decimals, 10);
+    assert.equal(m.price_tick, '1');
+  });
+
+  test('a market whose live price is only 1 price unit cannot be activated (the ANTS/USDT bug)', async () => {
+    await createMarket({ base: 'CRSE', quote: 'USDT', priceTick: '0.000001', qtyStep: '1', minOrder: '100' }, 'admin', pool);
+    await setPriceFeed('CRSE/USDT', { source: 'manual', manualPrice: '0.000001' }, 'admin', pool);
+    await rejects(updateMarket('CRSE/USDT', { status: 'active' }, 'admin', pool), 409, /Raise the price decimals/);
+    await updateMarket('CRSE/USDT', { priceDecimals: 12 }, 'admin', pool);
+    await updateMarket('CRSE/USDT', { qtyStep: '10000', minOrder: '100000', priceTick: '0.0000000001' }, 'admin', pool);
+    await updateMarket('CRSE/USDT', { status: 'active' }, 'admin', pool);
+    assert.equal(((await getMarket('CRSE/USDT', pool)) as MarketRow).status, 'active');
   });
 });

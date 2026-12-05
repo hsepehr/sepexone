@@ -4,7 +4,7 @@ import { fail, requireAdmin } from '../payments/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { SpotError } from '../spot/engine.ts';
 import { checkToken, type CheckDeps, defaultCheckDeps } from './checks.ts';
-import { listLiquiditySummaries, liquidityView, moveLiquidity, setExit, setupLiquidity } from './liquidity.ts';
+import { listLiquiditySummaries, liquidityView, moveLiquidity, setExit, setupLiquidity, switchProjectMarket } from './liquidity.ts';
 import {
   approveListing,
   cancelListing,
@@ -251,6 +251,17 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       res.json({ liquidity: await setupLiquidity(String(req.params.id), req.body || {}, admin.uid) });
     } catch (err) {
       fail(res, err, 'Could not set up the liquidity account');
+    }
+  });
+
+  // move a project (and its liquidity account) to another market of its token, e.g. ANTS/USDT -> ANTS/GRAM
+  app.post('/api/admin/listings/:id/market', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      res.json(await switchProjectMarket(String(req.params.id), req.body || {}, admin.uid));
+    } catch (err) {
+      fail(res, err, 'Could not switch the project market');
     }
   });
 

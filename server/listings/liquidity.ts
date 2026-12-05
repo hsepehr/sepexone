@@ -191,11 +191,13 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
       created_at: Date;
       chain: string | null;
       tx_hash: string | null;
+      decimals: number;
     }>(
-      `SELECT mv.id::text, mv.direction, mv.asset, mv.amount::text, mv.created_at, d.chain, d.tx_hash
+      `SELECT mv.id::text, mv.direction, mv.asset, mv.amount::text, mv.created_at, d.chain, d.tx_hash, a.decimals
          FROM project_liquidity_moves mv LEFT JOIN chain_deposits d ON d.id = mv.chain_deposit_id
-        WHERE mv.market = $1 ORDER BY mv.id DESC LIMIT 100`,
-      [row.market],
+         JOIN assets a ON a.code = mv.asset
+        WHERE mv.listing_id = $1 ORDER BY mv.id DESC LIMIT 100`,
+      [listingId],
     ),
     pool.query<{ state: string; enabled: boolean | null }>(
       `SELECT s.state, mm.enabled FROM mm_markets mm LEFT JOIN mm_status s ON s.market = mm.market WHERE mm.market = $1`,
@@ -249,7 +251,7 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
       id: x.id,
       direction: x.direction,
       asset: x.asset,
-      amount: toWhole(BigInt(x.amount), dec(x.asset)),
+      amount: toWhole(BigInt(x.amount), x.decimals),
       at: x.created_at,
       proofTx: x.tx_hash,
       proofUrl: x.tx_hash ? explorerTxUrl(x.chain || 'TON', x.tx_hash) : null,
@@ -383,9 +385,9 @@ export async function moveLiquidity(
       ],
     });
     await c.query(
-      `INSERT INTO project_liquidity_moves (market, direction, asset, amount, chain_deposit_id, ledger_tx_id, by_uid)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [row.market, direction, asset, amount.toString(), depositId, txId, uid],
+      `INSERT INTO project_liquidity_moves (market, direction, asset, amount, chain_deposit_id, ledger_tx_id, by_uid, listing_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [row.market, direction, asset, amount.toString(), depositId, txId, uid, listingId],
     );
     await c.query('COMMIT');
   } catch (err) {
@@ -401,6 +403,82 @@ export async function moveLiquidity(
     c.release();
   }
   return liquidityView(listingId, pool, { owner: true });
+}
+
+/**
+ * Move an approved project (and its liquidity account, if it has one) to another market of the same token,
+ * e.g. ANTS/USDT -> ANTS/GRAM. The account's open orders in the old market are cancelled, and whatever it still
+ * holds of the old quote token goes back to the owner's exchange balance (logged as a money-out move). Reserve
+ * and daily cap are in the old quote token, so they reset to 0. The bot is switched off on both markets until
+ * the admin sets it up for the new one.
+ */
+export async function switchProjectMarket(listingId: string, input: { market?: unknown }, adminUid: string, pool: pg.Pool = getPool()) {
+  const target = String(input.market || '').toUpperCase().trim();
+  const l = await loadListing(pool, listingId);
+  if (l.status !== 'approved' || !l.market_symbol) throw new SpotError(409, 'Only an approved project with a market can switch markets');
+  if (target === l.market_symbol) throw new SpotError(400, 'The project already uses that market');
+  const from = await loadMarket(pool, l.market_symbol);
+  const to = await loadMarket(pool, target);
+  if (to.base_asset !== from.base_asset) throw new SpotError(400, `The new market must trade ${from.base_asset}`);
+  const pre = await loadLiquidity(pool, listingId);
+  if (pre && liquidityPhase(pre) !== 'active') throw new SpotError(409, 'An exit is running for this project: finish or call it off first');
+  const taken = await pool.query('SELECT 1 FROM project_liquidity WHERE market = $1', [to.symbol]);
+  if (taken.rowCount) throw new SpotError(409, `${to.symbol} already belongs to another project account`);
+  if (pre) await cancelAccountOrders(pool, pre.account_id, from.symbol);
+
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const row = await loadLiquidity(c, listingId, true);
+    await c.query(`UPDATE project_listings SET market_symbol = $2, quote_asset = $3 WHERE public_id = $1`, [listingId, to.symbol, to.quote_asset]);
+    if (row) {
+      // the old quote token goes back to the owner, so nothing is left behind in a market the account no longer serves
+      if (from.quote_asset !== to.quote_asset) {
+        const held = (await botBalances(c, row.account_id)).get(from.quote_asset) || { available: 0n, locked: 0n };
+        if (held.locked > 0n) throw new SpotError(409, 'Some of the account is still in open orders: try again in a moment');
+        if (held.available > 0n) {
+          const txId = await postTransactionInClient(c, {
+            idempotencyKey: `pl:switch:${listingId}:${crypto.randomUUID()}`,
+            type: 'project_liquidity',
+            createdBy: `admin:${adminUid}`,
+            reference: { listing: listingId, market: from.symbol, direction: 'out', switchTo: to.symbol },
+            legs: [
+              { account: account(row.account_id, from.quote_asset), amount: -held.available },
+              { account: userAccount(row.owner_uid, from.quote_asset), amount: held.available },
+            ],
+          });
+          await c.query(
+            `INSERT INTO project_liquidity_moves (market, direction, asset, amount, chain_deposit_id, ledger_tx_id, by_uid, listing_id)
+             VALUES ($1, 'out', $2, $3, NULL, $4, $5, $6)`,
+            [from.symbol, from.quote_asset, held.available.toString(), txId, `admin:${adminUid}`, listingId],
+          );
+        }
+      }
+      await c.query(
+        `UPDATE project_liquidity SET market = $2, reserve_quote = 0, daily_buy_cap_quote = 0, updated_by = $3, updated_at = now()
+          WHERE listing_id = $1`,
+        [listingId, to.symbol, `admin:${adminUid}`],
+      );
+      // the old market's bot goes back to the house account (off); the new one quotes from the project account (off)
+      await c.query(
+        `UPDATE mm_markets SET owner_id = 'market_maker', enabled = false, updated_by = $2, updated_at = now()
+          WHERE market = $1 AND owner_id = $3`,
+        [from.symbol, adminUid, row.account_id],
+      );
+      await c.query(
+        `INSERT INTO mm_markets (market, owner_id, enabled, updated_by) VALUES ($1, $2, false, $3)
+         ON CONFLICT (market) DO UPDATE SET owner_id = EXCLUDED.owner_id, enabled = false, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [to.symbol, row.account_id, adminUid],
+      );
+    }
+    await c.query('COMMIT');
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    c.release();
+  }
+  return { market: to.symbol, liquidity: await liquidityView(listingId, pool, { owner: true }) };
 }
 
 /** Start the exit (sell-only notice) or, while it still runs, call it off. */
