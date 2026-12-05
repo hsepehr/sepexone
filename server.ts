@@ -14,6 +14,7 @@ import { registerPaymentRoutes } from './server/payments/routes.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { registerCrossChainRoutes } from './server/swap/crossChain.ts';
 import { registerTransferRoutes } from './server/transfers/routes.ts';
+import { registerListingRoutes } from './server/listings/routes.ts';
 import { registerStakingRewardRoutes, runStakingSettlement } from './server/staking/routes.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
 import { buildStonfiSwapMessages, simulateStonfiSwap, spotPriceInTon } from './server/swap/tonStonfi.ts';
@@ -357,6 +358,7 @@ export async function createApp() {
   registerSpotRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerCrossChainRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerTransferRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerListingRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerStakingRewardRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();
 

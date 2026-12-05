@@ -43,7 +43,7 @@ export interface NewAssetInput {
   contractAddress: string;
 }
 
-export async function createAsset(input: NewAssetInput, adminUid: string, pool: pg.Pool = getPool()) {
+export async function createAsset(input: NewAssetInput, adminUid: string, pool: pg.Pool | pg.PoolClient = getPool()) {
   const code = String(input.code || '').trim().toUpperCase();
   if (!CODE_RE.test(code)) throw new SpotError(400, 'Code must be 2-16 letters/digits');
   const name = String(input.name || '').trim();
@@ -279,7 +279,7 @@ export interface NewMarketInput {
   displayOrder?: number;
 }
 
-export async function createMarket(input: NewMarketInput, adminUid: string, pool: pg.Pool = getPool()) {
+export async function createMarket(input: NewMarketInput, adminUid: string, pool: pg.Pool | pg.PoolClient = getPool()) {
   const base = String(input.base || '').toUpperCase();
   const quote = String(input.quote || '').toUpperCase();
   if (!CODE_RE.test(base) || !CODE_RE.test(quote) || base === quote) throw new SpotError(400, 'Invalid base/quote');

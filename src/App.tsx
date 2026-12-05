@@ -32,7 +32,7 @@ function ExchangeShell() {
             <OrderlyFutures />
           </Suspense>
         )}
-        {activeSection === 'pools' && <PoolsView />}
+        {activeSection === 'pools' && <PoolsView onNavigate={setActiveSection} />}
         {activeSection === 'staking' && <StakingView />}
         {activeSection === 'portfolio' && <PortfolioView />}
         {activeSection === 'profile' && <ProfileView onNavigate={setActiveSection} />}
