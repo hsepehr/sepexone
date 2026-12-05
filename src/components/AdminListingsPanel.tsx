@@ -4,6 +4,8 @@ import { checkText, fmtUsd, shortAddr, type CheckResult } from './listings/label
 
 interface Suggested {
   priceTick: string;
+  /** decimals of the price unit; more than the quote token's for very small prices */
+  priceDecimals?: number;
   qtyStep: string;
   minOrder: string;
 }
@@ -32,6 +34,8 @@ interface AdminListing {
   checks: CheckResult;
   liquidityUsd: number | null;
   suggested: Suggested | null;
+  /** suggestion for each quote the market could use (USDT, GRAM) */
+  suggestedByQuote?: Record<string, Suggested | null>;
 }
 
 interface Settings {
@@ -90,8 +94,8 @@ export function AdminListingsPanel({ fa }: { fa: boolean }) {
           <h3 className="text-sm font-semibold text-white">{fa ? 'درخواست‌های لیست پروژه‌ها' : 'Project listing applications'}</h3>
           <p className="text-xs text-slate-400 mt-0.5">
             {fa
-              ? 'تأیید: توکن (خاموش) و بازار TOKEN/USDT (متوقف) با قیمت زنده STON.fi ساخته می‌شود. وقتی نقدینگی پروژه رسید، در بخش اسپات واریز و بازار را باز کنید.'
-              : 'Approve: adds the token (switched off) and a halted TOKEN/USDT market priced live from STON.fi. Open deposits and the market in the Spot panel once the project’s liquidity is in.'}
+              ? 'تأیید: توکن (خاموش) و بازار TOKEN/GRAM یا TOKEN/USDT (متوقف، جفت را خودتان انتخاب می‌کنید) با قیمت زنده STON.fi ساخته می‌شود. وقتی نقدینگی پروژه رسید، در بخش اسپات واریز و بازار را باز کنید.'
+              : 'Approve: adds the token (switched off) and a halted TOKEN/GRAM or TOKEN/USDT market (you pick the pair) priced live from STON.fi. Open deposits and the market in the Spot panel once the project’s liquidity is in.'}
           </p>
         </div>
         <select className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-sky-500" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
@@ -138,9 +142,23 @@ export function AdminListingsPanel({ fa }: { fa: boolean }) {
 function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onChanged: (msg: string) => void }) {
   const [fee, setFee] = useState(l.fee);
   const [code, setCode] = useState(l.symbol.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16));
+  const [quote, setQuote] = useState(l.quote);
+  const quotes = l.suggestedByQuote ? Object.keys(l.suggestedByQuote) : [l.quote];
+  if (!quotes.includes(l.quote)) quotes.unshift(l.quote);
+  const sugg = (q: string) => (l.suggestedByQuote ? (l.suggestedByQuote[q] ?? null) : q === l.quote ? l.suggested : null);
+  const sg = sugg(quote);
   const [tick, setTick] = useState(l.suggested?.priceTick || '');
+  const [pd, setPd] = useState(l.suggested?.priceDecimals !== undefined ? String(l.suggested.priceDecimals) : '');
   const [step, setStep] = useState(l.suggested?.qtyStep || '');
   const [minOrder, setMinOrder] = useState(l.suggested?.minOrder || '');
+  const pickQuote = (q: string) => {
+    setQuote(q);
+    const x = sugg(q);
+    setTick(x?.priceTick || '');
+    setPd(x?.priceDecimals !== undefined ? String(x.priceDecimals) : '');
+    setStep(x?.qtyStep || '');
+    setMinOrder(x?.minOrder || '');
+  };
   const [note, setNote] = useState('');
   const [recheck, setRecheck] = useState<CheckResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -163,15 +181,17 @@ function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onCha
   };
 
   const approve = () => {
-    const custom = tick !== (l.suggested?.priceTick || '') || step !== (l.suggested?.qtyStep || '') || minOrder !== (l.suggested?.minOrder || '');
+    const sgPd = sg?.priceDecimals !== undefined ? String(sg.priceDecimals) : '';
+    const custom = tick !== (sg?.priceTick || '') || pd !== sgPd || step !== (sg?.qtyStep || '') || minOrder !== (sg?.minOrder || '');
     return call(
       () =>
         authedPost(`/api/admin/listings/${l.id}/approve`, {
           code,
           note: note || undefined,
-          ...(custom || !l.suggested ? { priceTick: tick, qtyStep: step, minOrder } : {}),
+          ...(quote !== l.quote ? { quote } : {}),
+          ...(custom || !sg ? { priceTick: tick, priceDecimals: pd.trim() ? Number(pd) : undefined, qtyStep: step, minOrder } : {}),
         }),
-      fa ? `${l.symbol} تأیید شد. بازار ${code}/${l.quote} (متوقف) ساخته شد.` : `${l.symbol} approved. Market ${code}/${l.quote} created (halted).`,
+      fa ? `${l.symbol} تأیید شد. بازار ${code}/${quote} (متوقف) ساخته شد.` : `${l.symbol} approved. Market ${code}/${quote} created (halted).`,
     );
   };
 
@@ -249,14 +269,29 @@ function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onCha
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
             <label>
               <span className="block mb-1 text-slate-400">{fa ? 'کد توکن' : 'Code'}</span>
               <input className={`${input} font-mono-num`} dir="ltr" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
             </label>
             <label>
-              <span className="block mb-1 text-slate-400">{fa ? `پله قیمت (${l.quote})` : `Price tick (${l.quote})`}</span>
+              <span className="block mb-1 text-slate-400">{fa ? 'جفت بازار' : 'Pair'}</span>
+              <select className={`${input} font-mono-num`} dir="ltr" value={quote} onChange={(e) => pickQuote(e.target.value)}>
+                {quotes.map((q) => (
+                  <option key={q} value={q}>
+                    {code || l.symbol}/{q}
+                    {q === l.quote ? (fa ? ' (درخواست پروژه)' : ' (requested)') : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="block mb-1 text-slate-400">{fa ? `پله قیمت (${quote})` : `Price tick (${quote})`}</span>
               <input className={`${input} font-mono-num`} dir="ltr" value={tick} onChange={(e) => setTick(e.target.value)} />
+            </label>
+            <label>
+              <span className="block mb-1 text-slate-400">{fa ? 'اعشار قیمت' : 'Price decimals'}</span>
+              <input className={`${input} font-mono-num`} dir="ltr" inputMode="numeric" value={pd} placeholder={fa ? 'خودکار' : 'auto'} onChange={(e) => setPd(e.target.value.replace(/\D/g, ''))} />
             </label>
             <label>
               <span className="block mb-1 text-slate-400">{fa ? 'پله مقدار' : 'Lot size'}</span>

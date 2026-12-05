@@ -10,7 +10,7 @@ import { getPool } from '../ledger/db.ts';
 import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import { ammAccount, inventory, loadPool, spotPrice } from './amm.ts';
-import { invalidateFeedConfigs, livePrice, type FeedSource } from './oracle.ts';
+import { invalidateFeedConfigs, livePrice, resetMarketPrice, type FeedSource } from './oracle.ts';
 import { cancelAllInMarket, SpotError } from './engine.ts';
 
 const CODE_RE = /^[A-Z0-9]{2,16}$/;
@@ -269,6 +269,8 @@ export interface NewMarketInput {
   quote: string;
   /** all in whole tokens, e.g. priceTick "0.000001" (quote), minOrder "1000" (base) */
   priceTick: string;
+  /** decimals of the price (default: the quote token's decimals); more for very cheap tokens */
+  priceDecimals?: number;
   qtyStep: string;
   minOrder: string;
   maxOrder?: string;
@@ -285,7 +287,10 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
   if (!CODE_RE.test(base) || !CODE_RE.test(quote) || base === quote) throw new SpotError(400, 'Invalid base/quote');
   const bd = await decimalsOf(pool, base);
   const qd = await decimalsOf(pool, quote);
-  const tick = units(input.priceTick, qd, 'priceTick');
+  const rawPd = input.priceDecimals as unknown;
+  const pd = rawPd === undefined || rawPd === null || rawPd === '' ? qd : Number(rawPd);
+  if (!Number.isInteger(pd) || pd < qd || pd > 30) throw new SpotError(400, `priceDecimals must be a whole number from ${qd} to 30`);
+  const tick = units(input.priceTick, pd, 'priceTick');
   const step = units(input.qtyStep, bd, 'qtyStep');
   const minOrder = units(input.minOrder, bd, 'minOrder');
   const maxOrder = input.maxOrder ? units(input.maxOrder, bd, 'maxOrder') : 0n;
@@ -294,7 +299,7 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
   if (minOrder % step !== 0n) throw new SpotError(400, 'Minimum order must be a multiple of the lot size');
   if (maxOrder && (maxOrder < minOrder || maxOrder % step !== 0n)) throw new SpotError(400, 'Invalid maximum order');
   // the smallest possible order must be worth at least 1 quote unit at the smallest price
-  if ((tick * step) / 10n ** BigInt(bd) <= 0n) {
+  if ((tick * step) / 10n ** BigInt(bd + pd - qd) <= 0n) {
     throw new SpotError(400, 'Tick x lot size is too small: one lot at one tick is worth 0 quote units');
   }
   const maxOpen = input.maxOpenOrders ?? 200;
@@ -302,12 +307,13 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
   try {
     await pool.query(
       `INSERT INTO markets (symbol, base_asset, quote_asset, price_tick, min_order_base, qty_step, max_order_base,
-                            min_notional, maker_fee_bps, taker_fee_bps, max_open_orders, display_order, status, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'halted', $13)`,
+                            min_notional, maker_fee_bps, taker_fee_bps, max_open_orders, display_order, status, updated_by,
+                            price_decimals)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'halted', $13, $14)`,
       [
         `${base}/${quote}`, base, quote, tick.toString(), minOrder.toString(), step.toString(), maxOrder.toString(),
         minNotional.toString(), bps(input.makerFeeBps ?? 10, 'makerFeeBps'), bps(input.takerFeeBps ?? 20, 'takerFeeBps'),
-        maxOpen, Number(input.displayOrder ?? 100) | 0, adminUid,
+        maxOpen, Number(input.displayOrder ?? 100) | 0, adminUid, pd,
       ],
     );
   } catch (err) {
@@ -319,28 +325,85 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
 
 /**
  * patch keys: status ('active' | 'cancel_only' | 'halted'), makerFeeBps, takerFeeBps, minOrder, maxOrder,
- * minNotional, maxOpenOrders, displayOrder. Tick and lot size are fixed once a market exists, because
- * resting orders were validated against them. Halting cancels every resting order and unlocks funds.
+ * minNotional, maxOpenOrders, displayOrder, priceTick (finer any time; coarser only without open orders),
+ * priceDecimals (raise only, market halted; see rescaleMarketPrices), qtyStep (lot size: only while the market
+ * is halted, because resting orders were validated against it). Halting cancels every resting order and unlocks funds.
  */
 export async function updateMarket(symbol: string, patch: Record<string, unknown>, adminUid: string, pool: pg.Pool = getPool()) {
-  const m = await pool.query<{ base_asset: string; quote_asset: string; qty_step: string }>(
-    'SELECT base_asset, quote_asset, qty_step::text FROM markets WHERE symbol = $1',
+  if (patch.priceDecimals !== undefined && patch.priceDecimals !== '') {
+    await rescaleMarketPrices(symbol, patch.priceDecimals, adminUid, pool);
+    const rest = { ...patch };
+    delete rest.priceDecimals;
+    if (!Object.keys(rest).length) return { symbol, cancelled: 0 };
+    return updateMarket(symbol, rest, adminUid, pool);
+  }
+  const m = await pool.query<{
+    base_asset: string;
+    quote_asset: string;
+    qty_step: string;
+    price_tick: string;
+    price_decimals: number;
+    status: string;
+    min_order_base: string;
+    max_order_base: string;
+  }>(
+    `SELECT base_asset, quote_asset, qty_step::text, price_tick::text, price_decimals, status,
+            min_order_base::text, max_order_base::text
+       FROM markets WHERE symbol = $1`,
     [symbol],
   );
   if (!m.rowCount) throw new SpotError(404, 'Unknown market');
   const { base_asset, quote_asset } = m.rows[0];
-  const step = BigInt(m.rows[0].qty_step);
   const bd = await decimalsOf(pool, base_asset);
   const qd = await decimalsOf(pool, quote_asset);
+  const pd = m.rows[0].price_decimals;
   const sets: string[] = [];
   const vals: unknown[] = [symbol];
   const add = (col: string, v: unknown) => {
     vals.push(v);
     sets.push(`${col} = $${vals.length}`);
   };
+  let step = BigInt(m.rows[0].qty_step);
+  if (patch.qtyStep !== undefined && patch.qtyStep !== '') {
+    const v = units(patch.qtyStep, bd, 'qtyStep');
+    if (v <= 0n) throw new SpotError(400, 'Lot size must be positive');
+    if (v !== step) {
+      if (m.rows[0].status !== 'halted' || patch.status !== undefined) {
+        throw new SpotError(409, 'Halt the market first: the lot size can only change while the market is halted');
+      }
+      const live = await pool.query(`SELECT 1 FROM orders WHERE market = $1 AND status IN ('open', 'partially_filled') LIMIT 1`, [symbol]);
+      if (live.rowCount) throw new SpotError(409, 'The market still has open orders');
+      step = v;
+      add('qty_step', v.toString());
+      // the minimum (and maximum) must stay multiples of the lot size
+      if (patch.minOrder === undefined && BigInt(m.rows[0].min_order_base) % step !== 0n) {
+        throw new SpotError(400, 'The current minimum order is not a multiple of the new lot size: set minOrder too');
+      }
+      if (patch.maxOrder === undefined && BigInt(m.rows[0].max_order_base) % step !== 0n) {
+        throw new SpotError(400, 'The current maximum order is not a multiple of the new lot size: set maxOrder too');
+      }
+      if (patch.priceTick === undefined && (BigInt(m.rows[0].price_tick) * step) / 10n ** BigInt(bd + pd - qd) <= 0n) {
+        throw new SpotError(400, 'Tick x lot size is too small: one lot at one tick is worth 0 quote units');
+      }
+    }
+  }
   if (patch.status !== undefined) {
     if (!['active', 'cancel_only', 'halted'].includes(String(patch.status))) throw new SpotError(400, 'Invalid status');
     add('status', patch.status);
+  }
+  if (patch.priceTick !== undefined && patch.priceTick !== '') {
+    const tick = units(patch.priceTick, pd, 'priceTick');
+    const old = BigInt(m.rows[0].price_tick);
+    if (tick <= 0n) throw new SpotError(400, 'Price tick must be positive');
+    if ((tick * step) / 10n ** BigInt(bd + pd - qd) <= 0n) {
+      throw new SpotError(400, 'Tick x lot size is too small: one lot at one tick is worth 0 quote units');
+    }
+    if (tick !== old && old % tick !== 0n) {
+      // a coarser (or unrelated) tick would leave resting orders off the grid
+      const live = await pool.query(`SELECT 1 FROM orders WHERE market = $1 AND status IN ('open', 'partially_filled') LIMIT 1`, [symbol]);
+      if (live.rowCount) throw new SpotError(409, 'The market has open orders: the new tick must divide the old one (or halt the market first)');
+    }
+    add('price_tick', tick.toString());
   }
   if (patch.makerFeeBps !== undefined) add('maker_fee_bps', bps(patch.makerFeeBps, 'makerFeeBps'));
   if (patch.takerFeeBps !== undefined) add('taker_fee_bps', bps(patch.takerFeeBps, 'takerFeeBps'));
@@ -370,13 +433,73 @@ export async function updateMarket(symbol: string, patch: Record<string, unknown
   return { symbol, cancelled };
 }
 
+/**
+ * Give a market more price decimals (e.g. 6 -> 12 for a USDT market of a very cheap token). The market must
+ * be halted. Every stored price of the market is multiplied by 10^(new - old) in one transaction, so orders,
+ * trade history, manual prices and the bot's state keep their meaning; balances do not change. The tick is
+ * scaled too (same value), so make it finer afterwards.
+ */
+export async function rescaleMarketPrices(symbol: string, value: unknown, adminUid: string, pool: pg.Pool = getPool()) {
+  const n = Number(value);
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const r = await c.query<{ status: string; price_decimals: number; qd: number }>(
+      `SELECT m.status, m.price_decimals, q.decimals AS qd FROM markets m JOIN assets q ON q.code = m.quote_asset
+        WHERE m.symbol = $1 FOR UPDATE OF m`,
+      [symbol],
+    );
+    if (!r.rowCount) throw new SpotError(404, 'Unknown market');
+    const { status, price_decimals: old, qd } = r.rows[0];
+    if (!Number.isInteger(n) || n < qd || n > 30) throw new SpotError(400, `Price decimals must be a whole number from ${qd} to 30`);
+    if (n === old) {
+      await c.query('ROLLBACK');
+      return { symbol, priceDecimals: old };
+    }
+    if (n < old) throw new SpotError(400, 'Price decimals can only be raised (lowering would cut prices)');
+    if (status !== 'halted') throw new SpotError(409, 'Halt the market first (that cancels its open orders), then change the price decimals');
+    const k = (10n ** BigInt(n - old)).toString();
+    await c.query(`SELECT set_config('sepex.price_rescale', $1, true)`, [symbol]);
+    await c.query('UPDATE trades SET price = price * $2::numeric WHERE market = $1', [symbol, k]);
+    await c.query('UPDATE orders SET price = price * $2::numeric WHERE market = $1 AND price IS NOT NULL', [symbol, k]);
+    await c.query(
+      `UPDATE markets SET price_decimals = $2, price_tick = price_tick * $3::numeric, updated_by = $4, updated_at = now() WHERE symbol = $1`,
+      [symbol, n, k, adminUid],
+    );
+    await c.query(
+      `UPDATE market_price_feeds SET manual_price = manual_price * $2::numeric, updated_by = $3, updated_at = now()
+        WHERE market = $1 AND manual_price IS NOT NULL`,
+      [symbol, k, adminUid],
+    );
+    await c.query(
+      `UPDATE mm_markets SET manual_price = manual_price * $2::numeric, updated_by = $3, updated_at = now()
+        WHERE market = $1 AND manual_price IS NOT NULL`,
+      [symbol, k, adminUid],
+    );
+    await c.query(
+      `UPDATE mm_status SET ref_price = ref_price * $2::numeric, quoted_price = quoted_price * $2::numeric,
+         pending_price = pending_price * $2::numeric WHERE market = $1`,
+      [symbol, k],
+    );
+    await c.query('COMMIT');
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    c.release();
+  }
+  resetMarketPrice(symbol);
+  return { symbol, priceDecimals: n };
+}
+
 /* ------------------------------------------------------------------------------------------ */
 /* virtual pool (AMM)                                                                          */
 /* ------------------------------------------------------------------------------------------ */
 
 async function marketAssets(db: pg.Pool | pg.PoolClient, symbol: string) {
-  const r = await db.query<{ base: string; quote: string; bd: number; qd: number }>(
-    `SELECT m.base_asset AS base, m.quote_asset AS quote, b.decimals AS bd, q.decimals AS qd
+  const r = await db.query<{ base: string; quote: string; bd: number; qd: number; pd: number; pbd: number }>(
+    `SELECT m.base_asset AS base, m.quote_asset AS quote, b.decimals AS bd, q.decimals AS qd,
+            m.price_decimals AS pd, b.decimals + m.price_decimals - q.decimals AS pbd
        FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset
       WHERE m.symbol = $1`,
     [symbol],
@@ -404,11 +527,12 @@ export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
     quote: a.quote,
     baseDecimals: a.bd,
     quoteDecimals: a.qd,
+    priceDecimals: a.pd,
     exists: !!p,
     enabled: p?.enabled ?? false,
     baseReserve: p?.x.toString() ?? null,
     quoteReserve: p?.y.toString() ?? null,
-    price: p ? spotPrice(p, a.bd).toString() : null,
+    price: p ? spotPrice(p, a.pbd).toString() : null,
     dailySellCap: p?.dailySellCapQuote.toString() ?? '0',
     paidToday: paid.rows[0]?.paid ?? '0',
     inventoryBase: inv.base.toString(),
@@ -449,7 +573,7 @@ export async function setPriceFeed(
     source = String(patch.source);
   }
   if (patch.manualPrice !== undefined && patch.manualPrice !== null && patch.manualPrice !== '') {
-    manual = units(patch.manualPrice, a.qd, 'manualPrice');
+    manual = units(patch.manualPrice, a.pd, 'manualPrice');
     if (manual <= 0n) throw new SpotError(400, 'manualPrice must be positive');
   }
   if (patch.maxJumpBps !== undefined && patch.maxJumpBps !== '') {
@@ -497,7 +621,7 @@ export async function setPool(
     const x = patch.baseReserve !== undefined ? units(patch.baseReserve, a.bd, 'baseReserve') : cur?.x;
     const y = patch.quoteReserve !== undefined ? units(patch.quoteReserve, a.qd, 'quoteReserve') : cur?.y;
     if (!x || !y || x <= 0n || y <= 0n) throw new SpotError(400, 'Both reserves must be positive');
-    if (spotPrice({ x, y }, a.bd) <= 0n) throw new SpotError(400, 'Price would round to 0; raise the quote reserve');
+    if (spotPrice({ x, y }, a.pbd) <= 0n) throw new SpotError(400, 'Price would round to 0; raise the quote reserve');
     const cap = patch.dailySellCap !== undefined ? units(patch.dailySellCap, a.qd, 'dailySellCap') : (cur?.dailySellCapQuote ?? 0n);
     if (patch.enabled !== undefined && typeof patch.enabled !== 'boolean') throw new SpotError(400, 'enabled must be true or false');
     const enabled = patch.enabled ?? cur?.enabled ?? false;

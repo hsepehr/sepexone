@@ -40,6 +40,8 @@ export interface FeedConfig {
   source: FeedSource;
   manualPrice: bigint | null;
   maxJumpBps: number;
+  /** prices are in 10^-priceDecimals quote tokens per whole base (markets.price_decimals) */
+  priceDecimals: number;
 }
 
 export interface OracleAsset {
@@ -238,11 +240,11 @@ export async function loadFeedConfigs(db: pg.Pool | pg.PoolClient = getPool(), f
       symbol: string;
       b_code: string; b_chain: string; b_dec: number; b_addr: string | null;
       q_code: string; q_chain: string; q_dec: number; q_addr: string | null;
-      source: FeedSource | null; manual_price: string | null; max_jump_bps: number | null;
+      source: FeedSource | null; manual_price: string | null; max_jump_bps: number | null; p_dec: number;
     }>(
       `SELECT m.symbol, b.code AS b_code, b.chain AS b_chain, b.decimals AS b_dec, b.contract_address AS b_addr,
               q.code AS q_code, q.chain AS q_chain, q.decimals AS q_dec, q.contract_address AS q_addr,
-              f.source, f.manual_price::text, f.max_jump_bps
+              f.source, f.manual_price::text, f.max_jump_bps, m.price_decimals AS p_dec
          FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset
          LEFT JOIN market_price_feeds f ON f.market = m.symbol`,
     );
@@ -255,6 +257,7 @@ export async function loadFeedConfigs(db: pg.Pool | pg.PoolClient = getPool(), f
         source: x.source ?? 'auto',
         manualPrice: x.manual_price ? BigInt(x.manual_price) : null,
         maxJumpBps: x.max_jump_bps ?? 1500,
+        priceDecimals: x.p_dec ?? x.q_dec,
       });
     }
     cfgCache = { at: Date.now(), map };
@@ -269,6 +272,13 @@ export async function loadFeedConfigs(db: pg.Pool | pg.PoolClient = getPool(), f
 /** Call after an admin changes a feed, so the next request sees it at once. */
 export function invalidateFeedConfigs() {
   cfgCache = null;
+}
+
+/** Forget a market's accepted price and chart ticks (after its price scale changed). */
+export function resetMarketPrice(symbol: string) {
+  cfgCache = null;
+  states.delete(symbol);
+  ticks.delete(symbol);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -302,7 +312,7 @@ async function sample(cfg: FeedConfig, st: MarketState) {
   st.lastTry = Date.now();
   try {
     const [b, q] = await Promise.all([assetUsd(cfg.base), assetUsd(cfg.quote)]);
-    const price = toUnits(b.usd / q.usd, cfg.quote.decimals);
+    const price = toUnits(b.usd / q.usd, cfg.priceDecimals);
     if (price <= 0n) throw new Error('Price rounds to 0');
     const source = q.source === 'stable' || q.source === b.source ? b.source : `${b.source}+${q.source}`;
     const prev = st.accepted;
@@ -320,7 +330,7 @@ async function sample(cfg: FeedConfig, st: MarketState) {
     st.disputed = b.disputed || q.disputed || null;
     st.error = st.disputed;
     st.accepted = { price, at: Date.now(), source };
-    remember(cfg.market, price, cfg.quote.decimals);
+    remember(cfg.market, price, cfg.priceDecimals);
   } catch (err) {
     st.error = err instanceof Error ? err.message : String(err);
   }
@@ -585,14 +595,14 @@ export async function marketCandles(
   const fromExchange = isNative(cfg.base) && STABLES.has(cfg.quote.code);
   if (live && source === 'market' && candles.length && fromExchange) {
     // exchange history that does not end near the live price is the wrong (e.g. renamed) market: do not draw it
-    const p = Number(live.price) / 10 ** cfg.quote.decimals;
+    const p = Number(live.price) / 10 ** cfg.priceDecimals;
     if (gap(candles[candles.length - 1].c, p) > 0.1) {
       candles = tickCandles(symbol, interval);
       source = 'live';
     }
   }
   if (live) {
-    const p = Number(live.price) / 10 ** cfg.quote.decimals;
+    const p = Number(live.price) / 10 ** cfg.priceDecimals;
     const b = Math.floor(Date.now() / 1000 / sec) * sec;
     const last = candles[candles.length - 1];
     if (last && last.t === b) {

@@ -20,6 +20,8 @@ interface Market {
   quote: string;
   baseDecimals: number;
   quoteDecimals: number;
+  /** price = value x 10^priceDecimals quote per whole base (may exceed quoteDecimals for tiny prices) */
+  priceDecimals?: number;
   priceTick: string;
   qtyStep: string;
   minOrder: string;
@@ -92,9 +94,13 @@ function useIsDesktop() {
 }
 
 /** 24 h change: the outside market's when the pair follows one, else this exchange's own trades. */
+const pdOf = (x: Market) => x.priceDecimals ?? x.quoteDecimals;
+/** decimals that turn price x base units into quote units */
+const pbdOf = (x: Market) => x.baseDecimals + pdOf(x) - x.quoteDecimals;
+
 function marketChange(x: Market, priceUnits?: string | null): number | null {
   const p = priceUnits ?? x.price;
-  if (x.market24h && x.market24h.open > 0 && p) return ((Number(p) / 10 ** x.quoteDecimals - x.market24h.open) / x.market24h.open) * 100;
+  if (x.market24h && x.market24h.open > 0 && p) return ((Number(p) / 10 ** pdOf(x) - x.market24h.open) / x.market24h.open) * 100;
   return changePct(x.ticker);
 }
 
@@ -145,9 +151,9 @@ export function SpotView() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const m = useMemo(() => markets.find((x) => x.symbol === symbol) || null, [markets, symbol]);
-  const priceDp = m ? stepDecimals(m.priceTick, m.quoteDecimals) : 6;
+  const priceDp = m ? stepDecimals(m.priceTick, pdOf(m)) : 6;
   const qtyDp = m ? stepDecimals(m.qtyStep, m.baseDecimals) : 4;
-  const fp = (v: string | null | undefined) => (m ? formatUnits(v, m.quoteDecimals, priceDp) : '-');
+  const fp = (v: string | null | undefined) => (m ? formatUnits(v, pdOf(m), priceDp) : '-');
   const fq = (v: string | null | undefined) => (m ? formatUnits(v, m.baseDecimals, qtyDp) : '-');
   const fQuote = (v: string | null | undefined) => (m ? formatUnits(v, m.quoteDecimals, 2) : '-');
 
@@ -229,14 +235,14 @@ export function SpotView() {
   useEffect(() => {
     if (!m || price) return;
     const ref = m.price || (side === 'buy' ? m.ticker?.bestAsk : m.ticker?.bestBid);
-    if (ref) setPrice(toInput(BigInt(ref), m.quoteDecimals));
+    if (ref) setPrice(toInput(BigInt(ref), pdOf(m)));
   }, [m, side, price]);
 
   const baseBal = m ? balances[m.base] || 0n : 0n;
   const quoteBal = m ? balances[m.quote] || 0n : 0n;
-  const priceUnits = m ? parseUnits(price, m.quoteDecimals) : null;
+  const priceUnits = m ? parseUnits(price, pdOf(m)) : null;
   const qtyUnits = m ? parseUnits(qty, m.baseDecimals) : null;
-  const total = m && priceUnits && qtyUnits ? (priceUnits * qtyUnits) / 10n ** BigInt(m.baseDecimals) : null;
+  const total = m && priceUnits && qtyUnits ? (priceUnits * qtyUnits) / 10n ** BigInt(pbdOf(m)) : null;
 
   const reasonText = (r: string | null) =>
     r === 'band'
@@ -280,7 +286,7 @@ export function SpotView() {
       // market buys: size against the current price with a 12% margin for the price band and fee
       const ref = type === 'limit' ? priceUnits : m.price ? (BigInt(m.price) * 112n) / 100n : null;
       if (!ref) return;
-      base = (((quoteBal * BigInt(pct)) / 100n) * 10n ** BigInt(m.baseDecimals)) / ref;
+      base = (((quoteBal * BigInt(pct)) / 100n) * 10n ** BigInt(pbdOf(m))) / ref;
     }
     base -= base % step;
     setQty(toInput(base, m.baseDecimals));
@@ -304,7 +310,7 @@ export function SpotView() {
       if (!r.ok) throw new Error(r.data.error || 'Order failed');
       const o = r.data.order;
       const filled = BigInt(o.filled) > 0n;
-      const avg = filled ? (BigInt(o.filledQuote) * 10n ** BigInt(m.baseDecimals)) / BigInt(o.filled) : null;
+      const avg = filled ? (BigInt(o.filledQuote) * 10n ** BigInt(pbdOf(m))) / BigInt(o.filled) : null;
       const done = `${fq(o.filled)} ${m.base} ${L('به قیمت میانگین', 'at avg')} ${avg !== null ? fp(avg.toString()) : '-'} ${m.quote}`;
       setMsg({
         ok: true,
@@ -349,7 +355,7 @@ export function SpotView() {
   const maxBid = book.bids.reduce((x, l) => (BigInt(l.base) > x ? BigInt(l.base) : x), 1n);
   const depthPct = (v: string, max: bigint) => Number((BigInt(v) * 100n) / max);
   const nowPrice = livePx && m && livePx.symbol === m.symbol && livePx.price ? livePx.price : (m?.price ?? null);
-  const nowPriceNum = m && nowPrice ? Number(nowPrice) / 10 ** m.quoteDecimals : null;
+  const nowPriceNum = m && nowPrice ? Number(nowPrice) / 10 ** pdOf(m) : null;
   const fpNum = (v: number | null | undefined) => (v && m ? v.toFixed(priceDp) : '-');
   const pct = m ? marketChange(m, nowPrice) : null;
 
@@ -390,7 +396,7 @@ export function SpotView() {
                   </span>
                 </span>
                 <span className="text-right tabular-nums text-slate-200">
-                  {x.price ? formatUnits(x.price, x.quoteDecimals, stepDecimals(x.priceTick, x.quoteDecimals)) : '-'}
+                  {x.price ? formatUnits(x.price, pdOf(x), stepDecimals(x.priceTick, pdOf(x))) : '-'}
                 </span>
                 <span className={`w-14 text-right tabular-nums ${c === null ? 'text-slate-500' : c >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                   {c === null ? '-' : `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`}
@@ -539,7 +545,7 @@ export function SpotView() {
         {[...book.asks.slice(0, rows)].reverse().map((l) => (
           <button
             key={`a${l.price}`}
-            onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
+            onClick={() => m && setPrice(toInput(BigInt(l.price), pdOf(m)))}
             className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
           >
             <span className="absolute inset-y-0 right-0 bg-rose-500/10" style={{ width: `${depthPct(l.base, maxAsk)}%` }} />
@@ -556,7 +562,7 @@ export function SpotView() {
         {book.bids.slice(0, rows).map((l) => (
           <button
             key={`b${l.price}`}
-            onClick={() => m && setPrice(toInput(BigInt(l.price), m.quoteDecimals))}
+            onClick={() => m && setPrice(toInput(BigInt(l.price), pdOf(m)))}
             className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
           >
             <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${depthPct(l.base, maxBid)}%` }} />

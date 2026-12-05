@@ -65,6 +65,7 @@ function marketView(m: MarketRow) {
     quote: m.quote_asset,
     baseDecimals: m.base_decimals,
     quoteDecimals: m.quote_decimals,
+    priceDecimals: m.price_decimals,
     priceTick: m.price_tick,
     qtyStep: m.qty_step,
     minOrder: m.min_order_base,
@@ -159,8 +160,8 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
             withTimeout(livePrice(m.symbol), 4000),
             withTimeout(stats24h(m.symbol), 4000),
           ]);
-          const house = housePools(p, live, m.base_decimals);
-          const poolPrice = house && p?.priceMode !== 'oracle' ? spotPrice(house.ask, m.base_decimals).toString() : null;
+          const house = housePools(p, live, m.price_base_decimals);
+          const poolPrice = house && p?.priceMode !== 'oracle' ? spotPrice(house.ask, m.price_base_decimals).toString() : null;
           const t = byS.get(m.symbol) || null;
           return {
             ...marketView(m),
@@ -192,15 +193,15 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const m = await getMarket(symbol);
       const p = m ? await loadPool(getPool(), symbol) : null;
       const live = m ? await withTimeout(livePrice(symbol), 4000) : null;
-      const house = m ? housePools(p, live, m.base_decimals) : null;
+      const house = m ? housePools(p, live, m.price_base_decimals) : null;
       let poolPrice: string | null = null;
       let houseBid: string | null = null;
       let houseAsk: string | null = null;
       if (m && house) {
         // show the house's liquidity as price levels merged into the book
         const step = p!.priceMode === 'oracle' ? 20n : 50n;
-        const db = ammDepth(house.bid, m.base_decimals, BigInt(m.price_tick), n, step);
-        const da = ammDepth(house.ask, m.base_decimals, BigInt(m.price_tick), n, step);
+        const db = ammDepth(house.bid, m.price_base_decimals, BigInt(m.price_tick), n, step);
+        const da = ammDepth(house.ask, m.price_base_decimals, BigInt(m.price_tick), n, step);
         const d = { mid: live?.price ?? db.mid, bids: db.bids, asks: da.asks };
         poolPrice = d.mid.toString();
         houseBid = db.mid.toString();
@@ -260,7 +261,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         withTimeout(marketCandles(symbol, interval, limit), 8000),
         getCandles(symbol, interval, limit),
       ]);
-      const qd = 10 ** m.quote_decimals;
+      const qd = 10 ** m.price_decimals;
       const bd = 10 ** m.base_decimals;
       const volume = own.map((c) => ({ t: Math.floor(new Date(c.t).getTime() / 1000), v: Number(c.v) / bd }));
       const candles =
@@ -293,7 +294,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         market: symbol,
         side: String(q.side) as Side,
         type: String(q.type) as 'limit' | 'market',
-        price: amount(q.price, m.quote_decimals, 'price'),
+        price: amount(q.price, m.price_decimals, 'price'),
         baseQty: amount(q.quantity, m.base_decimals, 'quantity'),
         quoteBudget: amount(q.quoteAmount, m.quote_decimals, 'quoteAmount'),
       });
@@ -319,7 +320,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         side: String(b.side) as Side,
         type: String(b.type) as 'limit' | 'market',
         tif: b.tif ? (String(b.tif) as 'GTC' | 'IOC' | 'POST_ONLY') : undefined,
-        price: amount(b.price, m.quote_decimals, 'price'),
+        price: amount(b.price, m.price_decimals, 'price'),
         baseQty: amount(b.quantity, m.base_decimals, 'quantity'),
         quoteBudget: amount(b.quoteAmount, m.quote_decimals, 'quoteAmount'),
         clientOrderId: b.clientOrderId ? String(b.clientOrderId) : undefined,

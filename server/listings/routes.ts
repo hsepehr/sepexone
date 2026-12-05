@@ -8,7 +8,9 @@ import { listLiquiditySummaries, liquidityView, moveLiquidity, setExit, setupLiq
 import {
   approveListing,
   cancelListing,
+  defaultQuoteUsd,
   getListingSettings,
+  LISTING_QUOTES,
   ListingCheckError,
   listListingsAdmin,
   listMyListings,
@@ -41,6 +43,9 @@ function clientIp(req: Request): string {
   const parts = xff.split(',').map((x) => x.trim()).filter(Boolean);
   return parts[parts.length - 1] || req.socket.remoteAddress || 'unknown';
 }
+
+const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> =>
+  Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
 const feeWhole = (l: ListingRow, decimals: number) => toWhole(BigInt(l.listing_fee), decimals);
 
@@ -143,7 +148,7 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
     try {
       if (!needLedger(res)) return;
       const s = await getListingSettings();
-      res.json({ feeAsset: s.feeAsset, defaultFee: s.defaultFeeWhole, maxPendingPerUser: s.maxPendingPerUser });
+      res.json({ feeAsset: s.feeAsset, defaultFee: s.defaultFeeWhole, maxPendingPerUser: s.maxPendingPerUser, quotes: LISTING_QUOTES });
     } catch (err) {
       fail(res, err, 'Could not load listing settings');
     }
@@ -255,17 +260,29 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       await requireAdmin(req, deps);
       const status = req.query.status ? String(req.query.status) : null;
       const [rows, s] = await Promise.all([listListingsAdmin(status), getListingSettings()]);
+      // each quote token's USD price and decimals, for the suggested market parameters
+      const quotes = new Map<string, { usd: number; decimals: number }>();
+      for (const code of LISTING_QUOTES) {
+        const d = await getPool().query<{ decimals: number }>('SELECT decimals FROM assets WHERE code = $1', [code]);
+        if (!d.rowCount) continue;
+        quotes.set(code, { usd: await withTimeout(defaultQuoteUsd(code, getPool()), 4000).catch(() => NaN), decimals: d.rows[0].decimals });
+      }
+      const suggest = (l: ListingRow, quote: string) => {
+        const q = quotes.get(quote);
+        try {
+          return q ? suggestMarketParams(Number(l.checks?.usdPrice), l.decimals, q.decimals, q.usd) : null;
+        } catch {
+          return null;
+        }
+      };
       res.json({
         settings: { feeAsset: s.feeAsset, defaultFee: s.defaultFeeWhole, maxPendingPerUser: s.maxPendingPerUser },
-        listings: rows.map((l) => {
-          let suggested: ReturnType<typeof suggestMarketParams> | null = null;
-          try {
-            suggested = suggestMarketParams(Number(l.checks?.usdPrice), l.decimals, 6);
-          } catch {
-            suggested = null;
-          }
-          return { ...adminView(l, s.feeDecimals), suggested };
-        }),
+        quotes: [...quotes.keys()],
+        listings: rows.map((l) => ({
+          ...adminView(l, s.feeDecimals),
+          suggested: suggest(l, l.quote_asset),
+          suggestedByQuote: Object.fromEntries([...quotes.keys()].map((q) => [q, suggest(l, q)])),
+        })),
       });
     } catch (err) {
       fail(res, err, 'Could not load applications');

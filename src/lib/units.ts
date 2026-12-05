@@ -25,3 +25,10 @@ export function parseUnits(human: string, decimals: number): bigint | null {
 export function toInput(v: bigint, decimals: number): string {
   return formatUnits(v, decimals).replace(/,/g, '');
 }
+
+/** A number as a plain decimal (never 9.877e-7): `sig` significant digits, e.g. 0.0000009877. */
+export function plainNumber(n: number, sig = 4): string {
+  if (!Number.isFinite(n)) return '-';
+  if (Math.abs(n) >= 1) return n.toLocaleString('en-US', { maximumFractionDigits: 4, useGrouping: false });
+  return n.toLocaleString('en-US', { maximumSignificantDigits: sig, useGrouping: false });
+}

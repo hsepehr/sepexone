@@ -275,14 +275,19 @@ describe('apply and review', () => {
 describe('market parameter suggestions', () => {
   test('tick ~4 significant digits, lot ~1 cent, minimum ~1 dollar', () => {
     const p = suggestMarketParams(1.2345, 9, 6);
-    assert.deepEqual(p, { priceTick: '0.001', qtyStep: '0.001', minOrder: '0.811' });
+    assert.deepEqual(p, { priceTick: '0.001', priceDecimals: 6, qtyStep: '0.001', minOrder: '0.811' });
+    // a $0.00000042 token: 4 significant digits need 10 price decimals (USDT has 6)
     const q = suggestMarketParams(0.00000042, 9, 6);
-    assert.equal(q.priceTick, '0.000001');
+    assert.equal(q.priceDecimals, 10);
+    assert.equal(q.priceTick, '0.0000000001');
     // one lot at one tick must be worth at least one quote unit
-    const one = 10n ** 9n;
     const tick = 1n;
-    const step = BigInt(Number(q.qtyStep) * 1e9);
-    assert.ok((tick * step) / one >= 1n);
+    const step = BigInt(Math.round(Number(q.qtyStep) * 1e9));
+    assert.ok((tick * step) / 10n ** BigInt(9 + 10 - 6) >= 1n);
+    // the same token against GRAM ($2): price in GRAM, GRAM has 9 decimals
+    const g = suggestMarketParams(0.00000042, 9, 9, 2);
+    assert.equal(g.priceDecimals, 10);
+    assert.equal(g.priceTick, '0.0000000001');
     assert.throws(() => suggestMarketParams(0, 9, 6), /No live price/);
     assert.equal(toWhole(1500000n, 6), '1.5');
     assert.equal(toWhole(0n, 6), '0');

@@ -77,7 +77,7 @@ export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; 
 
   useEffect(() => {
     candles.current?.applyOptions({
-      priceFormat: { type: 'price', precision: Math.min(10, Math.max(2, priceDp)), minMove: 1 / 10 ** Math.min(10, Math.max(2, priceDp)) },
+      priceFormat: { type: 'price', precision: Math.min(14, Math.max(2, priceDp)), minMove: 1 / 10 ** Math.min(14, Math.max(2, priceDp)) },
     });
   }, [priceDp]);
 
