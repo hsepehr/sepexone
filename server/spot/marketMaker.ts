@@ -863,11 +863,16 @@ export async function mmUpdate(symbol: string, patch: Record<string, unknown>, a
       );
     }
   }
-  if (next.enabled) {
+  // the order size follows the market's lot and minimum (they can change, e.g. after an auto-fix): round it
+  // to the nearest lot and lift it to the minimum instead of refusing the save
+  if (next.orderSize > 0n) {
     const step = BigInt(m.qty_step);
+    const min = BigInt(m.min_order_base);
+    const rounded = ((next.orderSize + step / 2n) / step) * step;
+    next.orderSize = rounded < min ? min : rounded;
+  }
+  if (next.enabled) {
     if (next.orderSize <= 0n) throw new SpotError(400, 'Set the order size first');
-    if (next.orderSize % step !== 0n) throw new SpotError(400, 'Order size is not a multiple of the market lot size');
-    if (next.orderSize < BigInt(m.min_order_base)) throw new SpotError(400, 'Order size is below the market minimum');
     if (next.bidBudgetQuote === 0n && next.askBudgetBase === 0n) throw new SpotError(400, 'Set a budget for bids or asks first');
   }
 
