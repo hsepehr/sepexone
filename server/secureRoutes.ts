@@ -16,7 +16,7 @@ import { toUnits as jvaultToUnits } from '@jvault/sdk';
 import type { Express, Request, Response } from 'express';
 import { getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
-import { FieldValue, Timestamp, type Firestore as AdminFirestore } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type Firestore as AdminFirestore, type QueryDocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import { getPool, isLedgerConfigured } from './ledger/db.ts';
 
 export interface SecureRouteDeps {
@@ -721,7 +721,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
       const positionId = `pos_${intentId.slice(3)}`.slice(0, 128);
       const txHash = String(match.transaction_hash).slice(0, 150);
 
-      await db.runTransaction(async (tx) => {
+      await db.runTransaction(async (tx: Transaction) => {
         const [fresh, planSnap] = await Promise.all([tx.get(intentRef), tx.get(db.doc(`staking_plans/${intent.planId}`))]);
         if (fresh.data()?.status !== 'pending') throw new HttpError(409, 'Deposit already processed');
         const plan = planSnap.data() as { label?: string; lockDays?: number; multiplier?: number } | undefined;
@@ -804,7 +804,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
       const posRef = db.doc(`staking_positions/${positionId}`);
       const withdrawalId = `wd_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 
-      const result = await db.runTransaction(async (tx) => {
+      const result = await db.runTransaction(async (tx: Transaction) => {
         const posSnap = await tx.get(posRef);
         const pos = posSnap.data() as
           | {
@@ -825,7 +825,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
             .where('positionId', '==', positionId)
             .where('status', '==', 'pending'),
         );
-        if (pendingSnap.docs.some((d) => d.data().kind === kind)) {
+        if (pendingSnap.docs.some((d: QueryDocumentSnapshot) => d.data().kind === kind)) {
           throw new HttpError(409, 'You already have a pending request for this position.');
         }
 
