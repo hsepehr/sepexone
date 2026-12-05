@@ -1,0 +1,286 @@
+/**
+ * Project liquidity accounts: the owner funds a separate account, the bot quotes the market from it,
+ * the USDT reserve stays while the market runs, exit = sell-only notice, everything public.
+ * Needs an EMPTY throwaway PostgreSQL database:
+ *   TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/sepex_test npm run test:liquidity
+ */
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { after, before, describe, test } from 'node:test';
+import { Address } from '@ton/core';
+import pg from 'pg';
+import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
+import { runMigrations } from '../ledger/migrate.ts';
+import { updateMarket } from '../spot/admin.ts';
+import { getMarket, placeOrder, spotHealth, SpotError, type MarketRow } from '../spot/engine.ts';
+import { botBalances, loadConfigs, marketMakerTick, mmUpdate, runMarket, skewPrice, type PriceFn } from '../spot/marketMaker.ts';
+import type { CheckDeps } from './checks.ts';
+import { liquidityView, moveLiquidity, setExit, setupLiquidity } from './liquidity.ts';
+import { approveListing, submitListing } from './listings.ts';
+
+const url = process.env.TEST_DATABASE_URL || '';
+if (!url || /prod/i.test(url)) {
+  console.error('TEST_DATABASE_URL must point to an empty throwaway database.');
+  process.exit(1);
+}
+const pool = new pg.Pool({ connectionString: url, max: 10 });
+const USDT_ADDR = 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
+const ANTS = 1_000_000_000n;
+const USDT = 1_000_000n;
+const OWNER = 'owner-ants';
+const ADMIN = 'admin-pl';
+const M = 'ANTS/USDT';
+
+const token = new Address(0, crypto.randomBytes(32)).toString({ bounceable: true, urlSafe: true });
+const poolAddr = new Address(0, crypto.randomBytes(32)).toString({ bounceable: true, urlSafe: true });
+const deps: CheckDeps = {
+  stonAsset: async () => ({
+    kind: 'Jetton',
+    displayName: 'ANTS Token',
+    symbol: 'ANTS',
+    decimals: 9,
+    blacklisted: false,
+    deprecated: false,
+    taxable: false,
+    community: false,
+    tags: [],
+    dexPriceUsd: '0.001',
+  }),
+  stonPool: async () => ({ address: poolAddr, token0Address: token, token1Address: USDT_ADDR, lpTotalSupplyUsd: '300', deprecated: false }),
+  dexPairs: async () => [
+    {
+      chainId: 'ton',
+      dexId: 'stonfi_v2',
+      pairAddress: poolAddr,
+      priceUsd: '0.001',
+      baseToken: { address: token, symbol: 'ANTS' },
+      quoteToken: { address: USDT_ADDR, symbol: 'USD₮' },
+      liquidity: { usd: 300 },
+    },
+  ],
+};
+
+let price = 1000n; // 0.001 USDT per ANTS
+const priceFn: PriceFn = async () => price;
+let listingId = '';
+let accountId = '';
+
+async function credit(uid: string, asset: string, amount: bigint) {
+  await postTransaction(
+    {
+      idempotencyKey: `t:${crypto.randomUUID()}`,
+      type: 'deposit',
+      createdBy: 'test',
+      legs: [
+        { account: SYSTEM.deposits(asset), amount: -amount },
+        { account: userAccount(uid, asset), amount },
+      ],
+    },
+    pool,
+  );
+}
+
+async function chainDeposit(uid: string, asset: string, amount: bigint) {
+  const r = await pool.query<{ id: string }>(
+    `INSERT INTO chain_deposits (chain, tx_hash, asset, amount, uid, status) VALUES ('TON', $1, $2, $3, $4, 'credited') RETURNING id::text`,
+    [crypto.randomBytes(32).toString('hex'), asset, amount.toString(), uid],
+  );
+  await credit(uid, asset, amount);
+  return r.rows[0].id;
+}
+
+const rejects = async (p: Promise<unknown>, status: number, re?: RegExp) => {
+  await assert.rejects(p, (err: unknown) => {
+    assert.ok(err instanceof SpotError, `expected SpotError, got ${err}`);
+    assert.equal(err.status, status);
+    if (re) assert.match(err.message, re);
+    return true;
+  });
+};
+
+const held = async (asset: string) => {
+  const b = (await botBalances(pool, accountId)).get(asset) || { available: 0n, locked: 0n };
+  return b.available + b.locked;
+};
+
+async function tick(now = new Date()) {
+  const m = (await getMarket(M, pool)) as MarketRow;
+  const st = await pool.query(
+    `SELECT state, ref_price::text, ref_at, quoted_price::text, pending_price::text, pending_count, bids, asks FROM mm_status WHERE market = $1`,
+    [M],
+  );
+  const r = st.rows[0];
+  const prev = r
+    ? {
+        market: M,
+        state: r.state,
+        message: null,
+        refPrice: r.ref_price ? BigInt(r.ref_price) : null,
+        refAt: r.ref_at,
+        quotedPrice: r.quoted_price ? BigInt(r.quoted_price) : null,
+        pendingPrice: r.pending_price ? BigInt(r.pending_price) : null,
+        pendingCount: r.pending_count,
+        bids: r.bids,
+        asks: r.asks,
+      }
+    : undefined;
+  return runMarket(pool, m, (await loadConfigs(pool)).get(M), prev, priceFn, now);
+}
+
+async function botOrders(owner = accountId) {
+  const r = await pool.query<{ side: string; price: string }>(
+    `SELECT side, price::text FROM orders WHERE owner_type = 'system' AND owner_id = $1 AND market = $2
+        AND status IN ('open', 'partially_filled') ORDER BY side, price`,
+    [owner, M],
+  );
+  return r.rows;
+}
+
+async function healthy() {
+  const r = await reconcile(pool);
+  assert.deepEqual(r.unbalancedAssets, []);
+  assert.deepEqual(r.driftedAccounts, []);
+  const s = await spotHealth(pool);
+  assert.deepEqual(s.lockDrift, []);
+  assert.deepEqual(s.crossedBooks, []);
+}
+
+before(async () => {
+  await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await runMigrations(pool, () => {});
+  const l = await submitListing(OWNER, { tokenAddress: token, website: 'ants.example', telegram: '@ants' }, deps, pool);
+  await approveListing(l.public_id, {}, ADMIN, pool);
+  await updateMarket(M, { status: 'active' }, ADMIN, pool);
+  listingId = l.public_id;
+  accountId = `pl:${listingId}`;
+});
+after(async () => {
+  await pool.end();
+});
+
+describe('project liquidity', () => {
+  test('skew leans the price toward the side the account lacks', () => {
+    // all token -> -max, half/half -> 0, all USDT -> +max
+    assert.equal(skewPrice(1000n, 10n * ANTS, 0n, 9, 1000), 900n);
+    assert.equal(skewPrice(1000n, 10n * ANTS, 10_000n, 9, 1000), 1000n);
+    assert.equal(skewPrice(1000n, 0n, 5n * USDT, 9, 1000), 1100n);
+    assert.equal(skewPrice(1000n, 10n * ANTS, 0n, 9, 0), 1000n, 'off by default');
+  });
+
+  test('only an approved project gets an account; the market bot moves to it, switched off', async () => {
+    await rejects(setupLiquidity('PLNOPE', {}, ADMIN, pool), 404);
+    const v = await setupLiquidity(listingId, { reserveQuote: '50', exitNoticeDays: 7 }, ADMIN, pool);
+    assert.ok(v);
+    assert.equal(v.reserveQuote, '50');
+    assert.equal(v.phase, 'active');
+    assert.equal(v.botOn, false);
+    const cfg = (await loadConfigs(pool)).get(M)!;
+    assert.equal(cfg.ownerId, accountId);
+    assert.equal(cfg.enabled, false);
+  });
+
+  test('owner moves funds in, with an on-chain deposit as public proof', async () => {
+    const dep = await chainDeposit(OWNER, 'USDT', 200n * USDT);
+    await credit(OWNER, 'ANTS', 1_000_000n * ANTS);
+    await rejects(moveLiquidity('someone-else', listingId, { direction: 'in', asset: 'USDT', amount: '1' }, pool), 404);
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'TON', amount: '1' }, pool), 400, /ANTS or USDT/);
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'USDT', amount: '201', depositId: dep }, pool), 400, /larger/);
+    await moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'USDT', amount: '200', depositId: dep }, pool);
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'USDT', amount: '1', depositId: dep }, pool), 409, /already backs/);
+    const other = await chainDeposit('stranger', 'USDT', 5n * USDT);
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'USDT', amount: '1', depositId: other }, pool), 400, /not one of your/);
+    const v = await moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'ANTS', amount: '1000000' }, pool);
+    assert.ok(v && 'ownerBalances' in v);
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'ANTS', amount: '1' }, pool), 400, /too low/);
+    assert.equal(await held('USDT'), 200n * USDT);
+    assert.equal(await held('ANTS'), 1_000_000n * ANTS);
+
+    const pub = await liquidityView(listingId, pool);
+    assert.ok(pub);
+    assert.ok(!('ownerBalances' in pub), 'the public view has no owner details');
+    assert.equal(pub.moves.length, 2);
+    const usdtMove = pub.moves.find((x) => x.asset === 'USDT')!;
+    assert.equal(usdtMove.amount, '200');
+    assert.match(usdtMove.proofUrl!, /^https:\/\/tonscan\.org\/tx\//);
+    assert.deepEqual(
+      pub.balances.map((b) => [b.asset, b.total]),
+      [
+        ['ANTS', '1000000'],
+        ['USDT', '200'],
+      ],
+    );
+    await healthy();
+  });
+
+  test('the bot quotes the market from the project account, not the exchange bot account', async () => {
+    await mmUpdate(M, { enabled: true, priceSource: 'manual', manualPrice: '0.001', orderSize: '5000', levels: 3, bidBudgetQuote: '1000', askBudgetBase: '1000000' }, ADMIN, pool);
+    // use the live price function in the ticks below
+    await pool.query(`UPDATE mm_markets SET price_source = 'stonfi' WHERE market = $1`, [M]);
+    await marketMakerTick(pool, priceFn, () => {});
+    const mine = await botOrders();
+    assert.equal(mine.filter((o) => o.side === 'buy').length, 3);
+    assert.equal(mine.filter((o) => o.side === 'sell').length, 3);
+    assert.equal((await botOrders('market_maker')).length, 0);
+    assert.equal((await botBalances(pool)).size, 0, 'the exchange bot account is untouched');
+
+    // a user sells to the project account
+    await credit('seller', 'ANTS', 20_000n * ANTS);
+    await placeOrder({ owner: { type: 'user', id: 'seller' }, market: M, side: 'sell', type: 'market', baseQty: 5000n * ANTS }, pool);
+    assert.ok((await getBalance(userAccount('seller', 'USDT'), pool)) > 0n, 'the seller got USDT');
+    assert.ok((await held('ANTS')) > 1_000_000n * ANTS);
+    await healthy();
+  });
+
+  test('daily buy limit pauses the bids once reached', async () => {
+    await setupLiquidity(listingId, { dailyBuyCapQuote: '1' }, ADMIN, pool);
+    const s = await tick();
+    assert.equal(s.state, 'quoting');
+    assert.match(s.message || '', /daily buy limit/);
+    assert.equal((await botOrders()).filter((o) => o.side === 'buy').length, 0);
+    assert.ok((await botOrders()).filter((o) => o.side === 'sell').length > 0);
+    await setupLiquidity(listingId, { dailyBuyCapQuote: '0' }, ADMIN, pool);
+    await tick();
+    assert.ok((await botOrders()).filter((o) => o.side === 'buy').length > 0);
+  });
+
+  test('the USDT reserve cannot be taken out while the market runs', async () => {
+    const quote = await held('USDT');
+    const free = quote - 50n * USDT;
+    const tooMuch = Number(free + 1n) / 1e6;
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'USDT', amount: tooMuch.toFixed(6) }, pool), 409, /reserve/);
+    await moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'USDT', amount: '10' }, pool);
+    assert.equal(await held('USDT'), quote - 10n * USDT);
+    // tokens are not reserved
+    await moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'ANTS', amount: '1000' }, pool);
+    await healthy();
+  });
+
+  test('exit: sell-only notice (bot only buys), can be called off, then everything can come out', async () => {
+    await tick();
+    const v = await setExit(OWNER, listingId, true, pool);
+    assert.equal(v?.phase, 'sell_only');
+    await rejects(setExit(OWNER, listingId, true, pool), 409);
+    const s = await tick();
+    assert.match(s.message || '', /sell only/);
+    const o = await botOrders();
+    assert.ok(o.length > 0 && o.every((x) => x.side === 'buy'), 'only buy orders while the exit runs');
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'USDT', amount: '200' }, pool), 409, /reserve/);
+
+    await setExit(OWNER, listingId, false, pool);
+    await tick();
+    assert.ok((await botOrders()).some((x) => x.side === 'sell'), 'asks come back after calling it off');
+
+    await setExit(OWNER, listingId, true, pool);
+    const later = new Date(Date.now() + 8 * 86400_000);
+    const done = await tick(later);
+    assert.equal(done.state, 'exit_done');
+    assert.equal((await botOrders()).length, 0);
+    await pool.query(`UPDATE project_liquidity SET sell_only_until = now() - interval '1 minute' WHERE market = $1`, [M]);
+    const all = await liquidityView(listingId, pool, { owner: true });
+    assert.equal(all?.phase, 'exited');
+    const usdt = await held('USDT');
+    await moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'USDT', amount: (Number(usdt) / 1e6).toFixed(6) }, pool);
+    assert.equal(await held('USDT'), 0n);
+    await healthy();
+  });
+});

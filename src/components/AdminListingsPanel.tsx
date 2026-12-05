@@ -293,6 +293,114 @@ function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onCha
         </div>
       )}
 
+      {l.status === 'approved' && l.market && <LiquiditySetup l={l} fa={fa} onChanged={onChanged} />}
+
+      {err && <div className="rounded-md border border-rose-500/40 bg-rose-500/10 p-2 text-rose-200">{err}</div>}
+    </div>
+  );
+}
+
+interface LiquiditySummary {
+  reserveQuote: string;
+  dailyBuyCapQuote: string;
+  skewMaxBps: number;
+  exitNoticeDays: number;
+  phase: 'active' | 'sell_only' | 'exited';
+  botOn: boolean;
+  balances: { asset: string; total: string }[];
+}
+
+/** Admin: give an approved project its own liquidity account and set its user-protection rules. */
+function LiquiditySetup({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onChanged: (msg: string) => void }) {
+  const [cur, setCur] = useState<LiquiditySummary | null>(null);
+  const [reserve, setReserve] = useState('0');
+  const [cap, setCap] = useState('0');
+  const [skew, setSkew] = useState('0');
+  const [days, setDays] = useState('7');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    fetch(`/api/listings/${encodeURIComponent(l.id)}/liquidity`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { liquidity?: LiquiditySummary } | null) => {
+        if (!d?.liquidity) return;
+        setCur(d.liquidity);
+        setReserve(d.liquidity.reserveQuote);
+        setCap(d.liquidity.dailyBuyCapQuote);
+        setSkew(String(d.liquidity.skewMaxBps));
+        setDays(String(d.liquidity.exitNoticeDays));
+      })
+      .catch(() => {});
+  }, [l.id]);
+
+  const save = async (reopen = false) => {
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await authedPost<{ liquidity: LiquiditySummary }>(`/api/admin/listings/${l.id}/liquidity`, {
+        reserveQuote: reserve || '0',
+        dailyBuyCapQuote: cap || '0',
+        skewMaxBps: Number(skew || 0),
+        exitNoticeDays: Number(days || 7),
+        reopen,
+      });
+      if (!r.ok) throw new Error(r.data.error || 'Failed');
+      setCur(r.data.liquidity);
+      onChanged(
+        cur
+          ? fa
+            ? 'قوانین حساب نقدینگی ذخیره شد.'
+            : 'Liquidity rules saved.'
+          : fa
+            ? `حساب نقدینگی ${l.symbol} ساخته شد. ربات بازارساز این بازار حالا از این حساب کار می‌کند (خاموش). در پنل بازارساز اندازه سفارش و بودجه را بدهید و روشن کنید.`
+            : `${l.symbol} liquidity account created. The market's bot now trades from it (off). Set size and budgets in the market-maker panel and switch it on.`,
+      );
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2 border-t border-slate-800 pt-3">
+      <div className="text-slate-300 font-semibold">
+        {fa ? 'حساب نقدینگی پروژه' : 'Project liquidity account'}
+        {cur && (
+          <span className="ms-2 font-normal text-slate-400" dir="ltr">
+            {cur.balances.map((b) => `${b.total} ${b.asset}`).join(' · ')} · {cur.phase} · {cur.botOn ? 'bot on' : 'bot off'}
+          </span>
+        )}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <label>
+          <span className="block mb-1 text-slate-400">{fa ? `ذخیره حداقل (${l.quote})` : `Minimum reserve (${l.quote})`}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={reserve} onChange={(e) => setReserve(e.target.value)} />
+        </label>
+        <label>
+          <span className="block mb-1 text-slate-400">{fa ? `سقف خرید روزانه ربات (${l.quote}) — ۰ بدون سقف` : `Daily bot buy cap (${l.quote}) — 0 none`}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={cap} onChange={(e) => setCap(e.target.value)} />
+        </label>
+        <label>
+          <span className="block mb-1 text-slate-400">{fa ? 'حداکثر چرخش قیمت با موجودی (bps) — ۰ خاموش' : 'Max inventory lean (bps) — 0 off'}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={skew} onChange={(e) => setSkew(e.target.value)} />
+        </label>
+        <label>
+          <span className="block mb-1 text-slate-400">{fa ? 'مهلت خروج (روز)' : 'Exit notice (days)'}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={days} onChange={(e) => setDays(e.target.value)} />
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => save(false)} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
+          {cur ? (fa ? 'ذخیره قوانین' : 'Save rules') : fa ? 'ساخت حساب نقدینگی' : 'Create liquidity account'}
+        </button>
+        {cur?.phase === 'exited' && (
+          <button type="button" disabled={busy} onClick={() => save(true)} className={`${btn} bg-slate-700 hover:bg-slate-600`}>
+            {fa ? 'باز کردن دوباره حساب' : 'Reopen the account'}
+          </button>
+        )}
+      </div>
       {err && <div className="rounded-md border border-rose-500/40 bg-rose-500/10 p-2 text-rose-200">{err}</div>}
     </div>
   );

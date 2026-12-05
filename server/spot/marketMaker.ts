@@ -42,6 +42,10 @@ import { livePrice } from './oracle.ts';
 import { backgroundIntervalMs, sleepUntilNextSlot } from '../schedule.ts';
 
 export const MM_OWNER: Owner = { type: 'system', id: 'market_maker' };
+/** Ledger owner the bot quotes a market from: the exchange's own account or a project's liquidity account. */
+export const mmOwner = (id: string = MM_OWNER.id): Owner => ({ type: 'system', id });
+/** SQL condition for "an order or balance of any bot account" (columns owner_type / owner_id). */
+const BOT_OWNERS_SQL = `owner_type = 'system' AND (owner_id = 'market_maker' OR owner_id LIKE 'pl:%')`;
 /** Without a fresh price for this long the bot pulls its orders. */
 export const STALE_MS = 5 * 60_000;
 /** A price that jumped more than max_jump_bps must be seen this many ticks in a row. */
@@ -59,6 +63,8 @@ export type PriceSource = 'stonfi' | 'amm' | 'manual';
 
 export interface MmConfig {
   market: string;
+  /** Ledger owner id the bot quotes from ('market_maker' or a project account 'pl:<id>'). */
+  ownerId: string;
   enabled: boolean;
   priceSource: PriceSource;
   manualPrice: bigint | null;
@@ -88,6 +94,7 @@ export interface MmStatus {
 }
 
 export const DEFAULT_CONFIG: Omit<MmConfig, 'market'> = {
+  ownerId: MM_OWNER.id,
   enabled: false,
   priceSource: 'stonfi',
   manualPrice: null,
@@ -201,12 +208,13 @@ export function buildLadder(
 /* storage                                                                                    */
 /* ------------------------------------------------------------------------------------------ */
 
-const CFG_COLS = `market, enabled, price_source, manual_price::text, spread_bps, level_step_bps, levels, order_size::text,
+const CFG_COLS = `market, owner_id, enabled, price_source, manual_price::text, spread_bps, level_step_bps, levels, order_size::text,
   bid_budget_quote::text, ask_budget_base::text, max_base_inventory::text, min_base_inventory::text, requote_bps, max_jump_bps,
   updated_by, updated_at`;
 
 interface CfgRow {
   market: string;
+  owner_id: string;
   enabled: boolean;
   price_source: PriceSource;
   manual_price: string | null;
@@ -226,6 +234,7 @@ interface CfgRow {
 
 const toConfig = (r: CfgRow): MmConfig => ({
   market: r.market,
+  ownerId: r.owner_id,
   enabled: r.enabled,
   priceSource: r.price_source,
   manualPrice: r.manual_price ? BigInt(r.manual_price) : null,
@@ -304,11 +313,14 @@ async function saveStatus(db: pg.Pool, s: MmStatus) {
 }
 
 /** The bot's balances: available and locked (in orders) per asset. */
-export async function botBalances(db: pg.Pool | pg.PoolClient): Promise<Map<string, { available: bigint; locked: bigint }>> {
+export async function botBalances(
+  db: pg.Pool | pg.PoolClient,
+  ownerId: string = MM_OWNER.id,
+): Promise<Map<string, { available: bigint; locked: bigint }>> {
   const r = await db.query<{ asset: string; kind: string; balance: string }>(
     `SELECT asset, kind, balance::text FROM accounts
       WHERE owner_type = $1 AND owner_id = $2 AND (kind = 'available' OR (kind = 'locked' AND sub = 'spot'))`,
-    [MM_OWNER.type, MM_OWNER.id],
+    ['system', ownerId],
   );
   const out = new Map<string, { available: bigint; locked: bigint }>();
   for (const row of r.rows) {
@@ -353,7 +365,7 @@ async function cancelMine(db: pg.Pool, orders: OrderRow[], reason: string): Prom
   let n = 0;
   for (const o of orders) {
     try {
-      await cancelOrder(MM_OWNER, o.public_id, db, reason, 'system:market_maker');
+      await cancelOrder(mmOwner(o.owner_id), o.public_id, db, reason, `system:${o.owner_id}`);
       n++;
     } catch (err) {
       // already filled / cancelled in the meantime: nothing to do
@@ -363,7 +375,68 @@ async function cancelMine(db: pg.Pool, orders: OrderRow[], reason: string): Prom
   return n;
 }
 
-const liveOrders = (db: pg.Pool, market: string) => listOwnerOrders(MM_OWNER, { market, live: true, limit: 500 }, db);
+const liveOrders = (db: pg.Pool, market: string, ownerId: string = MM_OWNER.id) =>
+  listOwnerOrders(mmOwner(ownerId), { market, live: true, limit: 500 }, db);
+
+/** Bot accounts other than `ownerId` that still have orders in this market (e.g. after the account changed). */
+async function otherBotOwners(db: pg.Pool, market: string, ownerId: string): Promise<string[]> {
+  const r = await db.query<{ owner_id: string }>(
+    `SELECT DISTINCT owner_id FROM orders WHERE ${BOT_OWNERS_SQL} AND market = $1 AND owner_id <> $2
+        AND status IN ('open', 'partially_filled')`,
+    [market, ownerId],
+  );
+  return r.rows.map((x) => x.owner_id);
+}
+
+/** Project liquidity rules for a market, if the market trades from a project account. */
+export interface ProjectRules {
+  accountId: string;
+  dailyBuyCapQuote: bigint;
+  skewMaxBps: number;
+  sellOnlyUntil: Date | null;
+}
+
+export async function loadProjectRules(db: pg.Pool | pg.PoolClient, market: string): Promise<ProjectRules | null> {
+  const r = await db.query<{ account_id: string; daily_buy_cap_quote: string; skew_max_bps: number; sell_only_until: Date | null }>(
+    `SELECT account_id, daily_buy_cap_quote::text, skew_max_bps, sell_only_until FROM project_liquidity WHERE market = $1`,
+    [market],
+  );
+  const x = r.rows[0];
+  if (!x) return null;
+  return {
+    accountId: x.account_id,
+    dailyBuyCapQuote: BigInt(x.daily_buy_cap_quote),
+    skewMaxBps: x.skew_max_bps,
+    sellOnlyUntil: x.sell_only_until,
+  };
+}
+
+/** Quote the account spent on buys in this market in the 24 hours before `now` (bot orders are always makers). */
+export async function boughtLast24h(db: pg.Pool | pg.PoolClient, market: string, ownerId: string, now = new Date()): Promise<bigint> {
+  const r = await db.query<{ spent: string }>(
+    `SELECT COALESCE(SUM(t.quote_amount), 0)::text AS spent
+       FROM trades t JOIN orders o ON o.id = t.maker_order_id
+      WHERE t.market = $1 AND o.owner_type = 'system' AND o.owner_id = $2 AND o.side = 'buy'
+        AND t.created_at > $3::timestamptz - interval '24 hours'`,
+    [market, ownerId, now],
+  );
+  return BigInt(r.rows[0].spent);
+}
+
+/**
+ * Inventory lean: shifts the price down when the account holds mostly token and up when it holds mostly
+ * quote, linearly, at most skewMaxBps (all token = -max, half/half = 0, all quote = +max).
+ */
+export function skewPrice(price: bigint, baseHeld: bigint, quoteHeld: bigint, baseDecimals: number, skewMaxBps: number): bigint {
+  if (skewMaxBps <= 0 || price <= 0n) return price;
+  const baseValue = (baseHeld * price) / pow10(baseDecimals);
+  const total = baseValue + quoteHeld;
+  if (total <= 0n) return price;
+  // share of value in token, in 1/10000; shift = max * (5000 - share) / 5000
+  const share = (baseValue * 10000n) / total;
+  const shift = (BigInt(skewMaxBps) * (5000n - share)) / 5000n;
+  return (price * (10000n + shift)) / 10000n;
+}
 const remaining = (o: OrderRow) => BigInt(o.base_qty!) - BigInt(o.filled_base);
 
 /**
@@ -377,7 +450,14 @@ export async function runMarket(
   priceFn: PriceFn = defaultPriceFn,
   now = new Date(),
 ): Promise<MmStatus> {
-  const live = await liveOrders(db, m.symbol);
+  const ownerId = cfg?.ownerId ?? MM_OWNER.id;
+  const owner = mmOwner(ownerId);
+  // orders left by another bot account (the market moved to a project account, or back): take them down
+  for (const other of await otherBotOwners(db, m.symbol, ownerId)) {
+    await cancelMine(db, await liveOrders(db, m.symbol, other), 'mm_owner_changed');
+  }
+  const live = await liveOrders(db, m.symbol, ownerId);
+  const project = ownerId === MM_OWNER.id ? null : await loadProjectRules(db, m.symbol);
   const base: MmStatus = {
     market: m.symbol,
     state: 'off',
@@ -399,6 +479,11 @@ export async function runMarket(
 
   if (!cfg?.enabled) return pull('off', null);
   if (m.status !== 'active') return pull('market_closed', `market is ${m.status}`);
+  if (ownerId !== MM_OWNER.id && project?.accountId !== ownerId) return pull('error', 'project account is not set up for this market');
+  if (project?.sellOnlyUntil && project.sellOnlyUntil.getTime() <= now.getTime()) {
+    return pull('exit_done', 'the project left: its exit notice has ended');
+  }
+  const sellOnly = Boolean(project?.sellOnlyUntil);
 
   // 1. reference price
   let price: bigint;
@@ -437,29 +522,41 @@ export async function runMarket(
   base.refPrice = price;
   base.refAt = now;
 
-  // 3. the ladder stays where it is until the price moved more than requote_bps
-  let quoted = prev?.quotedPrice ?? null;
-  if (!quoted || cfg.priceSource === 'manual' || movedMore(price, quoted, cfg.requoteBps)) quoted = price;
-  base.quotedPrice = quoted;
-
-  // 4. budgets from what the bot really holds
-  const bal = await botBalances(db);
+  // 3. what the account really holds
+  const bal = await botBalances(db, ownerId);
   const qb = bal.get(m.quote_asset) || { available: 0n, locked: 0n };
   const bb = bal.get(m.base_asset) || { available: 0n, locked: 0n };
+  const baseHeld = bb.available + bb.locked;
+
+  // 4. the ladder stays where it is until the (leaned) price moved more than requote_bps
+  const target = project ? skewPrice(price, baseHeld, qb.available + qb.locked, m.base_decimals, project.skewMaxBps) : price;
+  let quoted = prev?.quotedPrice ?? null;
+  if (!quoted || cfg.priceSource === 'manual' || movedMore(target, quoted, cfg.requoteBps)) quoted = target;
+  base.quotedPrice = quoted;
+
+  // 5. budgets
+  const preNotes: string[] = [];
   const lockedHere = (side: Side) => live.filter((o) => o.side === side).reduce((s, o) => s + BigInt(o.locked_remaining), 0n);
   const budget = {
     quote: minB(cfg.bidBudgetQuote, qb.available + lockedHere('buy')),
     base: minB(cfg.askBudgetBase, bb.available + lockedHere('sell')),
   };
-  const baseHeld = bb.available + bb.locked;
+  if (project && project.dailyBuyCapQuote > 0n) {
+    const spent = await boughtLast24h(db, m.symbol, ownerId, now);
+    const left = project.dailyBuyCapQuote > spent ? project.dailyBuyCapQuote - spent : 0n;
+    if (left < budget.quote) budget.quote = left;
+    if (left === 0n) preNotes.push('bids paused: daily buy limit reached');
+  }
   const allow = {
     bids: cfg.maxBaseInventory === 0n || baseHeld < cfg.maxBaseInventory,
-    asks: baseHeld > cfg.minBaseInventory,
+    asks: !sellOnly && baseHeld > cfg.minBaseInventory,
   };
+  if (sellOnly) preNotes.push(`sell only until ${project!.sellOnlyUntil!.toISOString()}: the bot only buys`);
   const ladder = buildLadder(m, cfg, quoted, budget, allow);
+  if (sellOnly) ladder.notes = ladder.notes.filter((n) => !n.startsWith('asks paused'));
   const wanted = [...ladder.bids, ...ladder.asks];
 
-  // 5. keep orders that are still on the ladder (and at least half full), cancel the rest
+  // 6. keep orders that are still on the ladder (and at least half full), cancel the rest
   const key = (side: string, p: bigint | string) => `${side}:${p}`;
   const want = new Map(wanted.map((l) => [key(l.side, l.price), l]));
   const keep = new Set<string>();
@@ -472,15 +569,15 @@ export async function runMarket(
   }
   await cancelMine(db, stale, 'mm_requote');
 
-  // 6. place what is missing, nearest levels first
-  const notes = [...ladder.notes];
+  // 7. place what is missing, nearest levels first
+  const notes = [...preNotes, ...ladder.notes];
   let skipped = 0;
   const closed = new Set<Side>();
   const order = [...wanted].sort((a, b) => Number(absDiff(a.price, quoted) - absDiff(b.price, quoted)));
   for (const l of order) {
     if (keep.has(key(l.side, l.price)) || closed.has(l.side)) continue;
     try {
-      await placeOrder({ owner: MM_OWNER, market: m.symbol, side: l.side, type: 'limit', tif: 'POST_ONLY', price: l.price, baseQty: l.qty }, db);
+      await placeOrder({ owner, market: m.symbol, side: l.side, type: 'limit', tif: 'POST_ONLY', price: l.price, baseQty: l.qty }, db);
     } catch (err) {
       if (err instanceof SpotError && err.status === 409 && /Post-only/i.test(err.message)) {
         skipped++; // a user order or the pool is already at this price: the bot never takes it
@@ -497,7 +594,7 @@ export async function runMarket(
   }
   if (skipped) notes.push(`${skipped} level(s) skipped: they would have traded with a user order or the pool`);
 
-  const after = await liveOrders(db, m.symbol);
+  const after = await liveOrders(db, m.symbol, ownerId);
   const s: MmStatus = {
     ...base,
     state: 'quoting',
@@ -531,8 +628,7 @@ export async function acquireLease(db: pg.Pool, holder: string, leaseMs: number,
 export async function marketMakerTick(db: pg.Pool, priceFn: PriceFn = defaultPriceFn, log: (m: string) => void = console.log) {
   const [markets, cfgs, statuses] = await Promise.all([listMarkets(db, true), loadConfigs(db), loadStatuses(db)]);
   const withOrders = await db.query<{ market: string }>(
-    `SELECT DISTINCT market FROM orders WHERE owner_type = $1 AND owner_id = $2 AND status IN ('open', 'partially_filled')`,
-    [MM_OWNER.type, MM_OWNER.id],
+    `SELECT DISTINCT market FROM orders WHERE ${BOT_OWNERS_SQL} AND status IN ('open', 'partially_filled')`,
   );
   const touched = new Set([...cfgs.keys(), ...withOrders.rows.map((r) => r.market)]);
   const results: MmStatus[] = [];
@@ -565,8 +661,7 @@ export async function marketMakerTick(db: pg.Pool, priceFn: PriceFn = defaultPri
 export async function mmHasWork(db: pg.Pool): Promise<boolean> {
   const r = await db.query<{ busy: boolean }>(
     `SELECT EXISTS (SELECT 1 FROM mm_markets WHERE enabled)
-         OR EXISTS (SELECT 1 FROM orders WHERE owner_type = $1 AND owner_id = $2 AND status IN ('open', 'partially_filled')) AS busy`,
-    [MM_OWNER.type, MM_OWNER.id],
+         OR EXISTS (SELECT 1 FROM orders WHERE ${BOT_OWNERS_SQL} AND status IN ('open', 'partially_filled')) AS busy`,
   );
   return Boolean(r.rows[0]?.busy);
 }
@@ -639,6 +734,7 @@ function intIn(value: unknown, lo: number, hi: number, field: string): number {
 }
 
 const cfgView = (c: MmConfig) => ({
+  ownerId: c.ownerId,
   enabled: c.enabled,
   priceSource: c.priceSource,
   manualPrice: c.manualPrice?.toString() ?? null,
@@ -777,19 +873,18 @@ export async function mmUpdate(symbol: string, patch: Record<string, unknown>, a
     ],
   );
   // switching off takes the orders down right away instead of at the next bot pass
-  if (!next.enabled) await cancelMine(db, await liveOrders(db, symbol), 'mm_off');
+  if (!next.enabled) await cancelMine(db, await liveOrders(db, symbol, next.ownerId), 'mm_off');
   return mmOverview(db);
 }
 
 /** Emergency stop: every market off and every bot order cancelled now. */
 export async function mmStopAll(adminUid: string, db: pg.Pool = getPool()) {
   await db.query(`UPDATE mm_markets SET enabled = false, updated_by = $1, updated_at = now() WHERE enabled`, [adminUid]);
-  const r = await db.query<{ market: string }>(
-    `SELECT DISTINCT market FROM orders WHERE owner_type = $1 AND owner_id = $2 AND status IN ('open', 'partially_filled')`,
-    [MM_OWNER.type, MM_OWNER.id],
+  const r = await db.query<{ market: string; owner_id: string }>(
+    `SELECT DISTINCT market, owner_id FROM orders WHERE ${BOT_OWNERS_SQL} AND status IN ('open', 'partially_filled')`,
   );
   let cancelled = 0;
-  for (const { market } of r.rows) cancelled += await cancelMine(db, await liveOrders(db, market), 'mm_stop');
+  for (const { market, owner_id } of r.rows) cancelled += await cancelMine(db, await liveOrders(db, market, owner_id), 'mm_stop');
   return { cancelled, overview: await mmOverview(db) };
 }
 
