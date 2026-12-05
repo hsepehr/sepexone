@@ -22,6 +22,8 @@ import type { NavSection } from '../types/exchange';
 import { Avatar, GoogleIcon, pick, shortAddr, TelegramIcon, TonIcon, EvmIcon } from './account/AccountBits';
 import { SignInButtons, useAccountActions, WalletRow } from './account/AccountSheet';
 import { OrderlyKeyCard } from './account/OrderlyKeyCard';
+import { KycCard } from './account/KycCard';
+import { PayoutCard } from './account/PayoutCard';
 
 function fmt(n: number, max = 4) {
   return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: max }) : '0';
@@ -450,6 +452,9 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
           </Card>
 
           {accountKind === 'member' && <WalletLinksCard />}
+
+          {accountKind === 'member' && <KycCard />}
+          {accountKind === 'member' && <PayoutCard />}
 
           {evmAddress && (
             <section className="rounded-2xl bg-[#111827] border border-slate-800">

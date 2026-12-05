@@ -16,6 +16,7 @@ import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { getBalance, LedgerError, postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
+import { assertCanSendOut } from '../kyc/kyc.ts';
 
 export const CONFIRM_TTL_MS = 5 * 60 * 1000;
 export const NOTE_MAX = 140;
@@ -112,7 +113,7 @@ export function maskName(name: string): string {
   return `${s.slice(0, 2).join('')}***${s[s.length - 1]}`;
 }
 
-function labelOf(u: DirectoryUser): string {
+export function labelOf(u: DirectoryUser): string {
   const name = (u.displayName || '').trim() || (u.email || '').split('@')[0] || '';
   return maskName(name || 'User');
 }
@@ -222,6 +223,7 @@ export function readToken(secret: string, token: unknown, uid: string, now = Dat
 /* ------------------------------------------------------------------ */
 
 async function checkLimits(db: Db, uid: string, assetCode: string, amount: bigint) {
+  await assertCanSendOut(db, uid, (status, msg) => new TransferError(status, msg));
   const { global, assets } = await loadSettings(db);
   if (!global.enabled) throw new TransferError(400, 'Internal transfers are not enabled yet');
   const asset = assets.find((a) => a.asset === assetCode);
@@ -230,7 +232,7 @@ async function checkLimits(db: Db, uid: string, assetCode: string, amount: bigin
   if (amount < BigInt(asset.min_amount)) throw new TransferError(400, 'Amount is below the minimum transfer');
   const used = await db.query<{ total: string; n: string }>(
     `SELECT coalesce(sum(amount) FILTER (WHERE asset = $2), 0)::text AS total, count(*)::text AS n
-       FROM internal_transfers WHERE from_uid = $1 AND created_at > now() - interval '24 hours'`,
+       FROM internal_transfers WHERE from_uid = $1 AND created_at > now() - interval '24 hours' AND payout_batch IS NULL`,
     [uid, assetCode],
   );
   if (Number(used.rows[0].n) >= global.max_per_day) throw new TransferError(400, 'Daily number of transfers reached');
@@ -406,7 +408,7 @@ export async function listTransfers(uid: string, limit = 50, pool: pg.Pool = get
 export async function usage(uid: string, pool: pg.Pool = getPool()) {
   const r = await pool.query<{ asset: string; total: string; n: string }>(
     `SELECT asset, sum(amount)::text AS total, count(*)::text AS n FROM internal_transfers
-      WHERE from_uid = $1 AND created_at > now() - interval '24 hours' GROUP BY asset`,
+      WHERE from_uid = $1 AND created_at > now() - interval '24 hours' AND payout_batch IS NULL GROUP BY asset`,
     [uid],
   );
   return {

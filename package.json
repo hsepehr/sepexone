@@ -26,7 +26,8 @@
     "test:oracle": "tsx --test server/spot/oracle.test.ts",
     "test:listings": "tsx --test server/listings/listings.test.ts",
     "test:liquidity": "tsx --test server/listings/liquidity.test.ts",
-    "test:server": "tsx --test --test-concurrency=1 server/ledger/ledger.test.ts server/payments/payments.test.ts server/payments/bsc.test.ts server/spot/spot.test.ts server/spot/amm.test.ts server/spot/marketMaker.test.ts server/spot/listing.test.ts server/spot/oracle.test.ts server/transfers/transfers.test.ts server/staking/rewards.test.ts server/listings/listings.test.ts server/listings/liquidity.test.ts server/auth/telegramAuth.test.ts"
+    "test:payouts": "tsx --test server/transfers/payouts.test.ts",
+    "test:server": "tsx --test --test-concurrency=1 server/ledger/ledger.test.ts server/payments/payments.test.ts server/payments/bsc.test.ts server/spot/spot.test.ts server/spot/amm.test.ts server/spot/marketMaker.test.ts server/spot/listing.test.ts server/spot/oracle.test.ts server/transfers/transfers.test.ts server/staking/rewards.test.ts server/listings/listings.test.ts server/listings/liquidity.test.ts server/transfers/payouts.test.ts server/auth/telegramAuth.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
