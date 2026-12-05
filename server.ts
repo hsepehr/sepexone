@@ -7,7 +7,7 @@ import { Address, beginCell, Cell, toNano } from '@ton/core';
 import { JVault, ToncenterProvider, fromUnits as jvaultFromUnits, toTonConnectRequest, toUnits as jvaultToUnits } from '@jvault/sdk';
 import express, { type Request, type Response } from 'express';
 import { cert, getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp, type AppOptions } from 'firebase-admin/app';
-import { FieldValue, getFirestore as getAdminFirestore, type Firestore as AdminFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore as getAdminFirestore, type Firestore as AdminFirestore, type QueryDocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import { registerSecureRoutes } from './server/secureRoutes.ts';
 import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
 import { registerPaymentRoutes } from './server/payments/routes.ts';
@@ -2090,7 +2090,7 @@ export async function createApp() {
       const configRef = adminDb.doc('staking_config/main');
       const epochRef = adminDb.doc(`staking_epochs/${epochId}`);
 
-      const result = await adminDb.runTransaction(async (tx) => {
+      const result = await adminDb.runTransaction(async (tx: Transaction) => {
         const [configSnap, epochSnap] = await Promise.all([tx.get(configRef), tx.get(epochRef)]);
         if (epochSnap.exists) {
           return {
@@ -2116,8 +2116,8 @@ export async function createApp() {
         const positionsQuery = adminDb.collection('staking_positions').where('status', '==', 'active');
         const positionsSnap = await tx.get(positionsQuery);
 
-        const activeDocs = positionsSnap.docs.filter((d) => Number(d.data().effectivePower || 0) > 0);
-        const totalPower = activeDocs.reduce((sum, d) => sum + Number(d.data().effectivePower || 0), 0);
+        const activeDocs = positionsSnap.docs.filter((d: QueryDocumentSnapshot) => Number(d.data().effectivePower || 0) > 0);
+        const totalPower = activeDocs.reduce((sum: number, d: QueryDocumentSnapshot) => sum + Number(d.data().effectivePower || 0), 0);
 
         if (activeDocs.length === 0 || totalPower <= 0) {
           return {

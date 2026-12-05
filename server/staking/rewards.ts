@@ -15,7 +15,7 @@
  * makes the ledger post happen at most once.
  */
 import crypto from 'node:crypto';
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore, type QueryDocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import type pg from 'pg';
 import { getBalance, postTransaction, SYSTEM, toLedgerError, userAccount } from '../ledger/ledger.ts';
 
@@ -129,12 +129,12 @@ export function firestoreRewardStore(db: Db): RewardStore {
     async positionsWithUnpaid() {
       const snap = await db.collection('staking_positions').where('accruedRewardPaisa', '>', 0).get();
       return snap.docs
-        .filter((d) => round6(Number(d.data().accruedRewardPaisa || 0) - Number(d.data().claimedRewardPaisa || 0)) > 0)
-        .map((d) => d.id);
+        .filter((d: QueryDocumentSnapshot) => round6(Number(d.data().accruedRewardPaisa || 0) - Number(d.data().claimedRewardPaisa || 0)) > 0)
+        .map((d: QueryDocumentSnapshot) => d.id);
     },
     async reserve(positionId, creditId) {
       const posRef = db.doc(`staking_positions/${positionId}`);
-      return db.runTransaction(async (tx) => {
+      return db.runTransaction(async (tx: Transaction) => {
         const [posSnap, pendingSnap] = await Promise.all([
           tx.get(posRef),
           tx.get(db.collection('staking_withdrawals').where('positionId', '==', positionId).where('status', '==', 'pending')),
@@ -143,8 +143,8 @@ export function firestoreRewardStore(db: Db): RewardStore {
         if (!posSnap.exists || !p?.uid) return null;
         // Reward withdrawals requested under the old manual flow are still paid by an admin.
         const legacyPending = pendingSnap.docs
-          .filter((d) => d.data().kind === 'reward')
-          .reduce((s, d) => s + Number(d.data().grossAmountPaisa ?? d.data().amountPaisa ?? 0), 0);
+          .filter((d: QueryDocumentSnapshot) => d.data().kind === 'reward')
+          .reduce((s: number, d: QueryDocumentSnapshot) => s + Number(d.data().grossAmountPaisa ?? d.data().amountPaisa ?? 0), 0);
         const claimed = Number(p.claimedRewardPaisa || 0);
         const owed = round6(Number(p.accruedRewardPaisa || 0) - claimed - legacyPending);
         if (owed < 0.000001) return null;
@@ -167,7 +167,7 @@ export function firestoreRewardStore(db: Db): RewardStore {
     },
     async pendingCredits() {
       const snap = await db.collection('staking_reward_credits').where('status', '==', 'pending').get();
-      return snap.docs.map((d) => {
+      return snap.docs.map((d: QueryDocumentSnapshot) => {
         const x = d.data();
         return { id: d.id, uid: String(x.uid), positionId: String(x.positionId), amountPaisa: Number(x.amountPaisa) };
       });
@@ -181,7 +181,7 @@ export function firestoreRewardStore(db: Db): RewardStore {
     },
     async revert(creditId, reason) {
       const ref = db.doc(`staking_reward_credits/${creditId}`);
-      await db.runTransaction(async (tx) => {
+      await db.runTransaction(async (tx: Transaction) => {
         const snap = await tx.get(ref);
         const c = snap.data();
         if (!snap.exists || !c || c.status !== 'pending') return;
@@ -199,6 +199,6 @@ export function firestoreRewardStore(db: Db): RewardStore {
 export async function totalOwedPaisa(db: Db): Promise<number> {
   const snap = await db.collection('staking_positions').where('accruedRewardPaisa', '>', 0).get();
   return round6(
-    snap.docs.reduce((s, d) => s + Math.max(0, Number(d.data().accruedRewardPaisa || 0) - Number(d.data().claimedRewardPaisa || 0)), 0),
+    snap.docs.reduce((s: number, d: QueryDocumentSnapshot) => s + Math.max(0, Number(d.data().accruedRewardPaisa || 0) - Number(d.data().claimedRewardPaisa || 0)), 0),
   );
 }
