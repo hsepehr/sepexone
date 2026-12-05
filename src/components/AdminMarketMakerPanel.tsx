@@ -3,6 +3,7 @@ import { authedGet, authedPatch, authedPost } from '../firebase';
 import { formatUnits } from '../lib/units';
 
 interface MmConfig {
+  ownerId?: string;
   enabled: boolean;
   priceSource: 'stonfi' | 'amm' | 'manual';
   manualPrice: string | null;
@@ -123,6 +124,7 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
       price_jump: L('پرش قیمت، منتظر تأیید', 'price jump, waiting'),
       market_closed: L('بازار بسته است', 'market closed'),
       error: L('خطا', 'error'),
+      exit_done: L('پروژه خارج شد، ربات متوقف', 'project left, bot stopped'),
     })[s] || s;
 
   const assets = Array.from(new Set((ov?.markets || []).flatMap((m) => [m.base, m.quote])));
@@ -247,6 +249,14 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
               <Info k={L('سفارش‌های باز (خرید / فروش)', 'Open orders (bids / asks)')} v={mk.status ? `${mk.status.bids} / ${mk.status.asks}` : '-'} />
               <Info k={L('آخرین اجرا', 'Last run')} v={mk.status ? new Date(mk.status.updatedAt).toLocaleTimeString() : '-'} />
               {mk.status?.message && <div className="sm:col-span-4 text-[11px] text-amber-400">{mk.status.message}</div>}
+              {mk.config.ownerId && mk.config.ownerId !== 'market_maker' && (
+                <div className="sm:col-span-4 text-[11px] text-sky-300">
+                  {L(
+                    `این بازار از حساب نقدینگی خود پروژه (${mk.config.ownerId}) معامله می‌کند، نه از موجودی ربات صرافی. بودجه‌ها از همان حساب است.`,
+                    `This market trades from the project's own liquidity account (${mk.config.ownerId}), not the exchange bot balance. Budgets come from that account.`,
+                  )}
+                </div>
+              )}
               {mk.marketStatus !== 'active' && (
                 <div className="sm:col-span-4 text-[11px] text-amber-400">{L('این بازار فعال نیست؛ ربات در آن سفارش نمی‌گذارد.', 'This market is not active; the bot will not quote it.')}</div>
               )}

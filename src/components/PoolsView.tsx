@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRightLeft, ExternalLink, Globe, Layers, Plus, Rocket, Send, X } from 'lucide-react';
+import { ArrowRightLeft, ExternalLink, Globe, Layers, Plus, Rocket, Send, ShieldCheck, Wallet, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
 import { t } from '../i18n/translations';
 import type { CustomPool } from '../types/exchange';
 import { checkText, fmtUsd, shortAddr } from './listings/labels';
+import { LiquidityModal, phaseText } from './listings/LiquidityModal';
 import { ProjectApplyModal } from './listings/ProjectApplyModal';
 
 /** An approved project (GET /api/listings). */
@@ -55,11 +56,20 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
   const [mine, setMine] = useState<MyApplication[]>([]);
   const [feeInfo, setFeeInfo] = useState<{ defaultFee: string; feeAsset: string }>({ defaultFee: '0', feeAsset: 'USDT' });
   const [applyOpen, setApplyOpen] = useState(false);
+  // projects that keep their liquidity on the exchange (listing id -> phase)
+  const [liquidity, setLiquidity] = useState<Record<string, 'active' | 'sell_only' | 'exited'>>({});
+  const [liqModal, setLiqModal] = useState<{ id: string; owner: boolean } | null>(null);
 
   const loadProjects = useCallback(() => {
     fetch('/api/listings')
       .then((r) => (r.ok ? r.json() : { listings: [] }))
       .then((d: { listings?: ListedProject[] }) => setProjects(d.listings || []))
+      .catch(() => {});
+    fetch('/api/listings/liquidity')
+      .then((r) => (r.ok ? r.json() : { accounts: [] }))
+      .then((d: { accounts?: { listingId: string; phase: 'active' | 'sell_only' | 'exited' }[] }) =>
+        setLiquidity(Object.fromEntries((d.accounts || []).map((a) => [a.listingId, a.phase]))),
+      )
       .catch(() => {});
     fetch('/api/listings/settings')
       .then((r) => (r.ok ? r.json() : null))
@@ -175,13 +185,26 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
       </div>
 
       {tab === 'curated' && mine.length > 0 && (
-        <MyApplications fa={fa} items={mine} onCancel={cancelApplication} />
+        <MyApplications
+          fa={fa}
+          items={mine}
+          liquidity={liquidity}
+          onCancel={cancelApplication}
+          onManage={(id) => setLiqModal({ id, owner: true })}
+        />
       )}
 
       {tab === 'curated' && projects.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {projects.map((p) => (
-            <ProjectCard key={p.id} p={p} fa={fa} onTrade={onNavigate ? () => onNavigate('spot') : undefined} />
+            <ProjectCard
+              key={p.id}
+              p={p}
+              fa={fa}
+              liquidityPhase={liquidity[p.id]}
+              onLiquidity={() => setLiqModal({ id: p.id, owner: false })}
+              onTrade={onNavigate ? () => onNavigate('spot') : undefined}
+            />
           ))}
         </div>
       )}
@@ -332,6 +355,17 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
           onSubmitted={loadMine}
         />
       )}
+      {liqModal && (
+        <LiquidityModal
+          fa={fa}
+          listingId={liqModal.id}
+          owner={liqModal.owner}
+          onClose={() => {
+            setLiqModal(null);
+            loadProjects();
+          }}
+        />
+      )}
 
       {lpModalPool && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
@@ -400,7 +434,19 @@ function TokenIcon({ url, symbol }: { url: string | null; symbol: string }) {
   );
 }
 
-function ProjectCard({ p, fa, onTrade }: { p: ListedProject; fa: boolean; onTrade?: () => void }) {
+function ProjectCard({
+  p,
+  fa,
+  liquidityPhase,
+  onLiquidity,
+  onTrade,
+}: {
+  p: ListedProject;
+  fa: boolean;
+  liquidityPhase?: 'active' | 'sell_only' | 'exited';
+  onLiquidity: () => void;
+  onTrade?: () => void;
+}) {
   const open = p.marketStatus === 'active';
   return (
     <div className="bg-[#111827] border border-slate-800 rounded-xl p-5 flex flex-col gap-4">
@@ -473,6 +519,24 @@ function ProjectCard({ p, fa, onTrade }: { p: ListedProject; fa: boolean; onTrad
         )}
       </div>
 
+      {liquidityPhase && (
+        <button
+          type="button"
+          onClick={onLiquidity}
+          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs cursor-pointer ${
+            liquidityPhase === 'active'
+              ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200 hover:bg-emerald-500/10'
+              : 'border-amber-500/30 bg-amber-500/10 text-amber-100 hover:bg-amber-500/15'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4" />
+            {fa ? 'نقدینگی در صرافی · شفافیت' : 'Liquidity on the exchange · transparency'}
+          </span>
+          <span className="text-[11px] opacity-80">{phaseText(liquidityPhase, fa)}</span>
+        </button>
+      )}
+
       <p className="text-[11px] leading-5 text-slate-500">
         {fa
           ? 'پروژه مستقل است و SepexOne آن را تضمین نمی‌کند. قبل از خرید خودتان بررسی کنید (DYOR).'
@@ -493,7 +557,19 @@ function ProjectCard({ p, fa, onTrade }: { p: ListedProject; fa: boolean; onTrad
   );
 }
 
-function MyApplications({ fa, items, onCancel }: { fa: boolean; items: MyApplication[]; onCancel: (id: string) => void }) {
+function MyApplications({
+  fa,
+  items,
+  liquidity,
+  onCancel,
+  onManage,
+}: {
+  fa: boolean;
+  items: MyApplication[];
+  liquidity: Record<string, string>;
+  onCancel: (id: string) => void;
+  onManage: (id: string) => void;
+}) {
   return (
     <div className="bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-3">
       <h2 className="text-sm font-semibold text-white">{fa ? 'درخواست‌های من' : 'My applications'}</h2>
@@ -515,7 +591,7 @@ function MyApplications({ fa, items, onCancel }: { fa: boolean; items: MyApplica
                     : 'Free listing'}
               </div>
               {a.reviewNote && <div className="text-slate-300 mt-0.5">{fa ? 'یادداشت ادمین: ' : 'Admin note: '}{a.reviewNote}</div>}
-              {a.status === 'approved' && a.market && a.marketStatus !== 'active' && (
+              {a.status === 'approved' && a.market && a.marketStatus !== 'active' && !liquidity[a.id] && (
                 <div className="text-sky-300 mt-0.5">
                   {fa
                     ? `بازار ${a.market} ساخته شد. برای باز شدن، توکن و USDT نقدینگی را در صرافی بگذارید و با ادمین هماهنگ کنید.`
@@ -526,6 +602,16 @@ function MyApplications({ fa, items, onCancel }: { fa: boolean; items: MyApplica
             <span className={`rounded-full border px-2 py-0.5 font-semibold ${STATUS_CLS[a.status]}`}>
               {(fa ? STATUS_FA : STATUS_EN)[a.status]}
             </span>
+            {liquidity[a.id] && (
+              <button
+                type="button"
+                onClick={() => onManage(a.id)}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 font-semibold text-white cursor-pointer"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                {fa ? 'مدیریت نقدینگی' : 'Manage liquidity'}
+              </button>
+            )}
             {a.status === 'pending' && (
               <button type="button" onClick={() => onCancel(a.id)} className="text-slate-400 hover:text-rose-300 cursor-pointer">
                 {fa ? 'لغو' : 'Cancel'}

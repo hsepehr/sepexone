@@ -4,6 +4,7 @@ import { fail, requireAdmin } from '../payments/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { SpotError } from '../spot/engine.ts';
 import { checkToken, type CheckDeps, defaultCheckDeps } from './checks.ts';
+import { listLiquiditySummaries, liquidityView, moveLiquidity, setExit, setupLiquidity } from './liquidity.ts';
 import {
   approveListing,
   cancelListing,
@@ -84,6 +85,11 @@ function adminView(l: ListingRow, feeDecimals: number) {
   return { ...ownerView(l, feeDecimals), applicantUid: l.applicant_uid, reviewedBy: l.reviewed_by, reviewedAt: l.reviewed_at };
 }
 
+async function isOwner(uid: string, listingId: string): Promise<boolean> {
+  const r = await getPool().query('SELECT 1 FROM project_liquidity WHERE listing_id = $1 AND owner_uid = $2', [listingId, uid]);
+  return (r.rowCount || 0) > 0;
+}
+
 export function registerListingRoutes(app: Express, deps: SecureRouteDeps, checkDeps: CheckDeps = defaultCheckDeps): void {
   const needLedger = (res: Response) => {
     if (isLedgerConfigured()) return true;
@@ -106,6 +112,30 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       res.json({ listings: rows.map(publicView) });
     } catch (err) {
       fail(res, err, 'Could not load listed projects');
+    }
+  });
+
+  // transparency: a project's liquidity account (balances, reserve, every move in or out)
+  app.get('/api/listings/liquidity', async (_req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      res.json({ accounts: await listLiquiditySummaries() });
+    } catch (err) {
+      fail(res, err, 'Could not load project liquidity');
+    }
+  });
+
+  app.get('/api/listings/:id/liquidity', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const view = await liquidityView(String(req.params.id));
+      if (!view) {
+        res.status(404).json({ error: 'This project has no liquidity account' });
+        return;
+      }
+      res.json({ liquidity: view });
+    } catch (err) {
+      fail(res, err, 'Could not load project liquidity');
     }
   });
 
@@ -170,7 +200,55 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
     }
   });
 
+  app.get('/api/listings/:id/liquidity/owner', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const id = String(req.params.id);
+      const view = (await isOwner(user.uid, id)) ? await liquidityView(id, getPool(), { owner: true }) : null;
+      if (!view) {
+        res.status(404).json({ error: 'This project has no liquidity account of yours' });
+        return;
+      }
+      res.json({ liquidity: view });
+    } catch (err) {
+      fail(res, err, 'Could not load project liquidity');
+    }
+  });
+
+  app.post('/api/listings/:id/liquidity/move', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      rateLimit(`plmove:${user.uid}`, 20, 10);
+      res.json({ liquidity: await moveLiquidity(user.uid, String(req.params.id), req.body || {}) });
+    } catch (err) {
+      fail(res, err, 'Could not move the funds');
+    }
+  });
+
+  app.post('/api/listings/:id/liquidity/exit', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const start = (req.body || {}).cancel !== true;
+      res.json({ liquidity: await setExit(user.uid, String(req.params.id), start) });
+    } catch (err) {
+      fail(res, err, 'Could not change the exit');
+    }
+  });
+
   /* ---------- admin ---------- */
+  app.post('/api/admin/listings/:id/liquidity', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      res.json({ liquidity: await setupLiquidity(String(req.params.id), req.body || {}, admin.uid) });
+    } catch (err) {
+      fail(res, err, 'Could not set up the liquidity account');
+    }
+  });
+
   app.get('/api/admin/listings', async (req, res) => {
     try {
       if (!needLedger(res)) return;
