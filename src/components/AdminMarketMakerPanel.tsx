@@ -40,7 +40,7 @@ interface MmMarket {
 }
 interface MmOverview {
   owner: string;
-  runner: { heartbeatAt: string; alive: boolean; idle?: boolean; version: string | null } | null;
+  runner: { heartbeatAt: string; alive: boolean; idle?: boolean; version: string | null; outdated?: boolean } | null;
   balances: { asset: string; decimals: number; available: string; locked: string }[];
   markets: MmMarket[];
 }
@@ -141,6 +141,15 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
 
   return (
     <div className="space-y-3 rounded-lg border border-emerald-900/60 bg-emerald-950/10 p-3">
+      {ov?.runner?.outdated && (
+        <div className="rounded-md border border-rose-500/50 bg-rose-500/10 p-2 text-xs leading-5 text-rose-200">
+          {L(
+            'نسخه ربات (سرویس sepex-signer) قدیمی است و اعشار قیمت بازارها را نمی‌شناسد. در Cloud Shell فرمان همیشگی signer را دوباره اجرا کنید: ',
+            'The bot (sepex-signer service) runs an old version that does not know market price decimals. Re-run the usual signer command in Cloud Shell: ',
+          )}
+          <code dir="ltr" className="break-all text-rose-100">bash &lt;(curl -fsSL https://raw.githubusercontent.com/hsepehr/sepexone/main/scripts/hot-wallet-setup.sh)</code>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs font-semibold text-slate-200">{L('ربات بازارساز (Market maker)', 'Market-maker bot')}</div>
         <div className="flex items-center gap-2 text-[11px]">
