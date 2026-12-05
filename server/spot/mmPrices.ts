@@ -79,10 +79,10 @@ export function toUnits(value: number, decimals: number): bigint {
   return BigInt(int) * 10n ** BigInt(decimals) + BigInt((frac + '0'.repeat(decimals)).slice(0, decimals) || '0');
 }
 
-/** base/quote price from STON.fi, in quote units per whole base. */
-export async function stonfiPrice(base: PriceAsset, quote: PriceAsset): Promise<bigint> {
+/** base/quote price from STON.fi, in 10^-priceDecimals quote per whole base (default: quote decimals). */
+export async function stonfiPrice(base: PriceAsset, quote: PriceAsset, priceDecimals = quote.decimals): Promise<bigint> {
   const [b, q] = await Promise.all([usdPrice(base), usdPrice(quote)]);
-  const p = toUnits(b / q, quote.decimals);
+  const p = toUnits(b / q, priceDecimals);
   if (p <= 0n) throw new Error('Reference price rounds to 0');
   return p;
 }

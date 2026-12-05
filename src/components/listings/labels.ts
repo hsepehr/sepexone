@@ -1,3 +1,4 @@
+import { plainNumber } from '../../lib/units';
 /** Texts for the project listing checks, shared by the Pools page and the admin panel. */
 export type CheckCode =
   | 'invalid_address'
@@ -73,7 +74,7 @@ export const fmtUsd = (n: number | null | undefined) => {
   if (n === null || n === undefined || !Number.isFinite(n)) return '—';
   if (n >= 1000) return `$${Math.round(n).toLocaleString('en-US')}`;
   if (n >= 1) return `$${n.toFixed(2)}`;
-  return `$${n.toPrecision(3)}`;
+  return `$${plainNumber(n, 3)}`;
 };
 
 export const shortAddr = (a: string) => (a.length > 16 ? `${a.slice(0, 6)}…${a.slice(-6)}` : a);

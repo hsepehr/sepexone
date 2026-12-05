@@ -126,7 +126,7 @@ after(async () => {
 });
 
 describe('ladder', () => {
-  const m = { price_tick: '1', qty_step: String(PAISA), min_order_base: String(100n * PAISA), max_order_base: '0', min_notional: '100000', base_decimals: 9 };
+  const m = { price_tick: '1', qty_step: String(PAISA), min_order_base: String(100n * PAISA), max_order_base: '0', min_notional: '100000', base_decimals: 9, price_base_decimals: 9 };
   test('levels sit spread/2 + i*step away from the price, bids below asks', () => {
     const l = buildLadder(m, { spreadBps: 100, levelStepBps: 50, levels: 3, orderSize: 1000n * PAISA }, 1000n, { quote: 10n ** 12n, base: 10n ** 15n });
     assert.deepEqual(l.bids.map((x) => x.price), [995n, 990n, 985n]);

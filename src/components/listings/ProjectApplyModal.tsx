@@ -28,6 +28,8 @@ export function ProjectApplyModal({
   const [twitter, setTwitter] = useState('');
   const [description, setDescription] = useState('');
   const [contact, setContact] = useState('');
+  /** market pair: TOKEN/GRAM (most TON tokens trade against GRAM) or TOKEN/USDT */
+  const [quote, setQuote] = useState<'GRAM' | 'USDT'>('GRAM');
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [busy, setBusy] = useState<'' | 'check' | 'submit'>('');
   const [error, setError] = useState('');
@@ -43,6 +45,10 @@ export function ProjectApplyModal({
       const r = await authedPost<CheckResult>('/api/listings/check', { tokenAddress, poolAddress: poolAddress || null });
       if (!r.ok) throw new Error(r.data.error || 'Check failed');
       setCheck(r.data);
+      // start from the pair of the token's STON.fi pool
+      const qs = (r.data.pool?.quoteSymbol || '').toUpperCase();
+      if (/USD/.test(qs)) setQuote('USDT');
+      else if (/TON|GRAM/.test(qs)) setQuote('GRAM');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -63,6 +69,7 @@ export function ProjectApplyModal({
         twitter,
         description,
         contact,
+        quote,
       });
       if (!r.ok) {
         if (r.data.check) setCheck(r.data.check);
@@ -96,7 +103,9 @@ export function ProjectApplyModal({
             ? `هزینه لیست: ${defaultFee} ${feeAsset}. هنگام تأیید از موجودی صرافی شما کم می‌شود.`
             : 'لیست شدن رایگان است.',
         next:
-          'پس از تأیید، توکن و بازار اسپات TOKEN/USDT با قیمت زنده STON.fi ساخته می‌شود. برای باز شدن بازار باید نقدینگی (توکن و USDT) در صرافی بگذارید.',
+          'پس از تأیید، توکن و بازار اسپات انتخابی شما (TOKEN/GRAM یا TOKEN/USDT) با قیمت زنده STON.fi ساخته می‌شود. برای باز شدن بازار باید نقدینگی (توکن و GRAM یا USDT) در صرافی بگذارید.',
+        pair: 'جفت بازار در اسپات',
+        pairHint: 'بیشتر توکن‌های TON با GRAM نقدینگی دارند. اگر استخر شما با USDT است، USDT را انتخاب کنید.',
         submit: 'ارسال درخواست',
         doneTitle: 'درخواست شما ثبت شد.',
         doneText: 'وضعیت آن را در «درخواست‌های من» همین صفحه می‌بینید.',
@@ -125,7 +134,9 @@ export function ProjectApplyModal({
             ? `Listing fee: ${defaultFee} ${feeAsset}, taken from your exchange balance on approval.`
             : 'Listing is free.',
         next:
-          'After approval the token and a TOKEN/USDT spot market priced live from STON.fi are created. The market opens once you put liquidity (token and USDT) on the exchange.',
+          'After approval the token and the spot market you chose (TOKEN/GRAM or TOKEN/USDT) are created, priced live from STON.fi. The market opens once you put liquidity (token and GRAM or USDT) on the exchange.',
+        pair: 'Spot market pair',
+        pairHint: 'Most TON tokens have their liquidity against GRAM. Pick USDT if your pool is against USDT.',
         submit: 'Send application',
         doneTitle: 'Your application was sent.',
         doneText: 'Follow its status under “My applications” on this page.',
@@ -257,6 +268,22 @@ export function ProjectApplyModal({
 
             {check?.ok && (
               <>
+                <div>
+                  <label className={label}>{T.pair}</label>
+                  <div className="flex gap-2" dir="ltr">
+                    {(['GRAM', 'USDT'] as const).map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => setQuote(q)}
+                        className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold ${quote === q ? 'border-emerald-500 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`}
+                      >
+                        {(check.token?.symbol || 'TOKEN').toUpperCase()}/{q}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">{T.pairHint}</p>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className={label}>{T.website}</label>

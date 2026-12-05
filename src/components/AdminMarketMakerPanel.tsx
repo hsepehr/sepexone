@@ -24,6 +24,7 @@ interface MmMarket {
   quote: string;
   baseDecimals: number;
   quoteDecimals: number;
+  priceDecimals?: number;
   marketStatus: string;
   config: MmConfig;
   status: {
@@ -57,7 +58,7 @@ function toForm(m: MmMarket): Form {
   const c = m.config;
   return {
     priceSource: c.priceSource,
-    manualPrice: plain(c.manualPrice, m.quoteDecimals),
+    manualPrice: plain(c.manualPrice, m.priceDecimals ?? m.quoteDecimals),
     spreadBps: String(c.spreadBps),
     levelStepBps: String(c.levelStepBps),
     levels: String(c.levels),
@@ -245,7 +246,7 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
           {mk && (
             <div className="grid gap-2 text-xs sm:grid-cols-4" dir="ltr">
               <Info k={L('وضعیت', 'State')} v={mk.status ? stateLabel(mk.status.state) : L('هنوز اجرا نشده', 'not run yet')} />
-              <Info k={L('قیمت مرجع', 'Reference price')} v={mk.status?.refPrice ? `${formatUnits(mk.status.refPrice, mk.quoteDecimals)} ${mk.quote}` : '-'} />
+              <Info k={L('قیمت مرجع', 'Reference price')} v={mk.status?.refPrice ? `${formatUnits(mk.status.refPrice, mk.priceDecimals ?? mk.quoteDecimals)} ${mk.quote}` : '-'} />
               <Info k={L('سفارش‌های باز (خرید / فروش)', 'Open orders (bids / asks)')} v={mk.status ? `${mk.status.bids} / ${mk.status.asks}` : '-'} />
               <Info k={L('آخرین اجرا', 'Last run')} v={mk.status ? new Date(mk.status.updatedAt).toLocaleTimeString() : '-'} />
               {mk.status?.message && <div className="sm:col-span-4 text-[11px] text-amber-400">{mk.status.message}</div>}

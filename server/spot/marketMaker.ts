@@ -126,7 +126,7 @@ export interface Ladder {
   notes: string[];
 }
 
-type LadderMarket = Pick<MarketRow, 'price_tick' | 'qty_step' | 'min_order_base' | 'max_order_base' | 'min_notional' | 'base_decimals'>;
+type LadderMarket = Pick<MarketRow, 'price_tick' | 'qty_step' | 'min_order_base' | 'max_order_base' | 'min_notional' | 'price_base_decimals'>;
 
 /**
  * Levels around `mid`. Level i sits (spread/2 + i * step) bps away from mid on each side, rounded
@@ -155,7 +155,7 @@ export function buildLadder(
     return out;
   }
   const minNotional = BigInt(m.min_notional);
-  const unit = pow10(m.base_decimals);
+  const unit = pow10(m.price_base_decimals);
   let quoteUsed = 0n;
   let baseUsed = 0n;
   let bidsOpen = allow.bids;
@@ -171,7 +171,7 @@ export function buildLadder(
       const last = out.bids[out.bids.length - 1];
       if (bid > 0n && (!last || bid < last.price)) {
         const cost = ceilDiv(bid * qty, unit);
-        if (quoteOf(bid, qty, m.base_decimals) < minNotional || cost <= 0n) {
+        if (quoteOf(bid, qty, m.price_base_decimals) < minNotional || cost <= 0n) {
           // too small at this price: deeper levels are even smaller
           if (!out.bids.length) notes.push('bid value is below the market minimum');
           bidsOpen = false;
@@ -189,7 +189,7 @@ export function buildLadder(
       if (ask % tick !== 0n) ask += tick - (ask % tick);
       const last = out.asks[out.asks.length - 1];
       if (!last || ask > last.price) {
-        if (quoteOf(ask, qty, m.base_decimals) < minNotional) {
+        if (quoteOf(ask, qty, m.price_base_decimals) < minNotional) {
           // deeper asks are pricier, so a later level may pass; skip this one
         } else if (baseUsed + qty > budget.base) {
           if (!out.asks.length) notes.push('no base budget for asks');
@@ -353,12 +353,12 @@ export const defaultPriceFn: PriceFn = async (m, cfg, db) => {
   if (cfg.priceSource === 'amm') {
     const p = await loadPool(db, m.symbol);
     if (!p?.enabled) throw new Error('The virtual pool of this market is off');
-    if (p.priceMode !== 'oracle') return spotPrice(p, m.base_decimals);
+    if (p.priceMode !== 'oracle') return spotPrice(p, m.price_base_decimals);
   }
   // 'stonfi' (shown as "market price") and an oracle pool: the same live price the Spot page shows
   const live = await livePrice(m.symbol, db, { wait: true }).catch(() => null);
   if (live?.status === 'ok') return live.price;
-  return stonfiPrice(await assetRow(db, m.base_asset), await assetRow(db, m.quote_asset));
+  return stonfiPrice(await assetRow(db, m.base_asset), await assetRow(db, m.quote_asset), m.price_decimals);
 };
 
 async function cancelMine(db: pg.Pool, orders: OrderRow[], reason: string): Promise<number> {
@@ -529,7 +529,7 @@ export async function runMarket(
   const baseHeld = bb.available + bb.locked;
 
   // 4. the ladder stays where it is until the (leaned) price moved more than requote_bps
-  const target = project ? skewPrice(price, baseHeld, qb.available + qb.locked, m.base_decimals, project.skewMaxBps) : price;
+  const target = project ? skewPrice(price, baseHeld, qb.available + qb.locked, m.price_base_decimals, project.skewMaxBps) : price;
   let quoted = prev?.quotedPrice ?? null;
   if (!quoted || cfg.priceSource === 'manual' || movedMore(target, quoted, cfg.requoteBps)) quoted = target;
   base.quotedPrice = quoted;
@@ -786,6 +786,7 @@ export async function mmOverview(db: pg.Pool = getPool()) {
         quote: m.quote_asset,
         baseDecimals: m.base_decimals,
         quoteDecimals: m.quote_decimals,
+        priceDecimals: m.price_decimals,
         marketStatus: m.status,
         config: cfgView(cfgs.get(m.symbol) ?? { market: m.symbol, ...DEFAULT_CONFIG }),
         status: s
@@ -823,7 +824,7 @@ export async function mmUpdate(symbol: string, patch: Record<string, unknown>, a
     if (!['stonfi', 'amm', 'manual'].includes(String(patch.priceSource))) throw new SpotError(400, 'priceSource must be stonfi, amm or manual');
     next.priceSource = patch.priceSource as PriceSource;
   }
-  if (has('manualPrice')) next.manualPrice = units(patch.manualPrice, m.quote_decimals, 'manualPrice') || null;
+  if (has('manualPrice')) next.manualPrice = units(patch.manualPrice, m.price_decimals, 'manualPrice') || null;
   if (has('spreadBps')) next.spreadBps = intIn(patch.spreadBps, 2, 5000, 'spreadBps');
   if (has('levelStepBps')) next.levelStepBps = intIn(patch.levelStepBps, 1, 5000, 'levelStepBps');
   if (has('levels')) next.levels = intIn(patch.levels, 1, 20, 'levels');

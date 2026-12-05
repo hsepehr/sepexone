@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedDelete, authedGet, authedPatch, authedPost } from '../firebase';
-import { formatUnits, parseUnits } from '../lib/units';
+import { formatUnits, parseUnits, plainNumber } from '../lib/units';
 import { AdminMarketMakerPanel } from './AdminMarketMakerPanel';
 
 interface AssetRow {
@@ -33,13 +33,15 @@ const SOURCE_LABEL: Record<string, string> = {
   dexscreener: 'DEX (DexScreener)',
 };
 const sourceLabel = (s: string) => s.split('+').map((x) => SOURCE_LABEL[x] || x).join(' + ');
-const fmtUsd = (n: number) => (n >= 1 ? n.toFixed(4) : n.toPrecision(4));
+const fmtUsd = (n: number) => plainNumber(n, 4);
 interface MarketRow {
   symbol: string;
   base: string;
   quote: string;
   baseDecimals: number;
   quoteDecimals: number;
+  /** price = value x 10^priceDecimals quote per whole base; can be above quoteDecimals for tiny prices */
+  priceDecimals?: number;
   priceTick: string;
   qtyStep: string;
   minOrder: string;
@@ -55,6 +57,7 @@ interface PoolInfo {
   quote: string;
   baseDecimals: number;
   quoteDecimals: number;
+  priceDecimals?: number;
   exists: boolean;
   enabled: boolean;
   baseReserve: string | null;
@@ -85,7 +88,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [na, setNa] = useState({ network: 'TON' as 'TON' | 'BSC', code: '', name: '', decimals: '9', contractAddress: '' });
-  const [nm, setNm] = useState({ base: '', quote: 'USDT', priceTick: '0.000001', qtyStep: '1', minOrder: '100', minNotional: '0.1', makerFeeBps: '10', takerFeeBps: '20' });
+  const [nm, setNm] = useState({ base: '', quote: 'USDT', priceTick: '0.000001', priceDecimals: '', qtyStep: '1', minOrder: '100', minNotional: '0.1', makerFeeBps: '10', takerFeeBps: '20' });
 
   const load = useCallback(async () => {
     const [a, m] = await Promise.all([
@@ -130,6 +133,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
       () =>
         authedPost('/api/admin/spot/markets', {
           ...nm,
+          priceDecimals: nm.priceDecimals.trim() ? Number(nm.priceDecimals) : undefined,
           makerFeeBps: Number(nm.makerFeeBps),
           takerFeeBps: Number(nm.takerFeeBps),
         }),
@@ -184,6 +188,65 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
     void run(
       () => authedPatch('/api/admin/spot/markets', { symbol: mk.symbol, makerFeeBps: Number(maker), takerFeeBps: Number(taker) }),
       L('کارمزد ذخیره شد', 'Fees saved'),
+    );
+  };
+
+  const pdOf = (mk: MarketRow) => mk.priceDecimals ?? mk.quoteDecimals;
+
+  const editTick = (mk: MarketRow) => {
+    const pd = pdOf(mk);
+    const priceTick = window.prompt(
+      L(
+        `گام قیمت ${mk.symbol} (به ${mk.quote}، حداکثر ${pd} رقم اعشار)`,
+        `Price tick for ${mk.symbol} (in ${mk.quote}, up to ${pd} decimals)`,
+      ),
+      formatUnits(mk.priceTick, pd).replace(/,/g, ''),
+    );
+    if (priceTick === null || !priceTick.trim()) return;
+    void run(() => authedPatch('/api/admin/spot/markets', { symbol: mk.symbol, priceTick: priceTick.trim() }), L('گام قیمت ذخیره شد', 'Price tick saved'));
+  };
+
+  const editPriceDecimals = (mk: MarketRow) => {
+    const pd = pdOf(mk);
+    if (mk.status !== 'halted') {
+      window.alert(
+        L(
+          'برای تغییر تعداد اعشار قیمت، اول وضعیت بازار را halted کنید (سفارش‌های باز لغو می‌شوند). بعد از تغییر دوباره active کنید.',
+          'To change the price decimals, set the market to halted first (open orders are cancelled). Set it back to active afterwards.',
+        ),
+      );
+      return;
+    }
+    const v = window.prompt(
+      L(
+        `تعداد اعشار قیمت ${mk.symbol} (الان ${pd}، فقط بیشتر می‌شود، تا ۳۰). مثلاً برای قیمت 0.00000099 عدد 12 بدهید.`,
+        `Price decimals for ${mk.symbol} (now ${pd}, can only go up, max 30). For a price like 0.00000099 use 12.`,
+      ),
+      String(Math.max(pd, 12)),
+    );
+    if (v === null || !v.trim()) return;
+    void run(
+      () => authedPatch('/api/admin/spot/markets', { symbol: mk.symbol, priceDecimals: Number(v) }),
+      L('اعشار قیمت ذخیره شد. حالا گام قیمت را تنظیم کنید.', 'Price decimals saved. Now set the price tick.'),
+    );
+  };
+
+  const editLot = (mk: MarketRow) => {
+    if (mk.status !== 'halted') {
+      window.alert(L('برای تغییر گام مقدار (Lot)، اول بازار را halted کنید.', 'Halt the market first to change the lot size.'));
+      return;
+    }
+    const plain = (v: string, d: number) => formatUnits(v, d).replace(/,/g, '');
+    const qtyStep = window.prompt(`${L('گام مقدار (Lot)', 'Lot size')} (${mk.base})`, plain(mk.qtyStep, mk.baseDecimals));
+    if (qtyStep === null || !qtyStep.trim()) return;
+    const minOrder = window.prompt(
+      `${L('حداقل مقدار سفارش (باید مضرب Lot باشد)', 'Min order (a multiple of the lot)')} (${mk.base})`,
+      plain(mk.minOrder, mk.baseDecimals),
+    );
+    if (minOrder === null || !minOrder.trim()) return;
+    void run(
+      () => authedPatch('/api/admin/spot/markets', { symbol: mk.symbol, qtyStep: qtyStep.trim(), minOrder: minOrder.trim() }),
+      L('گام مقدار ذخیره شد', 'Lot size saved'),
     );
   };
 
@@ -373,6 +436,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
             <tr className="text-left">
               <th className="py-1 pr-2">Market</th>
               <th className="pr-2">Tick</th>
+              <th className="pr-2">Price dp</th>
               <th className="pr-2">Lot</th>
               <th className="pr-2">Min (qty · value)</th>
               <th className="pr-2">Fees</th>
@@ -383,8 +447,21 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
             {markets.map((mk) => (
               <tr key={mk.symbol} className="border-t border-slate-800/70 text-slate-300">
                 <td className="py-1.5 pr-2 font-semibold text-white">{mk.symbol}</td>
-                <td className="pr-2">{formatUnits(mk.priceTick, mk.quoteDecimals)}</td>
-                <td className="pr-2">{formatUnits(mk.qtyStep, mk.baseDecimals)}</td>
+                <td className="pr-2">
+                  <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => editTick(mk)}>
+                    {formatUnits(mk.priceTick, pdOf(mk))}
+                  </button>
+                </td>
+                <td className="pr-2">
+                  <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => editPriceDecimals(mk)}>
+                    {pdOf(mk)}
+                  </button>
+                </td>
+                <td className="pr-2">
+                  <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => editLot(mk)}>
+                    {formatUnits(mk.qtyStep, mk.baseDecimals)}
+                  </button>
+                </td>
                 <td className="pr-2">
                   <button className="text-sky-400 hover:underline" onClick={() => editMarketLimits(mk)}>
                     {formatUnits(mk.minOrder, mk.baseDecimals)} · {formatUnits(mk.minNotional, mk.quoteDecimals)} {mk.quote}
@@ -420,6 +497,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
             ['base', 'Base (e.g. NEWT)'],
             ['quote', 'Quote (e.g. USDT)'],
             ['priceTick', L('گام قیمت (به quote)', 'Price tick (quote)')],
+            ['priceDecimals', L('اعشار قیمت (خالی = اعشار quote)', 'Price decimals (blank = quote decimals)')],
             ['qtyStep', L('گام مقدار (به base)', 'Lot size (base)')],
             ['minOrder', L('حداقل مقدار سفارش', 'Min order (base)')],
             ['minNotional', L('حداقل ارزش سفارش (quote)', 'Min order value (quote)')],
@@ -468,7 +546,7 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
     setMove((mv) => ({ ...mv, asset: mv.asset || r.data.base }));
     setFeed({
       source: r.data.feed?.source ?? 'auto',
-      manualPrice: r.data.feed?.manualPrice ? formatUnits(r.data.feed.manualPrice, r.data.quoteDecimals).replace(/,/g, '') : '',
+      manualPrice: r.data.feed?.manualPrice ? formatUnits(r.data.feed.manualPrice, r.data.priceDecimals ?? r.data.quoteDecimals).replace(/,/g, '') : '',
       maxJumpBps: String(r.data.feed?.maxJumpBps ?? 1500),
       spreadBps: String(r.data.spreadBps ?? 40),
     });
@@ -496,7 +574,7 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
     const x = parseUnits(form.baseReserve, info.baseDecimals);
     const y = parseUnits(form.quoteReserve, info.quoteDecimals);
     if (!x || !y) return null;
-    return (y * 10n ** BigInt(info.baseDecimals)) / x;
+    return (y * 10n ** BigInt(info.baseDecimals + (info.priceDecimals ?? info.quoteDecimals) - info.quoteDecimals)) / x;
   })();
 
   return (
@@ -568,7 +646,7 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-slate-400" dir="ltr">
               {L('قیمت زنده', 'Live price')}:{' '}
-              {info.live ? `${formatUnits(info.live.price, info.quoteDecimals)} ${info.quote} · ${info.live.source} · ${info.live.status}` : L('ندارد', 'none')}
+              {info.live ? `${formatUnits(info.live.price, info.priceDecimals ?? info.quoteDecimals)} ${info.quote} · ${info.live.source} · ${info.live.status}` : L('ندارد', 'none')}
               {info.live?.message ? ` (${info.live.message})` : ''}
             </span>
             <button
@@ -598,8 +676,8 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
               k={info.priceMode === 'oracle' ? L('قیمت بازار', 'Market price') : L('قیمت فعلی', 'Price now')}
               v={
                 info.priceMode === 'oracle'
-                  ? info.live ? `${formatUnits(info.live.price, info.quoteDecimals)} ${info.quote}` : '-'
-                  : info.price ? `${formatUnits(info.price, info.quoteDecimals)} ${info.quote}` : '-'
+                  ? info.live ? `${formatUnits(info.live.price, info.priceDecimals ?? info.quoteDecimals)} ${info.quote}` : '-'
+                  : info.price ? `${formatUnits(info.price, info.priceDecimals ?? info.quoteDecimals)} ${info.quote}` : '-'
               }
             />
             <Info k={L('وضعیت', 'Status')} v={info.enabled ? L('فعال', 'enabled') : L('خاموش', 'disabled')} />
@@ -624,7 +702,7 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {info.priceMode === 'curve' && (
               <span className="text-slate-400" dir="ltr">
-                {L('قیمت جدید', 'New price')}: {newPrice !== null ? `${formatUnits(newPrice, info.quoteDecimals)} ${info.quote}` : '-'}
+                {L('قیمت جدید', 'New price')}: {newPrice !== null ? `${formatUnits(newPrice, info.priceDecimals ?? info.quoteDecimals)} ${info.quote}` : '-'}
               </span>
             )}
             <button

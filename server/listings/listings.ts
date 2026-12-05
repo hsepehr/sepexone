@@ -116,28 +116,55 @@ function cleanTelegram(v: unknown): string | null {
 }
 
 /**
- * Market parameters for a token worth `usd` dollars (quote = USDT):
+ * Market parameters for a token worth `usd` dollars, quoted in a token worth `quoteUsd` dollars:
  * price tick ~4 significant digits, lot size worth about one cent, minimum order about one dollar.
+ * When 4 significant digits need more decimals than the quote token has (e.g. a $0.00000099 token in
+ * USDT, which has 6 decimals), the market gets more price decimals.
  */
-export function suggestMarketParams(usd: number, baseDecimals: number, quoteDecimals: number) {
-  if (!(usd > 0) || !Number.isFinite(usd)) throw new SpotError(400, 'No live price yet: enter tick, lot size and minimum order');
-  const tExp = Math.max(0, Math.floor(Math.log10(usd)) - 3 + quoteDecimals);
-  const tick = 10n ** BigInt(tExp);
+export function suggestMarketParams(usd: number, baseDecimals: number, quoteDecimals: number, quoteUsd = 1) {
+  if (!(usd > 0) || !Number.isFinite(usd) || !(quoteUsd > 0)) throw new SpotError(400, 'No live price yet: enter tick, lot size and minimum order');
+  const price = usd / quoteUsd; // quote tokens per whole base token
+  const mag = Math.floor(Math.log10(price)) - 3; // tick = 10^mag quote tokens
+  const priceDecimals = Math.min(30, Math.max(quoteDecimals, -mag));
+  const tick = 10n ** BigInt(Math.max(0, mag + priceDecimals));
   let sExp = Math.min(baseDecimals + 12, Math.max(0, baseDecimals + Math.floor(Math.log10(0.01 / usd))));
   let step = 10n ** BigInt(sExp);
-  const one = 10n ** BigInt(baseDecimals);
-  while ((tick * step) / one <= 0n) {
+  const pbd = 10n ** BigInt(baseDecimals + priceDecimals - quoteDecimals);
+  while ((tick * step) / pbd <= 0n) {
     sExp += 1;
     step *= 10n;
   }
   const lots = Math.max(1, Math.ceil(((1 / usd) * 10 ** baseDecimals) / Number(step)));
   const minOrder = BigInt(lots) * step;
   return {
-    priceTick: toWhole(tick, quoteDecimals),
+    priceTick: toWhole(tick, priceDecimals),
+    priceDecimals,
     qtyStep: toWhole(step, baseDecimals),
     minOrder: toWhole(minOrder, baseDecimals),
   };
 }
+
+/** Quote tokens a project can list against: USDT, or GRAM (TON's native coin, where most TON pools are). */
+export const LISTING_QUOTES = ['USDT', 'GRAM'] as const;
+
+function cleanQuote(v: unknown): string {
+  const q = v === undefined || v === null || v === '' ? LISTING_QUOTE : String(v).trim().toUpperCase();
+  if (!(LISTING_QUOTES as readonly string[]).includes(q)) throw new SpotError(400, `Quote must be ${LISTING_QUOTES.join(' or ')}`);
+  return q;
+}
+
+/** USD price of a quote token (1 for USD stablecoins). */
+export type QuoteUsdFn = (code: string, db: pg.Pool | pg.PoolClient) => Promise<number>;
+export const defaultQuoteUsd: QuoteUsdFn = async (code, db) => {
+  if (code === 'USDT' || code === 'USDC') return 1;
+  const r = await db.query<{ code: string; decimals: number; contract_address: string | null }>(
+    'SELECT code, decimals, contract_address FROM assets WHERE code = $1',
+    [code],
+  );
+  if (!r.rowCount) throw new SpotError(409, `${code} is not listed on the exchange`);
+  const { usdPrice } = await import('../spot/mmPrices.ts');
+  return usdPrice(r.rows[0]);
+};
 
 /* ------------------------------------------------------------------------------------------ */
 /* settings                                                                                   */
@@ -188,6 +215,8 @@ export async function updateListingSettings(patch: Record<string, unknown>, admi
 
 export interface ListingInput {
   tokenAddress: string;
+  /** USDT (default) or GRAM */
+  quote?: string | null;
   poolAddress?: string | null;
   website?: string | null;
   telegram?: string | null;
@@ -212,6 +241,7 @@ export async function submitListing(uid: string, input: ListingInput, deps: Chec
   const description = cleanText(input.description, 1000, 'description');
   const contact = cleanText(input.contact, 200, 'contact');
   if (!website && !telegram && !twitter) throw new SpotError(400, 'Add at least one link: website, Telegram or X');
+  const quote = cleanQuote(input.quote);
 
   const settings = await getListingSettings(pool);
   const pending = await pool.query<{ n: number }>(
@@ -235,7 +265,7 @@ export async function submitListing(uid: string, input: ListingInput, deps: Chec
        RETURNING ${COLS}`,
       [
         publicId, uid, check.token.address, check.token.raw, check.token.symbol, check.token.name, check.token.decimals,
-        check.token.imageUrl, check.pool.address, LISTING_QUOTE, website, telegram, twitter, description, contact,
+        check.token.imageUrl, check.pool.address, quote, website, telegram, twitter, description, contact,
         JSON.stringify(check), settings.feeAsset, settings.defaultFee,
       ],
     );
@@ -327,10 +357,20 @@ export interface ApproveInput {
   priceTick?: string;
   qtyStep?: string;
   minOrder?: string;
+  /** price decimals for a manual tick; default: the suggested ones, or the quote token's decimals */
+  priceDecimals?: number | string;
+  /** change the quote the project asked for: USDT or GRAM */
+  quote?: string;
   note?: string;
 }
 
-export async function approveListing(publicId: string, input: ApproveInput, adminUid: string, pool: pg.Pool = getPool()) {
+export async function approveListing(
+  publicId: string,
+  input: ApproveInput,
+  adminUid: string,
+  pool: pg.Pool = getPool(),
+  quoteUsd: QuoteUsdFn = defaultQuoteUsd,
+) {
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
@@ -344,14 +384,17 @@ export async function approveListing(publicId: string, input: ApproveInput, admi
     const taken = await c.query('SELECT 1 FROM assets WHERE code = $1 AND delisted_at IS NULL', [code]);
     if (taken.rowCount) throw new SpotError(409, `The code ${code} is already used by another token: enter another code`);
 
-    const quoteDecimals = await assetDecimals(c, l.quote_asset);
+    const quote = input.quote ? cleanQuote(input.quote) : l.quote_asset;
+    const quoteDecimals = await assetDecimals(c, quote);
     const manual = input.priceTick || input.qtyStep || input.minOrder;
-    let params: { priceTick: string; qtyStep: string; minOrder: string };
+    let params: { priceTick: string; qtyStep: string; minOrder: string; priceDecimals?: number };
     if (manual) {
       if (!input.priceTick || !input.qtyStep || !input.minOrder) throw new SpotError(400, 'Enter tick, lot size and minimum order together');
-      params = { priceTick: input.priceTick, qtyStep: input.qtyStep, minOrder: input.minOrder };
+      const pd = input.priceDecimals === undefined || input.priceDecimals === '' ? undefined : Number(input.priceDecimals);
+      params = { priceTick: input.priceTick, qtyStep: input.qtyStep, minOrder: input.minOrder, priceDecimals: pd };
     } else {
-      params = suggestMarketParams(Number(l.checks?.usdPrice), l.decimals, quoteDecimals);
+      const qUsd = await quoteUsd(quote, c).catch(() => NaN);
+      params = suggestMarketParams(Number(l.checks?.usdPrice), l.decimals, quoteDecimals, qUsd);
     }
 
     // listing fee from the applicant's exchange balance
@@ -379,13 +422,14 @@ export async function approveListing(publicId: string, input: ApproveInput, admi
     }
 
     await createAsset({ code, name: l.name, decimals: l.decimals, contractAddress: l.token_address }, adminUid, c);
-    const market = await createMarket({ base: code, quote: l.quote_asset, ...params }, adminUid, c);
+    const market = await createMarket({ base: code, quote, ...params }, adminUid, c);
 
     const u = await c.query<ListingRow>(
       `UPDATE project_listings SET status = 'approved', asset_code = $2, market_symbol = $3, fee_tx_id = $4,
-                                   review_note = $5, reviewed_by = $6, reviewed_at = now(), updated_by = $6, updated_at = now()
+                                   review_note = $5, reviewed_by = $6, reviewed_at = now(), updated_by = $6, updated_at = now(),
+                                   quote_asset = $7
         WHERE public_id = $1 RETURNING ${COLS}`,
-      [publicId, code, market.symbol, feeTx, cleanText(input.note, 500, 'note'), adminUid],
+      [publicId, code, market.symbol, feeTx, cleanText(input.note, 500, 'note'), adminUid, quote],
     );
     await c.query('COMMIT');
     return { listing: u.rows[0], market: market.symbol, params };

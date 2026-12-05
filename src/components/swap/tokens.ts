@@ -162,7 +162,7 @@ export function formatAmount(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n) || n === 0) return '0';
   const abs = Math.abs(n);
   if (abs < 0.000001) return n.toPrecision(2);
-  if (abs < 1) return Number(n.toPrecision(6)).toString();
+  if (abs < 1) return n.toLocaleString('en-US', { maximumSignificantDigits: 6, useGrouping: false });
   return n.toLocaleString('en-US', { maximumFractionDigits: abs >= 1000 ? 2 : 6 });
 }
 

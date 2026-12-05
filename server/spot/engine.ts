@@ -69,7 +69,7 @@ async function takerPool(c: pg.PoolClient, m: MarketRow, side: Side, ref: bigint
   if (ref === null || ref <= 0n) return null;
   const target = housePrice(ref, p.spreadBps, side);
   if (target <= 0n) return null;
-  return anchorPool(p, target, m.base_decimals);
+  return anchorPool(p, target, m.price_base_decimals);
 }
 
 export class SpotError extends Error {
@@ -94,6 +94,10 @@ export interface MarketRow {
   quote_asset: string;
   base_decimals: number;
   quote_decimals: number;
+  /** prices are stored in 10^-price_decimals quote tokens per 1 whole base token (>= quote_decimals) */
+  price_decimals: number;
+  /** base_decimals + price_decimals - quote_decimals: quote units = price * base units / 10^this */
+  price_base_decimals: number;
   price_tick: string;
   min_order_base: string;
   qty_step: string;
@@ -156,7 +160,7 @@ export interface PlaceOrderInput {
   side: Side;
   type: OrderType;
   tif?: Tif;
-  /** limit orders: quote units per 1 whole base token */
+  /** limit orders: 10^-price_decimals quote tokens per 1 whole base token */
   price?: bigint;
   /** limit orders and market sells: base units */
   baseQty?: bigint;
@@ -177,7 +181,10 @@ const pow10 = (n: number) => 10n ** BigInt(n);
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 
-/** quote units for `base` base-units at `price` (rounded down). */
+/**
+ * quote units for `base` base-units at `price` (rounded down). Pass the market's price_base_decimals
+ * (base decimals + extra price decimals), not the plain base decimals.
+ */
 export const quoteOf = (price: bigint, base: bigint, baseDecimals: number) => (price * base) / pow10(baseDecimals);
 
 function available(owner: Owner, asset: string): AccountRef {
@@ -190,6 +197,7 @@ const ownerOf = (o: OrderRow): Owner => ({ type: o.owner_type, id: o.owner_id })
 
 const MARKET_SQL = `
   SELECT m.symbol, m.base_asset, m.quote_asset, b.decimals AS base_decimals, q.decimals AS quote_decimals,
+         m.price_decimals, b.decimals + m.price_decimals - q.decimals AS price_base_decimals,
          m.price_tick::text, m.min_order_base::text, m.qty_step::text, m.max_order_base::text,
          m.min_notional::text, m.max_open_orders, m.maker_fee_bps, m.taker_fee_bps, m.status, m.display_order
     FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset`;
@@ -269,10 +277,10 @@ function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: strin
     if (input.price <= 0n) throw new SpotError(400, 'Price must be positive');
     if (input.price % BigInt(m.price_tick) !== 0n) throw new SpotError(400, 'Price is not a multiple of the tick size');
     checkQty(input.baseQty);
-    const notional = quoteOf(input.price, input.baseQty, m.base_decimals);
+    const notional = quoteOf(input.price, input.baseQty, m.price_base_decimals);
     if (notional <= 0n || notional < BigInt(m.min_notional)) throw new SpotError(400, 'Order value is below the minimum');
     return input.side === 'buy'
-      ? { lockAsset: m.quote_asset, lockAmount: ceilDiv(input.price * input.baseQty, pow10(m.base_decimals)), tif }
+      ? { lockAsset: m.quote_asset, lockAmount: ceilDiv(input.price * input.baseQty, pow10(m.price_base_decimals)), tif }
       : { lockAsset: m.base_asset, lockAmount: input.baseQty, tif };
   }
 
@@ -368,7 +376,7 @@ async function fill(
   actor: string,
 ): Promise<{ maker: OrderRow; taker: OrderRow; trade: TradeRow }> {
   const price = BigInt(maker.price!);
-  const quote = quoteOf(price, base, m.base_decimals);
+  const quote = quoteOf(price, base, m.price_base_decimals);
   const buyer = taker.side === 'buy' ? taker : maker;
   const seller = taker.side === 'sell' ? taker : maker;
   const bpsOf = (o: OrderRow) => BigInt(o === taker ? m.taker_fee_bps : m.maker_fee_bps);
@@ -454,7 +462,7 @@ async function ammFill(
           { account: available(owner, m.quote_asset), amount: quote - fee },
           { account: SYSTEM.fees(m.quote_asset), amount: fee },
         ];
-  const price = (quote * pow10(m.base_decimals)) / base;
+  const price = (quote * pow10(m.price_base_decimals)) / base;
   const txId = await postTransactionInClient(c, {
     idempotencyKey: `spot:amm:${taker.id}:${taker.filled_base}:${taker.filled_quote}`,
     type: 'trade',
@@ -545,7 +553,7 @@ export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clien
     const o = r.order;
     const base = BigInt(o.filled_base);
     const quote = BigInt(o.filled_quote);
-    const avg = base > 0n ? (quote * pow10(m.base_decimals)) / base : null;
+    const avg = base > 0n ? (quote * pow10(m.price_base_decimals)) / base : null;
     const impact = avg !== null && before ? Number(((avg - before) * 10000n) / before) : null;
     return {
       base: base.toString(),
@@ -554,7 +562,7 @@ export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clien
       feeAsset: input.side === 'buy' ? m.base_asset : m.quote_asset,
       avgPrice: avg?.toString() ?? null,
       priceBefore: before?.toString() ?? null,
-      poolPriceAfter: after?.enabled ? spotPrice(after, m.base_decimals).toString() : null,
+      poolPriceAfter: after?.enabled ? spotPrice(after, m.price_base_decimals).toString() : null,
       impactBps: impact,
       complete: o.status === 'filled',
       stopReason: o.status === 'filled' ? null : o.cancel_reason,
@@ -575,7 +583,7 @@ async function referencePrice(c: pg.PoolClient, m: MarketRow, side: Side, amm: P
   const book = await bestOpposite(c, m.symbol, side, null);
   const candidates: bigint[] = [];
   if (book) candidates.push(BigInt(book.price!));
-  if (amm) candidates.push(spotPrice(amm, m.base_decimals));
+  if (amm) candidates.push(spotPrice(amm, m.price_base_decimals));
   if (!candidates.length) return null;
   return candidates.reduce((a, b) => (side === 'buy' ? (b < a ? b : a) : b > a ? b : a));
 }
@@ -620,12 +628,12 @@ async function execute(
     if (best === null) throw new SpotError(409, 'No liquidity in this market yet');
     const band = (best * MARKET_ORDER_BAND_BPS) / 10000n;
     limit = isBuy ? best + band : best - band > 0n ? best - band : 1n;
-    if (lockAmount === null) lockAmount = ceilDiv(limit * input.baseQty!, pow10(m.base_decimals));
+    if (lockAmount === null) lockAmount = ceilDiv(limit * input.baseQty!, pow10(m.price_base_decimals));
   }
 
   if (tif === 'POST_ONLY') {
     const cross = await bestOpposite(c, m.symbol, input.side, input.price!);
-    const ammPrice = amm ? spotPrice(amm, m.base_decimals) : null;
+    const ammPrice = amm ? spotPrice(amm, m.price_base_decimals) : null;
     const crossesPool = ammPrice !== null && (isBuy ? input.price! >= ammPrice : input.price! <= ammPrice);
     if (cross || crossesPool) throw new SpotError(409, 'Post-only order would trade immediately');
   }
@@ -672,14 +680,14 @@ async function execute(
     }
     const book = await bestOpposite(c, m.symbol, input.side, limit, house);
     const bookPrice = book ? BigInt(book.price!) : null;
-    const ammPrice = amm ? spotPrice(amm, m.base_decimals) : null;
+    const ammPrice = amm ? spotPrice(amm, m.price_base_decimals) : null;
     const ammUsable = ammPrice !== null && (limit === null || (isBuy ? ammPrice < limit : ammPrice > limit));
 
     if (ammUsable && (bookPrice === null || !better(bookPrice, ammPrice!))) {
       // trade with the pool until its price reaches the next book order or the limit
       let target = limit!;
       if (bookPrice !== null) target = isBuy ? (bookPrice < target ? bookPrice : target) : bookPrice > target ? bookPrice : target;
-      let b = baseToPrice(amm!, target, m.base_decimals, input.side);
+      let b = baseToPrice(amm!, target, m.price_base_decimals, input.side);
       const rem =
         taker.base_qty !== null
           ? BigInt(taker.base_qty) - BigInt(taker.filled_base)
@@ -740,11 +748,11 @@ async function execute(
     if (taker.base_qty !== null) {
       takerLeft = BigInt(taker.base_qty) - BigInt(taker.filled_base);
     } else {
-      const affordable = (BigInt(taker.locked_remaining) * pow10(m.base_decimals)) / bookPrice!;
+      const affordable = (BigInt(taker.locked_remaining) * pow10(m.price_base_decimals)) / bookPrice!;
       takerLeft = affordable - (affordable % step);
     }
     const base = min(makerLeft, takerLeft);
-    if (base <= 0n || quoteOf(bookPrice!, base, m.base_decimals) <= 0n) {
+    if (base <= 0n || quoteOf(bookPrice!, base, m.price_base_decimals) <= 0n) {
       endReason = 'budget';
       break;
     }
@@ -812,12 +820,12 @@ export async function houseSweep(symbol: string, pool: pg.Pool = getPool()): Pro
       } else {
         const room = await payoutRoomToday(c, p);
         const quoteCap = room < inv.quote ? room : inv.quote;
-        const maxBase = (quoteCap * pow10(m.base_decimals)) / limit;
+        const maxBase = (quoteCap * pow10(m.price_base_decimals)) / limit;
         if (qty > maxBase) qty = maxBase;
       }
       if (maxOrder > 0n && qty > maxOrder) qty = maxOrder;
       qty -= qty % step;
-      if (qty <= 0n || qty < BigInt(m.min_order_base) || quoteOf(limit, qty, m.base_decimals) < BigInt(m.min_notional)) continue;
+      if (qty <= 0n || qty < BigInt(m.min_order_base) || quoteOf(limit, qty, m.price_base_decimals) < BigInt(m.min_notional)) continue;
       await c.query('SAVEPOINT house_sweep');
       try {
         const { result } = await execute(

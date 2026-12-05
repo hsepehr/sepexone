@@ -594,8 +594,8 @@ function MyApplications({
               {a.status === 'approved' && a.market && a.marketStatus !== 'active' && !liquidity[a.id] && (
                 <div className="text-sky-300 mt-0.5">
                   {fa
-                    ? `بازار ${a.market} ساخته شد. برای باز شدن، توکن و USDT نقدینگی را در صرافی بگذارید و با ادمین هماهنگ کنید.`
-                    : `Market ${a.market} was created. To open it, put token and USDT liquidity on the exchange and contact the admin.`}
+                    ? `بازار ${a.market} ساخته شد. برای باز شدن، توکن و ${a.market.split('/')[1] || 'USDT'} نقدینگی را در صرافی بگذارید و با ادمین هماهنگ کنید.`
+                    : `Market ${a.market} was created. To open it, put token and ${a.market.split('/')[1] || 'USDT'} liquidity on the exchange and contact the admin.`}
                 </div>
               )}
             </div>
