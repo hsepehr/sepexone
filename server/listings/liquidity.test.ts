@@ -11,11 +11,11 @@ import { Address } from '@ton/core';
 import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
-import { updateMarket } from '../spot/admin.ts';
+import { createMarket, updateMarket } from '../spot/admin.ts';
 import { getMarket, placeOrder, spotHealth, SpotError, type MarketRow } from '../spot/engine.ts';
 import { botBalances, loadConfigs, marketMakerTick, mmUpdate, runMarket, skewPrice, type PriceFn } from '../spot/marketMaker.ts';
 import type { CheckDeps } from './checks.ts';
-import { liquidityView, moveLiquidity, setExit, setupLiquidity } from './liquidity.ts';
+import { liquidityView, moveLiquidity, setExit, setupLiquidity, switchProjectMarket } from './liquidity.ts';
 import { approveListing, submitListing } from './listings.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -252,6 +252,41 @@ describe('project liquidity', () => {
     assert.equal(await held('USDT'), quote - 10n * USDT);
     // tokens are not reserved
     await moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'ANTS', amount: '1000' }, pool);
+    await healthy();
+  });
+
+  test('a project moves its liquidity account to TOKEN/GRAM: the USDT goes back to the owner, history stays', async () => {
+    await tick();
+    const ownerUsdtBefore = await getBalance(userAccount(OWNER, 'USDT'), pool);
+    const usdtHeld = await held('USDT');
+    const antsHeld = await held('ANTS');
+    const movesBefore = (await liquidityView(listingId, pool))!.moves.length;
+    await createMarket({ base: 'ANTS', quote: 'GRAM', priceTick: '0.000001', qtyStep: '1', minOrder: '1' }, ADMIN, pool);
+    await rejects(switchProjectMarket(listingId, { market: 'GRAM/USDT' }, ADMIN, pool), 400, /must trade ANTS/);
+    const r = await switchProjectMarket(listingId, { market: 'ANTS/GRAM' }, ADMIN, pool);
+    assert.equal(r.market, 'ANTS/GRAM');
+    assert.equal(r.liquidity?.quote, 'GRAM');
+    assert.equal(await held('USDT'), 0n);
+    assert.equal(await held('ANTS'), antsHeld, 'the token stays in the project account (open orders were cancelled)');
+    assert.equal(await getBalance(userAccount(OWNER, 'USDT'), pool), ownerUsdtBefore + usdtHeld);
+    assert.equal(r.liquidity!.moves.length, movesBefore + 1, 'old moves are kept, plus the USDT that went back');
+    const mm = await pool.query(`SELECT market, owner_id, enabled FROM mm_markets WHERE market IN ('ANTS/USDT', 'ANTS/GRAM') ORDER BY market`);
+    assert.deepEqual(mm.rows, [
+      { market: 'ANTS/GRAM', owner_id: accountId, enabled: false },
+      { market: 'ANTS/USDT', owner_id: 'market_maker', enabled: false },
+    ]);
+    const l = await pool.query(`SELECT market_symbol, quote_asset FROM project_listings WHERE public_id = $1`, [listingId]);
+    assert.deepEqual(l.rows[0], { market_symbol: 'ANTS/GRAM', quote_asset: 'GRAM' });
+    // owner funds GRAM now
+    await credit(OWNER, 'GRAM', 50n * ANTS);
+    await moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'GRAM', amount: '50' }, pool);
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'USDT', amount: '1' }, pool), 400);
+    // and back (the rest of this suite runs on ANTS/USDT)
+    await switchProjectMarket(listingId, { market: M }, ADMIN, pool);
+    assert.equal(await held('GRAM'), 0n);
+    await moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'USDT', amount: (Number(usdtHeld) / 1e6).toFixed(6) }, pool);
+    await setupLiquidity(listingId, { reserveQuote: '50' }, ADMIN, pool);
+    await mmUpdate(M, { enabled: true }, ADMIN, pool);
     await healthy();
   });
 

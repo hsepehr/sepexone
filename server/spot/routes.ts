@@ -14,6 +14,7 @@ import {
   setPriceFeed,
   updateAsset,
   updateMarket,
+  MIN_PRICE_UNITS,
 } from './admin.ts';
 import { anchorPool, depth as ammDepth, housePrice, loadPool, spotPrice, type Pool } from './amm.ts';
 import { assetUsdPrice, INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
@@ -103,11 +104,18 @@ function housePools(p: Pool | null, live: LivePrice | null, bd: number): { bid: 
   if (!p?.enabled) return null;
   if (p.priceMode !== 'oracle') return { bid: p, ask: p };
   if (!live?.tradable) return null;
-  return {
-    bid: anchorPool(p, housePrice(live.price, p.spreadBps, 'sell'), bd),
-    ask: anchorPool(p, housePrice(live.price, p.spreadBps, 'buy'), bd),
-  };
+  const bid = housePrice(live.price, p.spreadBps, 'sell');
+  const ask = housePrice(live.price, p.spreadBps, 'buy');
+  // a price of a few units (too few price decimals for a tiny token) leaves no room for the spread: no house quote
+  if (bid <= 0n || ask <= 0n) return null;
+  return { bid: anchorPool(p, bid, bd), ask: anchorPool(p, ask, bd) };
 }
+
+/**
+ * True when the market's price has fewer than 3 significant digits in its price unit (e.g. a $0.00000099 token on
+ * a 6-decimal market shows as 1): the price is rounded and the house cannot quote around it. Fix: raise price decimals.
+ */
+const priceTooCoarse = (price: bigint | string | null | undefined) => price !== null && price !== undefined && BigInt(price) > 0n && BigInt(price) < MIN_PRICE_UNITS;
 
 const liveView = (l: LivePrice | null) =>
   l ? { price: l.price.toString(), source: l.source, status: l.status, at: new Date(l.at).toISOString() } : null;
@@ -155,25 +163,31 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const out = [];
       const rows = await Promise.all(
         markets.map(async (m) => {
-          const [p, live, stats] = await Promise.all([
-            loadPool(getPool(), m.symbol),
-            withTimeout(livePrice(m.symbol), 4000),
-            withTimeout(stats24h(m.symbol), 4000),
-          ]);
-          const house = housePools(p, live, m.price_base_decimals);
-          const poolPrice = house && p?.priceMode !== 'oracle' ? spotPrice(house.ask, m.price_base_decimals).toString() : null;
           const t = byS.get(m.symbol) || null;
-          return {
-            ...marketView(m),
-            pool: !!p?.enabled,
-            priceMode: p?.enabled ? p.priceMode : null,
-            // the price users see: live market price, else the virtual pool's price, else last trade / best bid / ask
-            price: live?.price.toString() ?? poolPrice ?? t?.last ?? t?.bestAsk ?? t?.bestBid ?? null,
-            live: liveView(live),
-            // 24 h change / high / low of the outside market (whole quote per whole base)
-            market24h: stats,
-            ticker: t ? { ...t, poolPrice } : null,
-          };
+          // one market's bad state must never take the whole list (and the Spot page) down
+          try {
+            const [p, live, stats] = await Promise.all([
+              loadPool(getPool(), m.symbol),
+              withTimeout(livePrice(m.symbol), 4000),
+              withTimeout(stats24h(m.symbol), 4000),
+            ]);
+            const house = housePools(p, live, m.price_base_decimals);
+            const poolPrice = house && p?.priceMode !== 'oracle' ? spotPrice(house.ask, m.price_base_decimals).toString() : null;
+            return {
+              ...marketView(m),
+              pool: !!p?.enabled,
+              priceMode: p?.enabled ? p.priceMode : null,
+              // the price users see: live market price, else the virtual pool's price, else last trade / best bid / ask
+              price: live?.price.toString() ?? poolPrice ?? t?.last ?? t?.bestAsk ?? t?.bestBid ?? null,
+              live: liveView(live),
+              // 24 h change / high / low of the outside market (whole quote per whole base)
+              market24h: stats,
+              ticker: t ? { ...t, poolPrice } : null,
+            };
+          } catch (err) {
+            console.warn(`[spot] market ${m.symbol}: ${(err as Error).message}`);
+            return { ...marketView(m), pool: false, priceMode: null, price: t?.last ?? null, live: null, market24h: null, ticker: t };
+          }
         }),
       );
       out.push(...rows);
@@ -441,7 +455,16 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       if (!needLedger(res)) return;
       await requireAdmin(req, deps);
       const rows = await listMarkets(getPool(), true);
-      res.json({ markets: rows.map((m) => ({ ...marketView(m), maxOpenOrders: m.max_open_orders, displayOrder: m.display_order })) });
+      const lives = await Promise.all(rows.map((m) => withTimeout(livePrice(m.symbol), 3000)));
+      res.json({
+        markets: rows.map((m, i) => ({
+          ...marketView(m),
+          maxOpenOrders: m.max_open_orders,
+          displayOrder: m.display_order,
+          livePrice: lives[i]?.price.toString() ?? null,
+          priceTooCoarse: priceTooCoarse(lives[i]?.price),
+        })),
+      });
     } catch (err) {
       fail(res, err, 'Could not load markets');
     }

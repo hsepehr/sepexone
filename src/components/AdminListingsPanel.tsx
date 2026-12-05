@@ -328,6 +328,7 @@ function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onCha
         </div>
       )}
 
+      {l.status === 'approved' && l.market && <MarketSwitch l={l} fa={fa} onChanged={onChanged} />}
       {l.status === 'approved' && l.market && <LiquiditySetup l={l} fa={fa} onChanged={onChanged} />}
 
       {err && <div className="rounded-md border border-rose-500/40 bg-rose-500/10 p-2 text-rose-200">{err}</div>}
@@ -346,6 +347,60 @@ interface LiquiditySummary {
 }
 
 /** Admin: give an approved project its own liquidity account and set its user-protection rules. */
+/** Move an approved project (and its liquidity account) to another market of its token, e.g. ANTS/USDT -> ANTS/GRAM. */
+function MarketSwitch({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onChanged: (msg: string) => void }) {
+  const base = (l.market || '').split('/')[0];
+  const [options, setOptions] = useState<string[]>([]);
+  const [target, setTarget] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    authedGet<{ markets: { symbol: string; base: string }[] }>('/api/admin/spot/markets')
+      .then((r) => {
+        if (!r.ok) return;
+        const list = r.data.markets.filter((m) => m.base === base && m.symbol !== l.market).map((m) => m.symbol);
+        setOptions(list);
+        setTarget(list[0] || '');
+      })
+      .catch(() => {});
+  }, [base, l.market]);
+
+  if (!options.length) return null;
+  const go = async () => {
+    const ok = window.confirm(
+      fa
+        ? `پروژه و حساب نقدینگی آن از ${l.market} به ${target} منتقل شود؟\nسفارش‌های باز ربات لغو می‌شوند، ${l.quote} باقی‌مانده در حساب پروژه به موجودی صاحب پروژه برمی‌گردد، ذخیره و سقف روزانه صفر می‌شوند و ربات خاموش می‌شود.`
+        : `Move the project and its liquidity account from ${l.market} to ${target}?\nThe bot's open orders are cancelled, the ${l.quote} left in the project account goes back to the owner, reserve and daily cap reset to 0 and the bot is switched off.`,
+    );
+    if (!ok) return;
+    setBusy(true);
+    setErr('');
+    const r = await authedPost<{ market: string }>(`/api/admin/listings/${l.id}/market`, { market: target }).catch(() => null);
+    setBusy(false);
+    if (r?.ok) onChanged(fa ? `پروژه به ${r.data.market} منتقل شد. حالا ذخیره و ربات را برای بازار جدید تنظیم کنید.` : `Project moved to ${r.data.market}. Now set the reserve and the bot for the new market.`);
+    else setErr(r?.data.error || 'Failed');
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-2 border-t border-slate-800 pt-3">
+      <label>
+        <span className="block mb-1 text-slate-400">{fa ? 'انتقال پروژه به بازار دیگر' : 'Move project to another market'}</span>
+        <select className={`${input} w-40 font-mono-num`} dir="ltr" value={target} onChange={(e) => setTarget(e.target.value)}>
+          {options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" disabled={busy || !target} onClick={go} className={`${btn} bg-slate-700 hover:bg-slate-600`}>
+        {fa ? 'انتقال' : 'Move'}
+      </button>
+      {err && <span className="text-rose-300">{err}</span>}
+    </div>
+  );
+}
+
 function LiquiditySetup({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onChanged: (msg: string) => void }) {
   const [cur, setCur] = useState<LiquiditySummary | null>(null);
   const [reserve, setReserve] = useState('0');

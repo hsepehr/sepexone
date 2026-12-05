@@ -42,6 +42,8 @@ interface MarketRow {
   quoteDecimals: number;
   /** price = value x 10^priceDecimals quote per whole base; can be above quoteDecimals for tiny prices */
   priceDecimals?: number;
+  /** the live price has under 3 significant digits at this market's price decimals */
+  priceTooCoarse?: boolean;
   priceTick: string;
   qtyStep: string;
   minOrder: string;
@@ -456,6 +458,11 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
                   <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => editPriceDecimals(mk)}>
                     {pdOf(mk)}
                   </button>
+                  {mk.priceTooCoarse && (
+                    <span className="ms-1 text-rose-400" title={L('قیمت این بازار گرد می‌شود؛ اعشار قیمت را بالا ببرید', 'This price is rounded: raise the price decimals')}>
+                      ⚠ {L('اعشار کم', 'too few')}
+                    </span>
+                  )}
                 </td>
                 <td className="pr-2">
                   <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => editLot(mk)}>
