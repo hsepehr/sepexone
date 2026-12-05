@@ -15,6 +15,7 @@ import {
   updateAsset,
   updateMarket,
   MIN_PRICE_UNITS,
+  autoPrecision,
 } from './admin.ts';
 import { anchorPool, depth as ammDepth, housePrice, loadPool, spotPrice, type Pool } from './amm.ts';
 import { assetUsdPrice, INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
@@ -488,6 +489,17 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       res.json(await updateMarket(symbolParam(req), patch, admin.uid));
     } catch (err) {
       fail(res, err, 'Could not update market');
+    }
+  });
+
+  // halted market: set price decimals, tick, lot and minimum from the live price in one go
+  app.post('/api/admin/spot/markets/auto-precision', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      res.json(await autoPrecision(symbolParam(req), admin.uid));
+    } catch (err) {
+      fail(res, err, 'Could not set the market precision');
     }
   });
 

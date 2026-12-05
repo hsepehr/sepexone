@@ -293,6 +293,8 @@ interface MarketState {
   /** sources disagree: the price is shown but the house does not trade */
   disputed: string | null;
   sampling: Promise<void> | null;
+  /** the price scale these prices are on */
+  priceDecimals: number;
 }
 const states = new Map<string, MarketState>();
 /** Recent accepted prices per market (for the chart when there is no outside candle history). */
@@ -341,16 +343,27 @@ async function sample(cfg: FeedConfig, st: MarketState) {
  * Waits for an outside request only when there is no usable price yet; otherwise refreshes in the background.
  */
 export async function livePrice(symbol: string, db: pg.Pool | pg.PoolClient = getPool(), opts: { wait?: boolean } = {}): Promise<LivePrice | null> {
-  const cfg = (await loadFeedConfigs(db)).get(symbol);
+  let cfg = (await loadFeedConfigs(db)).get(symbol);
+  if (cfg) {
+    // another server instance may have changed this market's price scale (price decimals) since the settings
+    // were cached: a price on the old scale must never be used on the new one
+    const cur = await db.query<{ price_decimals: number }>('SELECT price_decimals FROM markets WHERE symbol = $1', [symbol]);
+    const pd = cur.rows[0]?.price_decimals;
+    if (pd !== undefined && pd !== cfg.priceDecimals) {
+      resetMarketPrice(symbol);
+      cfg = (await loadFeedConfigs(db, true)).get(symbol);
+    }
+  }
   if (!cfg || cfg.source === 'off') return null;
   if (cfg.source === 'manual') {
     if (!cfg.manualPrice) return null;
     return { price: cfg.manualPrice, at: Date.now(), source: 'manual', status: 'ok', message: null, tradable: true };
   }
   let st = states.get(symbol);
-  if (!st) {
-    st = { accepted: null, pending: null, lastTry: 0, error: null, disputed: null, sampling: null };
+  if (!st || st.priceDecimals !== cfg.priceDecimals) {
+    st = { accepted: null, pending: null, lastTry: 0, error: null, disputed: null, sampling: null, priceDecimals: cfg.priceDecimals };
     states.set(symbol, st);
+    ticks.delete(symbol);
   }
   const s = st;
   if (Date.now() - s.lastTry >= SAMPLE_MS && !s.sampling) {

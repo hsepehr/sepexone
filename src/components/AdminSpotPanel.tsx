@@ -233,6 +233,28 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
     );
   };
 
+  const autoFix = (mk: MarketRow) => {
+    if (mk.status !== 'halted') {
+      window.alert(L('اول وضعیت بازار را halted کنید، بعد «تنظیم خودکار» را بزنید و بعد دوباره active کنید.', 'Set the market to halted first, then auto-fix, then set it active again.'));
+      return;
+    }
+    void run(async () => {
+      const r = await authedPost<{ priceDecimals: number; priceTick: string; qtyStep: string; minOrder: string; error?: string }>(
+        '/api/admin/spot/markets/auto-precision',
+        { symbol: mk.symbol },
+      );
+      if (r.ok) {
+        window.alert(
+          L(
+            `${mk.symbol}: اعشار قیمت ${r.data.priceDecimals}، Tick ${r.data.priceTick}، Lot ${r.data.qtyStep}، حداقل سفارش ${r.data.minOrder}.\nاندازه سفارش ربات را مضرب Lot جدید بگذارید، بعد بازار را active کنید.`,
+            `${mk.symbol}: price decimals ${r.data.priceDecimals}, tick ${r.data.priceTick}, lot ${r.data.qtyStep}, min order ${r.data.minOrder}.\nSet the bot order size to a multiple of the new lot, then set the market active.`,
+          ),
+        );
+      }
+      return r;
+    }, L('دقت بازار تنظیم شد', 'Market precision set'));
+  };
+
   const editLot = (mk: MarketRow) => {
     if (mk.status !== 'halted') {
       window.alert(L('برای تغییر گام مقدار (Lot)، اول بازار را halted کنید.', 'Halt the market first to change the lot size.'));
@@ -458,10 +480,15 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
                   <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => editPriceDecimals(mk)}>
                     {pdOf(mk)}
                   </button>
-                  {mk.priceTooCoarse && (
-                    <span className="ms-1 text-rose-400" title={L('قیمت این بازار گرد می‌شود؛ اعشار قیمت را بالا ببرید', 'This price is rounded: raise the price decimals')}>
-                      ⚠ {L('اعشار کم', 'too few')}
-                    </span>
+                  {(mk.priceTooCoarse || mk.status === 'halted') && (
+                    <button
+                      className={`ms-1 rounded px-1 ${mk.priceTooCoarse ? 'bg-rose-700/40 text-rose-200' : 'text-slate-400 hover:text-sky-300'}`}
+                      disabled={busy}
+                      title={L('تنظیم خودکار اعشار قیمت، Tick، Lot و حداقل سفارش از روی قیمت زنده', 'Set price decimals, tick, lot and minimum from the live price')}
+                      onClick={() => autoFix(mk)}
+                    >
+                      {mk.priceTooCoarse ? `⚠ ${L('تنظیم خودکار', 'auto-fix')}` : L('خودکار', 'auto')}
+                    </button>
                   )}
                 </td>
                 <td className="pr-2">
@@ -550,7 +577,8 @@ function PoolPanel({ fa, markets }: { fa: boolean; markets: MarketRow[] }) {
       quoteReserve: r.data.quoteReserve ? formatUnits(r.data.quoteReserve, r.data.quoteDecimals).replace(/,/g, '') : '',
       dailySellCap: formatUnits(r.data.dailySellCap, r.data.quoteDecimals).replace(/,/g, ''),
     });
-    setMove((mv) => ({ ...mv, asset: mv.asset || r.data.base }));
+    // the asset picked for another market is not valid here
+    setMove((mv) => ({ ...mv, asset: mv.asset === r.data.base || mv.asset === r.data.quote ? mv.asset : r.data.base }));
     setFeed({
       source: r.data.feed?.source ?? 'auto',
       manualPrice: r.data.feed?.manualPrice ? formatUnits(r.data.feed.manualPrice, r.data.priceDecimals ?? r.data.quoteDecimals).replace(/,/g, '') : '',

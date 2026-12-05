@@ -10,7 +10,9 @@ import { Address } from '@ton/core';
 import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
-import { createAsset, createMarket, setPriceFeed, updateMarket } from './admin.ts';
+import { autoPrecision, createAsset, createMarket, setPriceFeed, updateMarket } from './admin.ts';
+import { livePrice } from './oracle.ts';
+import { runnerOutdated } from './marketMaker.ts';
 import { getMarket, placeOrder, spotHealth, SpotError, type MarketRow } from './engine.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -62,6 +64,7 @@ before(async () => {
   await createAsset({ code: 'TINY', name: 'Tiny', decimals: 9, contractAddress: jetton() }, 'admin', pool);
   await createAsset({ code: 'OLDT', name: 'Old', decimals: 9, contractAddress: jetton() }, 'admin', pool);
   await createAsset({ code: 'CRSE', name: 'Coarse', decimals: 9, contractAddress: jetton() }, 'admin', pool);
+  await createAsset({ code: 'FIXM', name: 'Fix me', decimals: 9, contractAddress: jetton() }, 'admin', pool);
   await createAsset({ code: 'AUTO', name: 'Auto', decimals: 9, contractAddress: jetton() }, 'admin', pool);
   await createAsset({ code: 'LOTT', name: 'Lots', decimals: 9, contractAddress: jetton() }, 'admin', pool);
 });
@@ -181,5 +184,31 @@ describe('price decimals', () => {
     await updateMarket('CRSE/USDT', { qtyStep: '10000', minOrder: '100000', priceTick: '0.0000000001' }, 'admin', pool);
     await updateMarket('CRSE/USDT', { status: 'active' }, 'admin', pool);
     assert.equal(((await getMarket('CRSE/USDT', pool)) as MarketRow).status, 'active');
+  });
+
+  test('auto-fix sets decimals, tick, lot and minimum from the live price; other processes see the new scale', async () => {
+    await createMarket({ base: 'FIXM', quote: 'USDT', priceTick: '0.000001', qtyStep: '1', minOrder: '100' }, 'admin', pool);
+    await setPriceFeed('FIXM/USDT', { source: 'manual', manualPrice: '0.000001' }, 'admin', pool);
+    assert.equal((await livePrice('FIXM/USDT', pool))?.price, 1n);
+    // too coarse to open; auto-fix is the way out
+    await rejects(updateMarket('FIXM/USDT', { status: 'active' }, 'admin', pool), 409, /price decimals/);
+    const r = await autoPrecision('FIXM/USDT', 'admin', pool, async () => 1);
+    assert.deepEqual(r, { symbol: 'FIXM/USDT', priceDecimals: 9, priceTick: '0.000000001', qtyStep: '10000', minOrder: '1000000' });
+    const m = (await getMarket('FIXM/USDT', pool)) as MarketRow;
+    assert.equal(m.price_decimals, 9);
+    assert.equal((await livePrice('FIXM/USDT', pool))?.price, 1000n);
+    await updateMarket('FIXM/USDT', { status: 'active' }, 'admin', pool);
+    await rejects(autoPrecision('FIXM/USDT', 'admin', pool, async () => 1), 409, /Halt/);
+    // a scale change made by another server instance (no local cache reset) is picked up at once
+    await pool.query(`UPDATE markets SET price_decimals = 12 WHERE symbol = 'FIXM/USDT'`);
+    await pool.query(`UPDATE market_price_feeds SET manual_price = manual_price * 1000 WHERE market = 'FIXM/USDT'`);
+    assert.equal((await livePrice('FIXM/USDT', pool))?.price, 1_000_000n);
+  });
+
+  test('a bot runner from before price decimals is recognised as outdated', () => {
+    assert.equal(runnerOutdated('8ed2ff6'), true);
+    assert.equal(runnerOutdated(null), true);
+    assert.equal(runnerOutdated('8ed2ff6|p1'), true);
+    assert.equal(runnerOutdated('63f477d|p2'), false);
   });
 });

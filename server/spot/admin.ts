@@ -720,3 +720,30 @@ export async function movePoolInventory(
   }
   return getPoolAdmin(symbol, pool);
 }
+
+/**
+ * One click for a halted market whose price is too coarse (e.g. a $0.000001 token on 6 price decimals): from the
+ * live price, raise the price decimals and set a tick of about 4 significant digits, a lot worth about one cent and
+ * a minimum order of about one dollar (the same rules as a new listing). The admin then reopens the market.
+ */
+export async function autoPrecision(symbol: string, adminUid: string, pool: pg.Pool = getPool(), quoteUsdFn?: (code: string) => Promise<number>) {
+  const r = await pool.query<{ status: string; price_decimals: number; base_asset: string; quote_asset: string; bd: number; qd: number }>(
+    `SELECT m.status, m.price_decimals, m.base_asset, m.quote_asset, b.decimals AS bd, q.decimals AS qd
+       FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset WHERE m.symbol = $1`,
+    [symbol],
+  );
+  if (!r.rowCount) throw new SpotError(404, 'Unknown market');
+  const m = r.rows[0];
+  if (m.status !== 'halted') throw new SpotError(409, 'Halt the market first: precision can only change while the market is halted');
+  const live = await livePrice(symbol, pool, { wait: true }).catch(() => null);
+  if (!live || live.price <= 0n) throw new SpotError(409, 'This market has no live price yet: set the tick and lot by hand');
+  const priceQuote = Number(live.price) / 10 ** m.price_decimals;
+  // listings.ts imports this module, so load it lazily
+  const { suggestMarketParams, defaultQuoteUsd } = await import('../listings/listings.ts');
+  const qUsd = await (quoteUsdFn ? quoteUsdFn(m.quote_asset) : defaultQuoteUsd(m.quote_asset, pool)).catch(() => NaN);
+  const quoteUsd = Number.isFinite(qUsd) && qUsd > 0 ? qUsd : 1;
+  const s = suggestMarketParams(priceQuote * quoteUsd, m.bd, m.qd, quoteUsd);
+  if (s.priceDecimals > m.price_decimals) await rescaleMarketPrices(symbol, s.priceDecimals, adminUid, pool);
+  await updateMarket(symbol, { qtyStep: s.qtyStep, minOrder: s.minOrder, priceTick: s.priceTick }, adminUid, pool);
+  return { symbol, priceDecimals: Math.max(s.priceDecimals, m.price_decimals), priceTick: s.priceTick, qtyStep: s.qtyStep, minOrder: s.minOrder };
+}

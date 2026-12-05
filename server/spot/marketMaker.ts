@@ -610,8 +610,21 @@ export async function runMarket(
 /* runner                                                                                     */
 /* ------------------------------------------------------------------------------------------ */
 
+/**
+ * Feature level of this bot code, written next to its version in mm_runner. Level 2 understands per-market
+ * price decimals (migration 014); an older runner quotes such markets on the wrong price scale.
+ */
+export const MM_PROTOCOL = 2;
+const PROTOCOL_TAG = `|p${MM_PROTOCOL}`;
+/** True when the runner's version string comes from code older than this one's feature level. */
+export const runnerOutdated = (version: string | null | undefined) => {
+  const m = /\|p(\d+)$/.exec(version || '');
+  return !m || Number(m[1]) < MM_PROTOCOL;
+};
+
 /** Takes or renews the single-runner lease. false = another process is quoting. */
 export async function acquireLease(db: pg.Pool, holder: string, leaseMs: number, version = ''): Promise<boolean> {
+  version = `${version}${PROTOCOL_TAG}`;
   const r = await db.query(
     `INSERT INTO mm_runner (id, holder, lease_until, heartbeat_at, version)
      VALUES (true, $1, now() + ($2::int * interval '1 millisecond'), now(), $3)
@@ -773,6 +786,8 @@ export async function mmOverview(db: pg.Pool = getPool()) {
           alive: Date.now() - new Date(run.heartbeat_at).getTime() < 2 * 60_000 || new Date(run.lease_until).getTime() > Date.now(),
           idle: new Date(run.lease_until).getTime() - new Date(run.heartbeat_at).getTime() > 5 * 60_000,
           version: run.version,
+          // the signer service was not redeployed after an update: it must be, before the bot is trusted
+          outdated: runnerOutdated(run.version),
         }
       : null,
     balances: [...bal.entries()]
@@ -837,6 +852,17 @@ export async function mmUpdate(symbol: string, patch: Record<string, unknown>, a
   if (has('minBaseInventory')) next.minBaseInventory = units(patch.minBaseInventory, m.base_decimals, 'minBaseInventory');
 
   if (next.priceSource === 'manual' && !next.manualPrice) throw new SpotError(400, 'Set a manual price first');
+  if (next.enabled && patch.enabled === true && m.price_decimals !== m.quote_decimals) {
+    // a bot runner from before price decimals would quote this market on the wrong price scale
+    const run = await db.query<{ version: string | null; lease_until: Date }>('SELECT version, lease_until FROM mm_runner WHERE id');
+    const r = run.rows[0];
+    if (r && runnerOutdated(r.version)) {
+      throw new SpotError(
+        409,
+        'The bot runner (sepex-signer) runs an older version that does not know price decimals: redeploy it first (scripts/hot-wallet-setup.sh)',
+      );
+    }
+  }
   if (next.enabled) {
     const step = BigInt(m.qty_step);
     if (next.orderSize <= 0n) throw new SpotError(400, 'Set the order size first');
