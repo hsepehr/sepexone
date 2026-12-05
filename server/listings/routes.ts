@@ -1,0 +1,253 @@
+import type { Express, Request, Response } from 'express';
+import { getPool, isLedgerConfigured } from '../ledger/db.ts';
+import { fail, requireAdmin } from '../payments/routes.ts';
+import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
+import { SpotError } from '../spot/engine.ts';
+import { checkToken, type CheckDeps, defaultCheckDeps } from './checks.ts';
+import {
+  approveListing,
+  cancelListing,
+  getListingSettings,
+  ListingCheckError,
+  listListingsAdmin,
+  listMyListings,
+  listPublicListings,
+  recheckListing,
+  rejectListing,
+  setListingFee,
+  submitListing,
+  suggestMarketParams,
+  toWhole,
+  updateListingSettings,
+  type ListingRow,
+} from './listings.ts';
+
+/** Per-key request limit (per instance): bursts of `burst`, refilling `perMin` per minute. */
+const buckets = new Map<string, { tokens: number; at: number }>();
+function rateLimit(key: string, perMin: number, burst: number) {
+  const now = Date.now();
+  const b = buckets.get(key) || { tokens: burst, at: now };
+  b.tokens = Math.min(burst, b.tokens + ((now - b.at) / 60000) * perMin);
+  b.at = now;
+  if (b.tokens < 1) throw new SpotError(429, 'Too many requests, try again in a minute');
+  b.tokens -= 1;
+  buckets.set(key, b);
+  if (buckets.size > 50000) buckets.clear();
+}
+
+function clientIp(req: Request): string {
+  const xff = String(req.headers['x-forwarded-for'] || '');
+  const parts = xff.split(',').map((x) => x.trim()).filter(Boolean);
+  return parts[parts.length - 1] || req.socket.remoteAddress || 'unknown';
+}
+
+const feeWhole = (l: ListingRow, decimals: number) => toWhole(BigInt(l.listing_fee), decimals);
+
+/** What anyone may see of an approved project. */
+function publicView(l: ListingRow & { market_status?: string | null }) {
+  return {
+    id: l.public_id,
+    symbol: l.symbol,
+    name: l.name,
+    imageUrl: l.image_url,
+    tokenAddress: l.token_address,
+    poolAddress: l.pool_address,
+    quote: l.quote_asset,
+    assetCode: l.asset_code,
+    market: l.market_symbol,
+    marketStatus: l.market_status ?? null,
+    website: l.website,
+    telegram: l.telegram,
+    twitter: l.twitter,
+    description: l.description,
+    liquidityUsd: l.checks?.pool?.liquidityUsd ?? null,
+    warnings: l.checks?.warnings ?? [],
+    listedAt: l.reviewed_at,
+  };
+}
+
+/** What the applicant sees of their own application. */
+function ownerView(l: ListingRow, feeDecimals: number) {
+  return {
+    ...publicView(l),
+    status: l.status,
+    contact: l.contact,
+    fee: feeWhole(l, feeDecimals),
+    feeAsset: l.fee_asset,
+    reviewNote: l.review_note,
+    createdAt: l.created_at,
+    checks: l.checks,
+  };
+}
+
+function adminView(l: ListingRow, feeDecimals: number) {
+  return { ...ownerView(l, feeDecimals), applicantUid: l.applicant_uid, reviewedBy: l.reviewed_by, reviewedAt: l.reviewed_at };
+}
+
+export function registerListingRoutes(app: Express, deps: SecureRouteDeps, checkDeps: CheckDeps = defaultCheckDeps): void {
+  const needLedger = (res: Response) => {
+    if (isLedgerConfigured()) return true;
+    res.status(503).json({ error: 'Exchange is not configured yet' });
+    return false;
+  };
+  const failListing = (res: Response, err: unknown, fallback: string) => {
+    if (err instanceof ListingCheckError) {
+      res.status(400).json({ error: err.message, check: err.check });
+      return;
+    }
+    fail(res, err, fallback);
+  };
+
+  /* ---------- public ---------- */
+  app.get('/api/listings', async (_req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const rows = await listPublicListings();
+      res.json({ listings: rows.map(publicView) });
+    } catch (err) {
+      fail(res, err, 'Could not load listed projects');
+    }
+  });
+
+  app.get('/api/listings/settings', async (_req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const s = await getListingSettings();
+      res.json({ feeAsset: s.feeAsset, defaultFee: s.defaultFeeWhole, maxPendingPerUser: s.maxPendingPerUser });
+    } catch (err) {
+      fail(res, err, 'Could not load listing settings');
+    }
+  });
+
+  /* ---------- applicant ---------- */
+  // check a token before applying (signed in, so the checks cannot be used as a free scanner)
+  app.post('/api/listings/check', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      rateLimit(`check:${user.uid}`, 20, 10);
+      rateLimit(`check-ip:${clientIp(req)}`, 40, 20);
+      const body = req.body || {};
+      res.json(await checkToken({ tokenAddress: String(body.tokenAddress || ''), poolAddress: body.poolAddress || null }, getPool(), checkDeps));
+    } catch (err) {
+      fail(res, err, 'Could not check the token');
+    }
+  });
+
+  app.post('/api/listings', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      rateLimit(`apply:${user.uid}`, 5, 5);
+      const row = await submitListing(user.uid, req.body || {}, checkDeps);
+      const s = await getListingSettings();
+      res.status(201).json({ listing: ownerView(row, s.feeDecimals) });
+    } catch (err) {
+      failListing(res, err, 'Could not submit the application');
+    }
+  });
+
+  app.get('/api/listings/mine', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const [rows, s] = await Promise.all([listMyListings(user.uid), getListingSettings()]);
+      res.json({ listings: rows.map((l) => ownerView(l, s.feeDecimals)) });
+    } catch (err) {
+      fail(res, err, 'Could not load your applications');
+    }
+  });
+
+  app.post('/api/listings/:id/cancel', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const row = await cancelListing(user.uid, String(req.params.id));
+      const s = await getListingSettings();
+      res.json({ listing: ownerView(row, s.feeDecimals) });
+    } catch (err) {
+      fail(res, err, 'Could not cancel the application');
+    }
+  });
+
+  /* ---------- admin ---------- */
+  app.get('/api/admin/listings', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      await requireAdmin(req, deps);
+      const status = req.query.status ? String(req.query.status) : null;
+      const [rows, s] = await Promise.all([listListingsAdmin(status), getListingSettings()]);
+      res.json({
+        settings: { feeAsset: s.feeAsset, defaultFee: s.defaultFeeWhole, maxPendingPerUser: s.maxPendingPerUser },
+        listings: rows.map((l) => {
+          let suggested: ReturnType<typeof suggestMarketParams> | null = null;
+          try {
+            suggested = suggestMarketParams(Number(l.checks?.usdPrice), l.decimals, 6);
+          } catch {
+            suggested = null;
+          }
+          return { ...adminView(l, s.feeDecimals), suggested };
+        }),
+      });
+    } catch (err) {
+      fail(res, err, 'Could not load applications');
+    }
+  });
+
+  app.patch('/api/admin/listings/settings', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const s = await updateListingSettings(req.body || {}, admin.uid);
+      res.json({ feeAsset: s.feeAsset, defaultFee: s.defaultFeeWhole, maxPendingPerUser: s.maxPendingPerUser });
+    } catch (err) {
+      fail(res, err, 'Could not save listing settings');
+    }
+  });
+
+  app.post('/api/admin/listings/:id/recheck', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      await requireAdmin(req, deps);
+      res.json(await recheckListing(String(req.params.id), checkDeps));
+    } catch (err) {
+      fail(res, err, 'Could not re-check the token');
+    }
+  });
+
+  app.patch('/api/admin/listings/:id/fee', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const row = await setListingFee(String(req.params.id), (req.body || {}).fee, admin.uid);
+      const s = await getListingSettings();
+      res.json({ listing: adminView(row, s.feeDecimals) });
+    } catch (err) {
+      fail(res, err, 'Could not change the fee');
+    }
+  });
+
+  app.post('/api/admin/listings/:id/approve', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const out = await approveListing(String(req.params.id), req.body || {}, admin.uid);
+      const s = await getListingSettings();
+      res.json({ listing: adminView(out.listing, s.feeDecimals), market: out.market, params: out.params });
+    } catch (err) {
+      fail(res, err, 'Could not approve the application');
+    }
+  });
+
+  app.post('/api/admin/listings/:id/reject', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const row = await rejectListing(String(req.params.id), (req.body || {}).note, admin.uid);
+      const s = await getListingSettings();
+      res.json({ listing: adminView(row, s.feeDecimals) });
+    } catch (err) {
+      fail(res, err, 'Could not reject the application');
+    }
+  });
+}
