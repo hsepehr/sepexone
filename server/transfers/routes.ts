@@ -17,6 +17,7 @@ import {
   type DirectoryUser,
   type UserDirectory,
 } from './transfers.ts';
+import { confirmPayout, listPayoutBatches, listPayoutSenders, payoutInfo, previewPayout, setPayoutSender } from './payouts.ts';
 
 function confirmSecret(): string {
   const s = (process.env.INTERNAL_TRANSFER_SECRET || process.env.TON_PROOF_SECRET || '').trim();
@@ -139,6 +140,61 @@ export function registerTransferRoutes(app: Express, deps: SecureRouteDeps): voi
       res.json({ transfers: await listTransfers(user.uid, Number(req.query.limit) || 50) });
     } catch (err) {
       fail(res, err, 'Could not load transfers');
+    }
+  });
+
+  /* ---------- project payouts (fee-free sending to many users) ---------- */
+  app.get('/api/payouts/me', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const info = await payoutInfo(user.uid);
+      res.json({ allowed: Boolean(info), info, batches: info ? await listPayoutBatches(user.uid) : [] });
+    } catch (err) {
+      fail(res, err, 'Could not load payouts');
+    }
+  });
+
+  app.post('/api/payouts/preview', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      limit(`payout-preview:${user.uid}`, 20, 10 * 60 * 1000);
+      res.json({ preview: await previewPayout(user.uid, req.body || {}, dir, confirmSecret()) });
+    } catch (err) {
+      fail(res, err, 'Could not check the payout');
+    }
+  });
+
+  app.post('/api/payouts/confirm', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      limit(`payout-confirm:${user.uid}`, 20, 10 * 60 * 1000);
+      const out = await confirmPayout(user.uid, (req.body || {}).confirmToken, dir, confirmSecret());
+      res.status(out.created ? 201 : 200).json(out);
+    } catch (err) {
+      fail(res, err, 'Payout failed');
+    }
+  });
+
+  app.get('/api/admin/payouts/senders', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      await requireAdmin(req, deps);
+      res.json({ senders: await listPayoutSenders() });
+    } catch (err) {
+      fail(res, err, 'Could not load payout senders');
+    }
+  });
+
+  app.post('/api/admin/payouts/senders', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      res.json({ senders: await setPayoutSender(req.body || {}, admin.uid) });
+    } catch (err) {
+      fail(res, err, 'Could not save the payout sender');
     }
   });
 

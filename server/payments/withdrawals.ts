@@ -14,6 +14,7 @@ import { getPool } from '../ledger/db.ts';
 import { loadAssets } from './deposits.ts';
 import { normalizeEvmAddress } from '../chain/bscClient.ts';
 import { loadBscListings, ownBscAddresses, toOnchain } from './bsc.ts';
+import { assertCanSendOut } from '../kyc/kyc.ts';
 
 export type Network = 'TON' | 'BSC';
 export const NETWORKS: Network[] = ['TON', 'BSC'];
@@ -136,6 +137,7 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
     return await withTx(pool, async (c) => {
       // Serialise all withdrawal requests of one user (daily cap must not be raced).
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`wd:${input.uid}`]);
+      await assertCanSendOut(c, input.uid, (status, msg) => new WithdrawalError(status, msg));
 
       const asset = await limitsFor(c, network, input.asset);
       if (!asset || !asset.withdrawals_enabled) throw new WithdrawalError(400, `Withdrawals of ${input.asset} on ${network} are not enabled`);
