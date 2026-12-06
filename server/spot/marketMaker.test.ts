@@ -13,6 +13,7 @@ import {
   acquireLease,
   mmHasWork,
   buildLadder,
+  loadConfigs,
   marketMakerTick,
   MM_OWNER,
   mmMoveFunds,
@@ -175,6 +176,18 @@ describe('bot', () => {
     );
     const ov = await mmOverview(pool);
     assert.equal(ov.markets.find((x) => x.symbol === M)?.config.enabled, true);
+  });
+
+  test('an order size off the lot is rounded to the nearest lot and lifted to the minimum', async () => {
+    const m = (await getMarket(M, pool)) as MarketRow;
+    const step = BigInt(m.qty_step);
+    const min = BigInt(m.min_order_base);
+    const whole = (v: bigint) => (Number(v) / 10 ** m.base_decimals).toString();
+    await mmUpdate(M, { orderSize: whole(min + step * 3n + (step * 6n) / 10n) }, ADMIN, pool);
+    assert.equal((await loadConfigs(pool)).get(M)?.orderSize, min + step * 4n);
+    await mmUpdate(M, { orderSize: whole(step > 1n ? step / 2n : 1n) }, ADMIN, pool);
+    assert.equal((await loadConfigs(pool)).get(M)?.orderSize, min);
+    await mmUpdate(M, { orderSize: '1000' }, ADMIN, pool);
   });
 
   test('places a POST_ONLY ladder around the reference price', async () => {
