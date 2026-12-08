@@ -10,35 +10,31 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 
-interface Candle {
-  t: number;
-  o: number;
-  h: number;
-  l: number;
-  c: number;
-}
-interface Vol {
-  t: number;
-  v: number;
-}
+import { INTERVAL_SEC, pairBars, type Bar } from './chartData';
+import type { ChartMarket } from './TradingViewChart';
 
 const INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d'] as const;
 type Interval = (typeof INTERVALS)[number];
 const REFRESH_MS: Record<Interval, number> = { '1m': 5000, '5m': 8000, '15m': 10000, '1h': 15000, '4h': 30000, '1d': 60000 };
+/** GeckoTerminal allows ~30 calls a minute per visitor: DEX pairs refresh more slowly. */
+const DEX_MIN_MS = 30000;
 
 const UP = '#10b981';
 const DOWN = '#f43f5e';
 
 /**
- * Candlestick chart (TradingView lightweight-charts). Price candles come from the outside market the pair
- * follows; the volume bars are this exchange's own trades only.
+ * Simple candlestick chart (TradingView lightweight-charts), used when the Advanced Charts library is not
+ * installed. Candles are fetched by the browser from the outside market the pair follows (chartData.ts).
  */
-export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; priceDp: number; livePrice: number | null; fa: boolean }) {
+export function SpotChart({ market, priceDp, livePrice, fa }: { market: ChartMarket; priceDp: number; livePrice: number | null; fa: boolean }) {
+  const symbol = market.symbol;
+  const feed = useRef(market.feed);
+  feed.current = market.feed;
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const candles = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const volume = useRef<ISeriesApi<'Histogram'> | null>(null);
-  const last = useRef<Candle | null>(null);
+  const last = useRef<Bar | null>(null);
   const [interval, setIntervalName] = useState<Interval>('15m');
   const [empty, setEmpty] = useState(false);
   const fitted = useRef('');
@@ -87,16 +83,18 @@ export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; 
     let stop = false;
     const load = async () => {
       try {
-        const r = await fetch(`/api/spot/candles?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=300`);
-        const d = (await r.json()) as { candles?: Candle[]; volume?: Vol[]; source?: string };
-        if (stop || !r.ok || !candles.current || !volume.current) return;
-        const cs = (d.candles || []).filter((x) => x.o > 0 && x.c > 0);
-        candles.current.setData(cs.map((x) => ({ time: x.t as UTCTimestamp, open: x.o, high: x.h, low: x.l, close: x.c })));
-        const up = new Map(cs.map((x) => [x.t, x.c >= x.o]));
+        const sec = INTERVAL_SEC[interval];
+        const { bars: cs } = await pairBars({ symbol, feed: feed.current, interval, toSec: Math.floor(Date.now() / 1000) + sec, count: 300 });
+        if (stop || !candles.current || !volume.current) return;
+        candles.current.setData(cs.map((x) => ({ time: (x.time / 1000) as UTCTimestamp, open: x.open, high: x.high, low: x.low, close: x.close })));
         volume.current.setData(
-          (d.volume || [])
-            .filter((v) => v.v > 0)
-            .map((v) => ({ time: v.t as UTCTimestamp, value: v.v, color: up.get(v.t) === false ? 'rgba(244,63,94,0.45)' : 'rgba(16,185,129,0.45)' })),
+          cs
+            .filter((x) => (x.volume || 0) > 0)
+            .map((x) => ({
+              time: (x.time / 1000) as UTCTimestamp,
+              value: x.volume!,
+              color: x.close < x.open ? 'rgba(244,63,94,0.45)' : 'rgba(16,185,129,0.45)',
+            })),
         );
         last.current = cs[cs.length - 1] || null;
         setEmpty(!cs.length);
@@ -115,10 +113,15 @@ export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; 
       }
     };
     void load();
-    const id = setInterval(() => document.visibilityState === 'visible' && void load(), REFRESH_MS[interval]);
+    const dex = !!feed.current && [feed.current.base, feed.current.quote].some((l) => l.kind === 'dex');
+    // nothing is fetched while the tab is hidden; coming back refreshes at once
+    const id = setInterval(() => document.visibilityState === 'visible' && void load(), Math.max(REFRESH_MS[interval], dex ? DEX_MIN_MS : 0));
+    const onVisible = () => document.visibilityState === 'visible' && void load();
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       stop = true;
       clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [symbol, interval]);
 
@@ -126,10 +129,10 @@ export function SpotChart({ symbol, priceDp, livePrice, fa }: { symbol: string; 
   useEffect(() => {
     const c = last.current;
     if (!c || !livePrice || !candles.current) return;
-    c.c = livePrice;
-    c.h = Math.max(c.h, livePrice);
-    c.l = Math.min(c.l, livePrice);
-    candles.current.update({ time: c.t as UTCTimestamp, open: c.o, high: c.h, low: c.l, close: c.c });
+    c.close = livePrice;
+    c.high = Math.max(c.high, livePrice);
+    c.low = Math.min(c.low, livePrice);
+    candles.current.update({ time: (c.time / 1000) as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close });
   }, [livePrice]);
 
   return (

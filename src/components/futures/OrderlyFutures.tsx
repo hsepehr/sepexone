@@ -5,6 +5,8 @@ import { BottomNavBarWidget, TradingPage } from '@orderly.network/trading';
 import { useMediaQuery } from '@orderly.network/hooks';
 import type { NetworkId } from '@orderly.network/types';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
+import { CHART_BG, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
+import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { FuturesLoading } from './FuturesLoading';
 import { WagmiWalletConnector } from './WagmiWalletConnector';
 import './orderly.css';
@@ -17,10 +19,6 @@ import './orderly.css';
 const BROKER_ID = (import.meta.env.VITE_ORDERLY_FUTURES_BROKER_ID || 'paisa').trim();
 const BROKER_NAME = 'Sepex One';
 const NETWORK_ID: NetworkId = import.meta.env.VITE_ORDERLY_NETWORK === 'testnet' ? 'testnet' : 'mainnet';
-/** TradingView Advanced Charts files (licensed separately) served from public/. */
-const TRADINGVIEW_LIBRARY_PATH = (
-  import.meta.env.VITE_TRADINGVIEW_LIBRARY_PATH || '/tradingview/charting_library/'
-).trim();
 
 const SYMBOL_KEY = 'sepex_futures_symbol';
 const DEFAULT_SYMBOL = 'PERP_BTC_USDC';
@@ -89,12 +87,21 @@ export default function OrderlyFutures() {
               symbol={symbol}
               onSymbolChange={onSymbolChange}
               tradingViewConfig={{
+                // licensed TradingView files from public/charting_library/ (never in git); the candles come
+                // from Orderly's public API straight to the browser, not through our server
                 library_path: TRADINGVIEW_LIBRARY_PATH,
                 scriptSRC: `${TRADINGVIEW_LIBRARY_PATH}charting_library.js`,
+                theme: 'dark',
+                colorConfig: { chartBG: CHART_BG },
+                overrides: {
+                  'paneProperties.background': CHART_BG,
+                  'paneProperties.backgroundType': 'solid',
+                },
                 // TradingView ships a Persian UI ('fa'); the SDK's type list just omits it.
                 locale: (locale === 'fa' ? 'fa' : 'en') as 'en',
               }}
             />
+            <TradingViewAttribution className="text-center" />
             <MobileAccountBar />
           </OrderlyAppProvider>
         </WagmiWalletConnector>

@@ -3,7 +3,8 @@ import { ChevronDown, RefreshCw, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
-import { SpotChart } from './spot/SpotChart';
+import type { ChartFeed } from './spot/chartData';
+import { TradingViewChart } from './spot/TradingViewChart';
 
 interface Ticker {
   last: string | null;
@@ -37,6 +38,8 @@ interface Market {
   live: { price: string; source: string; status: 'ok' | 'jump' | 'stale' | 'disputed'; at: string } | null;
   /** outside market, whole quote per whole base */
   market24h: { open: number; high: number; low: number; close: number } | null;
+  /** where the browser fetches chart candles (Binance / STON.fi); null = this exchange's own trades */
+  chart?: ChartFeed | null;
   ticker: Ticker | null;
 }
 interface Preview {
@@ -418,7 +421,13 @@ export function SpotView() {
     </>
   );
 
-  const chartEl = m && <SpotChart symbol={m.symbol} priceDp={priceDp} livePrice={nowPriceNum} fa={fa} />;
+  const chartMarket = useMemo(
+    () => (m ? { symbol: m.symbol, base: m.base, quote: m.quote, feed: m.chart ?? null } : null),
+    // the markets list refreshes every few seconds: rebuild only when the pair or its source changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [m?.symbol, JSON.stringify(m?.chart ?? null)],
+  );
+  const chartEl = chartMarket && <TradingViewChart market={chartMarket} priceDp={priceDp} livePrice={nowPriceNum} fa={fa} />;
 
   const formEl = (compact: boolean) => (
     <div className={`rounded-xl border border-slate-800 bg-[#111827] ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}>

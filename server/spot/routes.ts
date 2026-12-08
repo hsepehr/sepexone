@@ -18,7 +18,7 @@ import {
   autoPrecision,
 } from './admin.ts';
 import { anchorPool, depth as ammDepth, housePrice, loadPool, spotPrice, type Pool } from './amm.ts';
-import { assetUsdPrice, INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
+import { assetUsdPrice, chartFeed, INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
 import { mmMoveFunds, mmOverview, mmStopAll, mmUpdate } from './marketMaker.ts';
 import {
   cancelAllInMarket,
@@ -167,10 +167,11 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
           const t = byS.get(m.symbol) || null;
           // one market's bad state must never take the whole list (and the Spot page) down
           try {
-            const [p, live, stats] = await Promise.all([
+            const [p, live, stats, chart] = await Promise.all([
               loadPool(getPool(), m.symbol),
               withTimeout(livePrice(m.symbol), 4000),
               withTimeout(stats24h(m.symbol), 4000),
+              chartFeed(m.symbol).catch(() => null),
             ]);
             const house = housePools(p, live, m.price_base_decimals);
             const poolPrice = house && p?.priceMode !== 'oracle' ? spotPrice(house.ask, m.price_base_decimals).toString() : null;
@@ -183,11 +184,13 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
               live: liveView(live),
               // 24 h change / high / low of the outside market (whole quote per whole base)
               market24h: stats,
+              // where the browser fetches chart candles itself (Binance / STON.fi pool); null = this exchange's trades
+              chart,
               ticker: t ? { ...t, poolPrice } : null,
             };
           } catch (err) {
             console.warn(`[spot] market ${m.symbol}: ${(err as Error).message}`);
-            return { ...marketView(m), pool: false, priceMode: null, price: t?.last ?? null, live: null, market24h: null, ticker: t };
+            return { ...marketView(m), pool: false, priceMode: null, price: t?.last ?? null, live: null, market24h: null, chart: null, ticker: t };
           }
         }),
       );
