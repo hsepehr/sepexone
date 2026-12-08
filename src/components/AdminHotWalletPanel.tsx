@@ -65,6 +65,24 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
     void load();
   };
 
+  // The signer sleeps (zero cost) and runs a pass when woken: by cron-job.org, after an approval, or here.
+  const runNow = async () => {
+    setBusy(true);
+    setMsg(L('سرویس امضا بیدار می‌شود و یک دور کار می‌کند (تا ۲ دقیقه)...', 'Waking the signer for one pass (up to 2 minutes)...'));
+    const r = await authedPost<{ ton?: string; bsc?: string | null; deposits?: Record<string, number> | null; promoted?: number }>(
+      '/api/admin/signer/run',
+      {},
+    );
+    setBusy(false);
+    if (r.ok) {
+      const dep = r.data.deposits ? Object.entries(r.data.deposits).map(([k, v]) => `${k}: ${v}`).join(', ') : '';
+      setMsg(
+        `${L('انجام شد', 'Done')} · TON: ${r.data.ton ?? '-'}${r.data.bsc ? ` · BSC: ${r.data.bsc}` : ''}${dep ? ` · ${L('واریزها', 'deposits')}: ${dep}` : ''}`,
+      );
+    } else setMsg(r.data.error || 'Failed');
+    void load();
+  };
+
   const editLimits = async (a: HotAsset) => {
     const plain = (v: string) => formatUnits(v, a.decimals).replace(/,/g, '');
     const auto_approve_max = window.prompt(
@@ -124,7 +142,17 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
               <span className="text-amber-300">{L('تنظیم نشده (HOT_WALLET_ADDRESS)', 'Not set (HOT_WALLET_ADDRESS)')}</span>
             )}
           </p>
-          <SignerLine fa={fa} signer={info.signer} />
+          <div className="flex flex-wrap items-center gap-2">
+            <SignerLine fa={fa} signer={info.signer} />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={runNow}
+              className="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+            >
+              {L('همین حالا اجرا کن', 'Run now')}
+            </button>
+          </div>
           {info.balanceError && <p className="text-rose-300">{L('خطای خواندن موجودی: ', 'Balance error: ')}{info.balanceError}</p>}
         </div>
       )}
@@ -194,6 +222,7 @@ export function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | n
   }
   const every = signer.intervalSeconds ?? 10;
   // A pass can start up to one interval after the last one, plus time for the pass itself.
+  // The signer sleeps between passes; it is woken by cron (e.g. hourly), approvals and the Run now button.
   const offline = signer.secondsAgo > every + 300;
   const everyText = every >= 120 ? L(`هر ${Math.round(every / 60)} دقیقه`, `every ${Math.round(every / 60)} min`) : L(`هر ${every} ثانیه`, `every ${every}s`);
   const ago = signer.secondsAgo < 120 ? `${signer.secondsAgo}s` : signer.secondsAgo < 7200 ? `${Math.round(signer.secondsAgo / 60)}m` : `${Math.round(signer.secondsAgo / 3600)}h`;
@@ -215,7 +244,9 @@ export function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | n
     <div className={offline || signer.error || !signer.addressMatches ? 'text-rose-300' : 'text-emerald-300'}>
       <p>
         {L('سرویس امضا: ', 'Signer: ')}
-        {offline ? L(`خاموش (آخرین بار ${ago} پیش)`, `offline (last seen ${ago} ago)`) : L(`روشن (${ago} پیش)`, `running (${ago} ago)`)}
+        {offline
+          ? L(`مدتی اجرا نشده (آخرین بار ${ago} پیش؛ cron را بررسی کنید)`, `not run lately (last ${ago} ago; check the cron)`)
+          : L(`آخرین اجرا ${ago} پیش`, `last pass ${ago} ago`)}
         {' · '}
         {labels[signer.result] || signer.result}
         <span className="text-slate-500"> · {everyText}</span>

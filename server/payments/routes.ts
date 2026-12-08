@@ -7,7 +7,7 @@ import { createProofPayload, verifyTonProof, type TonProofInput } from '../chain
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 
-import { wakeSigner } from './signerWake.ts';
+import { runSigner, wakeSigner, type SignerRun } from './signerWake.ts';
 import { registerBscRoutes } from './bscRoutes.ts';
 import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits } from './deposits.ts';
 import { hotAssets, hotBalance, isPaused, readHeartbeat, setPaused } from './hotWallet.ts';
@@ -478,6 +478,19 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
     }
   });
 
+  /** Admin "Run now": wakes the sleeping signer for one pass (deposits + payouts) and returns what it did. */
+  app.post('/api/admin/signer/run', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      await requireAdmin(req, deps);
+      const promoted = await promoteDelayed(getPool());
+      const run = await runSigner('admin pressed Run now');
+      res.status(run.ok ? 200 : 502).json({ promoted, ...run });
+    } catch (err) {
+      fail(res, err, 'Could not run the signer');
+    }
+  });
+
   /** Emergency stop: paused = true stops NEW payouts at once (one already in flight still finishes). */
   app.post('/api/admin/hot-wallet/pause', async (req, res) => {
     try {
@@ -505,7 +518,16 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!needLedger(res)) return;
       const scan = await scanDeposits(getPool(), tonClient(), depositAddress());
       const promoted = await promoteDelayed(getPool());
-      res.json({ scan, promoted });
+      // Wake the (sleeping) signer only when a payout is waiting, so an empty queue costs nothing more.
+      const queued = Number(
+        (await getPool().query<{ n: string }>(`SELECT count(*)::text AS n FROM withdrawals WHERE status IN ('approved', 'signing')`)).rows[0]?.n || 0,
+      );
+      let signer: SignerRun | 'not_needed' | 'still_running' = 'not_needed';
+      if (queued > 0) {
+        // cron-job.org gives up after 30 s; the pass goes on in the background if it takes longer
+        signer = await Promise.race([runSigner('cron: payouts waiting'), new Promise<'still_running'>((r) => setTimeout(() => r('still_running'), 20_000))]);
+      }
+      res.json({ scan, promoted, queued, signer });
     } catch (err) {
       fail(res, err, 'Payments tick failed');
     }
