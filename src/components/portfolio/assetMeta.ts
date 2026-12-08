@@ -13,7 +13,9 @@ export function useAssetMeta() {
     const prices = new Map<string, number>();
     for (const t of listedTokens) {
       const k = norm(t.symbol);
-      const logo = t.logoUrl || (t.chain === 'TON' ? guessLogo('TON', t.contractAddress) : '');
+      const logo =
+        t.logoUrl ||
+        (t.chain === 'TON' ? guessLogo('TON', t.contractAddress) : t.contractAddress ? guessLogo('EVM', t.contractAddress, t.chainId) : '');
       if (logo && !logos.has(k)) logos.set(k, logo);
     }
     for (const j of jettonBalances) {

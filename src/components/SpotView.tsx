@@ -5,6 +5,8 @@ import { authedGet, authedPost } from '../firebase';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
 import type { ChartFeed } from './spot/chartData';
 import { TradingViewChart } from './spot/TradingViewChart';
+import { useAssetMeta } from './portfolio/assetMeta';
+import { TokenIcon } from './swap/TokenIcon';
 
 interface Ticker {
   last: string | null;
@@ -143,6 +145,7 @@ export function SpotView() {
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const isDesktop = useIsDesktop();
+  const meta = useAssetMeta();
   const [sideTab, setSideTab] = useState<'book' | 'trades'>('book');
   const [formLeft, setFormLeft] = useState(() => {
     try {
@@ -413,10 +416,13 @@ export function SpotView() {
                 dir="ltr"
               >
                 {/* the pair name is never cut; a very long price shortens instead */}
-                <span>
+                <span className="flex items-center gap-2">
+                  <TokenIcon symbol={x.base} logoUrl={meta.logo(x.base)} size={20} />
+                  <span>
                   <span className="block whitespace-nowrap font-semibold text-slate-100">{x.symbol}</span>
                   <span className="block truncate text-[10px] text-slate-500">
                     {formatUnits(x.ticker?.volumeQuote24h || '0', x.quoteDecimals, 2)} {x.quote}
+                  </span>
                   </span>
                 </span>
                 <span className="truncate text-right tabular-nums text-slate-200">
@@ -695,6 +701,7 @@ export function SpotView() {
         <div className="relative rounded-xl border border-slate-800 bg-[#111827] px-3 py-2.5" dir="ltr">
           <div className="flex items-center gap-2">
             <button onClick={() => setPickerOpen((v) => !v)} className="flex items-center gap-1.5 text-left" aria-expanded={pickerOpen}>
+              {m && <TokenIcon symbol={m.base} logoUrl={meta.logo(m.base)} size={24} />}
               <span className="text-base font-bold text-white">{m?.symbol || '-'}</span>
               <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -732,7 +739,8 @@ export function SpotView() {
     <div className="mx-auto max-w-[1920px] space-y-3 px-3 py-3 pb-10">
       {m && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-slate-800 bg-[#111827] px-4 py-3" dir="ltr">
-          <div>
+          <div className="flex items-center gap-2">
+            <TokenIcon symbol={m.base} logoUrl={meta.logo(m.base)} size={28} />
             <span className="text-lg font-bold text-white">{m.symbol}</span>
             {m.status !== 'active' && <span className="ms-2 text-xs text-amber-400">{L('فقط لغو', 'cancel only')}</span>}
           </div>
