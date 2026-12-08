@@ -14,6 +14,9 @@ import { t } from '../i18n/translations';
 import { Avatar, shortAddr } from './account/AccountBits';
 import type { NavSection } from '../types/exchange';
 
+/** Where a page can put its own controls in the header on phones (Futures: wallet, network, scan). */
+export const HEADER_SLOT_ID = 'sepex-header-slot';
+
 interface TopBarProps {
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
@@ -32,6 +35,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
     avatarUrl,
   } = useAuthBridge();
   const labels = t(language);
+  const futures = activeSection === 'futures';
 
   const navItems: Array<{
     id: NavSection;
@@ -80,12 +84,14 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
           <button
             type="button"
             onClick={() => onSelectSection('swap')}
+            aria-label={labels.brand}
             className="flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <span className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 text-xs sm:text-sm font-mono-num">
-              S1
+            <img src="/sepex-icon.svg" alt="" width={32} height={32} className="w-8 h-8 shrink-0" />
+            {/* phones show the logo only (room for the trading controls); the name from tablet width up */}
+            <span dir="ltr" className="hidden md:inline">
+              {labels.brand}
             </span>
-            <span dir="ltr">{labels.brand}</span>
           </button>
 
           {/* Zone 2: Single-line Text Navigation Links (Desktop) */}
@@ -109,8 +115,10 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
             })}
           </nav>
 
-          {/* Zone 3: Language Switch + Primary Connect / Account Settings */}
+          {/* Zone 3: page controls (Futures puts its wallet / network / scan buttons here on phones),
+              Language Switch + Primary Connect / Account Settings */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+            <div id={HEADER_SLOT_ID} className="md:hidden flex items-center empty:hidden" />
             <button
               type="button"
               onClick={() => setLanguage(language === 'fa' ? 'en' : 'fa')}
@@ -123,16 +131,21 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="flex items-center gap-2 ps-1 pe-3 py-1 min-h-[36px] rounded-full bg-slate-900 border border-slate-700 hover:border-emerald-500/60 transition-colors shrink-0 cursor-pointer max-w-[170px] sm:max-w-[220px]"
+                className={`flex items-center gap-2 ps-1 py-1 min-h-[36px] rounded-full bg-slate-900 border border-slate-700 hover:border-emerald-500/60 transition-colors shrink-0 cursor-pointer max-w-[170px] sm:max-w-[220px] ${
+                  futures ? 'pe-1 md:pe-3' : 'pe-3'
+                }`}
               >
                 <Avatar name={accountName} src={avatarUrl} size={28} />
-                <span className="text-xs font-semibold text-white truncate">{accountName}</span>
+                <span className={`text-xs font-semibold text-white truncate ${futures ? 'hidden md:inline' : ''}`}>{accountName}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 min-h-[36px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white"
+                // on Futures phones the trading controls' own "Connect wallet" opens the same sign-in
+                className={`items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 min-h-[36px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white ${
+                  futures ? 'hidden md:flex' : 'flex'
+                }`}
               >
                 <Wallet className="w-4 h-4 shrink-0" />
                 {guestWallet ? (

@@ -691,7 +691,7 @@ export function SpotView() {
           )}
         </div>
 
-        <div className="h-[300px] overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">{chartEl}</div>
+        <div className="h-[380px] overflow-hidden rounded-xl border border-slate-800 bg-[#070B14]">{chartEl}</div>
 
         <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-2">
           {bookEl(7, true)}
@@ -723,7 +723,7 @@ export function SpotView() {
         <div className="flex flex-col rounded-xl border border-slate-800 bg-[#111827] p-2 text-xs max-h-[860px]">{pairList}</div>
 
         <div className="min-w-0 space-y-3">
-          <div className="h-[460px] overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">{chartEl}</div>
+          <div className="h-[460px] overflow-hidden rounded-xl border border-slate-800 bg-[#070B14]">{chartEl}</div>
           {formEl(false)}
         </div>
 

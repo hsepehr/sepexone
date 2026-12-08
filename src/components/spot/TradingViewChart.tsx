@@ -177,7 +177,7 @@ export function TradingViewChart({
 
   markets.current.set(market.symbol, { ...market, priceDp });
 
-  // build the widget (again only when the language changes)
+  // build the widget once; pair switches go through setSymbol
   useEffect(() => {
     if (!box.current) return;
     let cancelled = false;
@@ -192,11 +192,13 @@ export function TradingViewChart({
           datafeed: makeDatafeed(markets),
           symbol: shown.current,
           interval: savedInterval(),
-          locale: fa ? 'fa' : 'en',
+          // Advanced Charts v33 ships no Persian translation, so the chart stays in English
+          locale: 'en',
           theme: 'dark',
           autosize: true,
           timezone: timezone(),
           toolbar_bg: CHART_BG,
+          custom_css_url: '/tradingview-theme.css',
           loading_screen: { backgroundColor: CHART_BG, foregroundColor: '#38bdf8' },
           disabled_features: ['header_symbol_search', 'symbol_search_hot_key', 'header_compare', 'popup_hints', 'use_localstorage_for_settings'],
           enabled_features: ['hide_left_toolbar_by_default'],
@@ -220,7 +222,12 @@ export function TradingViewChart({
           },
         });
         widget.current = w;
-        w.onChartReady(() => {
+        const whenReady = (cb: () => void) => {
+          const r = w as unknown as { chartReady?: () => Promise<void> };
+          if (r.chartReady) void r.chartReady().then(() => !cancelled && cb());
+          else w.onChartReady(cb);
+        };
+        whenReady(() => {
           ready.current = true;
           // keep the chosen timeframe for the next visit
           try {
@@ -249,7 +256,7 @@ export function TradingViewChart({
       widget.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fa]);
+  }, []);
 
   // switch pairs without rebuilding the chart
   useEffect(() => {
