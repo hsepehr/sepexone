@@ -370,12 +370,12 @@ export function SpotView() {
         placeholder={L('جستجوی جفت', 'Search pair')}
         className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500"
       />
-      <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-2 pb-1 text-[11px] text-slate-500" dir="ltr">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2 px-2 pb-1 text-[11px] text-slate-500" dir="ltr">
         <span>{L('جفت / حجم', 'Pair / Vol')}</span>
         <span className="text-right">{L('قیمت', 'Price')}</span>
         <span className="w-14 text-right">{L('تغییر', 'Change')}</span>
       </div>
-      <div className="space-y-px overflow-y-auto">
+      <div className="min-h-0 flex-1 space-y-px overflow-y-auto">
         {markets
           .filter((x) => !search.trim() || x.symbol.toLowerCase().includes(search.trim().toLowerCase()))
           .map((x) => {
@@ -387,18 +387,19 @@ export function SpotView() {
                       setSymbol(x.symbol);
                       setPickerOpen(false);
                     }}
-                className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-slate-800/60 ${
+                className={`grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-slate-800/60 ${
                   x.symbol === symbol ? 'bg-sky-500/10' : ''
                 }`}
                 dir="ltr"
               >
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold text-slate-100">{x.symbol}</span>
+                {/* the pair name is never cut; a very long price shortens instead */}
+                <span>
+                  <span className="block whitespace-nowrap font-semibold text-slate-100">{x.symbol}</span>
                   <span className="block truncate text-[10px] text-slate-500">
                     {formatUnits(x.ticker?.volumeQuote24h || '0', x.quoteDecimals, 2)} {x.quote}
                   </span>
                 </span>
-                <span className="text-right tabular-nums text-slate-200">
+                <span className="truncate text-right tabular-nums text-slate-200">
                   {x.price ? formatUnits(x.price, pdOf(x), stepDecimals(x.priceTick, pdOf(x))) : '-'}
                 </span>
                 <span className={`w-14 text-right tabular-nums ${c === null ? 'text-slate-500' : c >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
@@ -584,14 +585,14 @@ export function SpotView() {
     </div>
   );
 
-  const tradesEl = (
-    <div className="rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs" dir="ltr">
+  const tradesBox = (fill: boolean) => (
+    <div className={`rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs ${fill ? 'flex min-h-0 flex-1 flex-col' : ''}`} dir="ltr">
       <div className="mb-2 flex justify-between text-slate-500">
         <span>{L('قیمت', 'Price')}</span>
         <span>{L('مقدار', 'Amount')}</span>
         <span>{L('زمان', 'Time')}</span>
       </div>
-      <div className="max-h-[300px] space-y-px overflow-y-auto">
+      <div className={`space-y-px overflow-y-auto ${fill ? 'min-h-0 flex-1' : 'max-h-[300px]'}`}>
         {trades.map((t) => (
           <div key={t.id} className="flex justify-between px-1 py-0.5">
             <span className={t.taker_side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}>{fp(t.price)}</span>
@@ -699,7 +700,7 @@ export function SpotView() {
         </div>
 
         {ordersEl}
-        {tradesEl}
+        {tradesBox(false)}
       </div>
     );
   }
@@ -719,17 +720,20 @@ export function SpotView() {
         </div>
       )}
 
-      <div className="grid gap-3 grid-cols-[250px_minmax(0,1fr)_290px]">
-        <div className="flex flex-col rounded-xl border border-slate-800 bg-[#111827] p-2 text-xs max-h-[860px]">{pairList}</div>
+      {/* the side columns are equal and end level with the middle one; the pair list scrolls inside */}
+      <div className="grid gap-3 grid-cols-[262px_minmax(0,1fr)_250px] xl:grid-cols-[300px_minmax(0,1fr)_300px]">
+        <div className="relative min-h-[460px]">
+          <div className="absolute inset-0 flex flex-col rounded-xl border border-slate-800 bg-[#111827] p-2 text-xs">{pairList}</div>
+        </div>
 
         <div className="min-w-0 space-y-3">
           <div className="h-[460px] overflow-hidden rounded-xl border border-slate-800 bg-[#070B14]">{chartEl}</div>
           {formEl(false)}
         </div>
 
-        <div className="grid gap-3 content-start">
+        <div className="flex min-h-0 flex-col gap-3">
           {bookEl(14, false)}
-          {tradesEl}
+          {tradesBox(true)}
         </div>
       </div>
 
