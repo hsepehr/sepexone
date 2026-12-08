@@ -48,3 +48,20 @@
   --oui-gradient-neutral-start: 21 28 44;
   --oui-gradient-neutral-end: 21 28 44;
 }
+
+/* Futures on phones: the SDK's account bar (scan, network, Connect wallet) inside the site header. */
+.sepex-header-orderly .oui-bottomNavBar {
+  background: transparent;
+  border: 0;
+}
+.sepex-header-orderly .oui-bottomNavBar > :first-child {
+  height: auto;
+  padding: 0;
+}
+/* the balance is already shown on the page's symbol bar ("Total value"); the header keeps the buttons only */
+.sepex-header-orderly .oui-bottomNavBar > :first-child > :not(:last-child) {
+  display: none;
+}
+.sepex-header-orderly .oui-bottomNavBar > :last-child {
+  display: none;
+}

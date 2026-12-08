@@ -43,3 +43,8 @@ env:
   - variable: DATABASE_POOL_MAX
     value: "5"
     availability: [RUNTIME]
+  # TradingView Advanced Charts (licensed, never in git): copied from this private bucket folder at build
+  # (and at start if the build could not). Steps: docs/tradingview-charts.md
+  - variable: TRADINGVIEW_LIBRARY_GCS
+    value: sepex-one-tradingview/charting_library
+    availability: [BUILD, RUNTIME]

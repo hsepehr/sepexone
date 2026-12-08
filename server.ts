@@ -341,15 +341,9 @@ export async function createApp() {
     res.json({
       url: origin,
       name: 'Sepex One',
-      iconUrl: `${origin}/sepex-icon.svg`,
+      // wallets need a PNG icon (public/apple-touch-icon.png, 180 px)
+      iconUrl: `${origin}/apple-touch-icon.png`,
     });
-  });
-
-  app.get('/sepex-icon.svg', (_req: Request, res: Response) => {
-    res.setHeader('Content-Type', 'image/svg+xml');
-    res.send(
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#0B0F19"/><path d="M36 42h56l-14 22H22l14-22zm0 44h56l14-22H50L36 86z" fill="#10B981"/></svg>',
-    );
   });
 
   // Auth (Telegram) and value-moving staking routes live in server/secureRoutes.ts
@@ -2367,6 +2361,20 @@ export async function createApp() {
       res.setHeader('Cache-Control', 'no-store');
       res.status(404).type('text/plain').send('Not found');
     });
+    // TradingView Advanced Charts (licensed, not in git): copied in by the build from a private bucket, or at
+    // start when the build could not (scripts/fetch-charting-library.mjs). Served from this origin, as the
+    // library requires; a missing file is a 404, never the HTML page.
+    const tvDir = path.join(distDir, 'charting_library');
+    app.use('/charting_library', express.static(tvDir, { maxAge: '1d', fallthrough: true }));
+    app.use('/charting_library', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(404).type('text/plain').send('Not found');
+    });
+    if (process.env.TRADINGVIEW_LIBRARY_GCS && !fs.existsSync(path.join(tvDir, 'charting_library.js'))) {
+      import('./scripts/fetch-charting-library.mjs')
+        .then((m: { fetchChartingLibrary(dest: string): Promise<boolean> }) => m.fetchChartingLibrary(tvDir))
+        .catch((err: Error) => console.warn(`[charting_library] not available: ${err.message}`));
+    }
     app.use(
       express.static(distDir, {
         index: false,

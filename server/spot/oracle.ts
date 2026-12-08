@@ -641,3 +641,42 @@ export async function stats24h(symbol: string, db: pg.Pool | pg.PoolClient = get
     close: last[last.length - 1].c,
   };
 }
+
+/* ------------------------------------------------------------------------------------------ */
+/* where the browser fetches chart candles itself (no server work per chart)                   */
+/* ------------------------------------------------------------------------------------------ */
+
+/**
+ * One side of a pair, as the browser's chart datafeed needs it:
+ * - stable: priced at 1 USD
+ * - binance: the big-exchange ticker(s) to try, e.g. ['GRAM', 'TON'] for TONUSDT
+ * - dex: a token on a DEX (TON: the STON.fi pool, BSC: the most liquid pool)
+ */
+export type ChartLeg =
+  | { kind: 'stable'; code: string }
+  | { kind: 'binance'; code: string; tickers: string[] }
+  | { kind: 'dex'; code: string; network: 'ton' | 'bsc'; address: string };
+
+function chartLeg(a: OracleAsset): ChartLeg | null {
+  if (STABLES.has(a.code)) return { kind: 'stable', code: a.code };
+  if (a.chain === 'INTERNAL') return null;
+  if (isNative(a)) return { kind: 'binance', code: a.code, tickers: cexSymbols(a) };
+  const addr = a.contract_address!.trim();
+  if (a.chain === 'BSC') {
+    const major = BSC_MAJORS[addr.toLowerCase()];
+    if (major) return { kind: 'binance', code: a.code, tickers: cexSymbols({ ...a, code: major }) };
+    return { kind: 'dex', code: a.code, network: 'bsc', address: addr };
+  }
+  if (a.chain === 'TON') return { kind: 'dex', code: a.code, network: 'ton', address: addr };
+  return null;
+}
+
+/** How the browser draws this market's chart, or null when it follows no outside market. */
+export async function chartFeed(symbol: string, db: pg.Pool | pg.PoolClient = getPool()): Promise<{ base: ChartLeg; quote: ChartLeg } | null> {
+  const cfg = (await loadFeedConfigs(db)).get(symbol);
+  if (!cfg || cfg.source !== 'auto') return null;
+  const base = chartLeg(cfg.base);
+  const quote = chartLeg(cfg.quote);
+  if (!base || !quote || (base.kind === 'stable' && quote.kind === 'stable')) return null;
+  return { base, quote };
+}

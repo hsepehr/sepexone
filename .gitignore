@@ -7,3 +7,10 @@ coverage/
 .env*
 !.env.example
 !.env.production
+
+# TradingView Advanced Charts: licensed files, must never be pushed (this repository is public)
+public/charting_library/
+public/tradingview/charting_library/
+dist/charting_library/
+charting_library*.zip
+charting_library*.tgz

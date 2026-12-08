@@ -1,4 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="28" fill="#0B0F19" />
-  <path d="M36 42h56l-14 22H22l14-22zm0 44h56l14-22H50L36 86z" fill="#10B981" />
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2F6BFF"/><stop offset="1" stop-color="#1340C8"/></linearGradient><mask id="m"><rect width="64" height="64" fill="#fff"/><g stroke="#000" stroke-width="3.6" stroke-linecap="butt"><line x1="32" y1="24.5" x2="6" y2="-7.5"/><line x1="32" y1="24.5" x2="58" y2="-7.5"/><line x1="32" y1="39.5" x2="6" y2="71.5"/><line x1="32" y1="39.5" x2="58" y2="71.5"/><line x1="31" y1="24.21" x2="60" y2="32.592485549132945"/><line x1="33" y1="39.79" x2="4" y2="31.407514450867055"/></g></mask></defs><rect width="64" height="64" rx="14" fill="url(#g)"/><polygon points="24.3,11 39.7,11 50,20 50,44 39.7,53 24.3,53 14,44 14,20" fill="#fff" mask="url(#m)"/></svg>
