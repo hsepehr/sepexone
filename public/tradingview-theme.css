@@ -1,12 +1,12 @@
-/* Sepex dark theme for the TradingView chart (loaded by the chart's iframe via custom_css_url). */
+/* Spot chart theme: the panels' colour (#111827) (loaded by the chart's iframe via custom_css_url). */
 .theme-dark:root {
-  --tv-color-platform-background: #070b14;
-  --tv-color-pane-background: #070b14;
-  --tv-color-toolbar-button-background-hover: #151c2c;
-  --tv-color-toolbar-button-background-expanded: #151c2c;
+  --tv-color-platform-background: #111827;
+  --tv-color-pane-background: #111827;
+  --tv-color-toolbar-button-background-hover: #1e293b;
+  --tv-color-toolbar-button-background-expanded: #1e293b;
   --tv-color-toolbar-button-background-active: rgba(56, 189, 248, 0.15);
   --tv-color-toolbar-button-text-active: #7dd3fc;
   --tv-color-toolbar-toggle-button-background-active: #0ea5e9;
-  --tv-color-popup-background: #0f1420;
-  --tv-color-popup-element-background-hover: #151c2c;
+  --tv-color-popup-background: #172033;
+  --tv-color-popup-element-background-hover: #1e293b;
 }

@@ -7,8 +7,10 @@
  */
 export const TRADINGVIEW_LIBRARY_PATH = (import.meta.env.VITE_TRADINGVIEW_LIBRARY_PATH || '/charting_library/').trim().replace(/\/?$/, '/');
 
-/** The dark background of the trading screens. */
-export const CHART_BG = '#070B14';
+/** Chart backgrounds: the same colour as the panels around each chart, so the chart blends in. */
+export const SPOT_CHART_BG = '#111827';
+/** Futures panels (the SDK's base-9 colour, see orderly.css). */
+export const FUTURES_CHART_BG = '#0F1420';
 
 export const TRADINGVIEW_ATTRIBUTION_URL = 'https://www.tradingview.com';
 

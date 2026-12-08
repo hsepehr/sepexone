@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, RefreshCw, X } from 'lucide-react';
+import { ChevronDown, Columns3, RefreshCw, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
 import type { ChartFeed } from './spot/chartData';
 import { TradingViewChart } from './spot/TradingViewChart';
+import { useAssetMeta } from './portfolio/assetMeta';
+import { TokenIcon } from './swap/TokenIcon';
 
 interface Ticker {
   last: string | null;
@@ -82,6 +84,8 @@ interface Order {
 }
 
 const POLL_MS = 3000;
+/** Desktop layout choice (order form on the right or the left), kept for the next visit. */
+const LAYOUT_KEY = 'sepex_spot_layout';
 
 /** true at Tailwind's lg breakpoint (1024 px) and up; the phone layout is a different page arrangement. */
 function useIsDesktop() {
@@ -141,6 +145,25 @@ export function SpotView() {
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const isDesktop = useIsDesktop();
+  const meta = useAssetMeta();
+  const [sideTab, setSideTab] = useState<'book' | 'trades'>('book');
+  const [formLeft, setFormLeft] = useState(() => {
+    try {
+      return localStorage.getItem(LAYOUT_KEY) === 'form-left';
+    } catch {
+      return false;
+    }
+  });
+  const toggleLayout = useCallback(() => {
+    setFormLeft((v) => {
+      try {
+        localStorage.setItem(LAYOUT_KEY, v ? 'form-right' : 'form-left');
+      } catch {
+        /* storage unavailable */
+      }
+      return !v;
+    });
+  }, []);
   /** live price from the order book poll (every 3 s), quote units */
   const [livePx, setLivePx] = useState<{ symbol: string; price: string | null; status: string | null } | null>(null);
   const [tick, setTick] = useState<'up' | 'down'>('up');
@@ -393,10 +416,13 @@ export function SpotView() {
                 dir="ltr"
               >
                 {/* the pair name is never cut; a very long price shortens instead */}
-                <span>
+                <span className="flex items-center gap-2">
+                  <TokenIcon symbol={x.base} logoUrl={meta.logo(x.base)} size={20} />
+                  <span>
                   <span className="block whitespace-nowrap font-semibold text-slate-100">{x.symbol}</span>
                   <span className="block truncate text-[10px] text-slate-500">
                     {formatUnits(x.ticker?.volumeQuote24h || '0', x.quoteDecimals, 2)} {x.quote}
+                  </span>
                   </span>
                 </span>
                 <span className="truncate text-right tabular-nums text-slate-200">
@@ -545,8 +571,8 @@ export function SpotView() {
 
   );
 
-  const bookEl = (rows: number, compact: boolean) => (
-    <div className={`rounded-xl border border-slate-800 bg-[#111827] text-xs ${compact ? 'p-2 text-[11px]' : 'p-3'}`} dir="ltr">
+  const bookEl = (rows: number, compact: boolean, bare = false) => (
+    <div className={`text-xs ${bare ? '' : 'rounded-xl border border-slate-800 bg-[#111827]'} ${compact ? 'p-2 text-[11px]' : 'p-3'}`} dir="ltr">
       <div className="mb-2 flex justify-between text-slate-500">
         <span>{L('قیمت', 'Price')}{compact ? '' : ` (${m?.quote})`}</span>
         <span>{L('مقدار', 'Amount')}{compact ? '' : ` (${m?.base})`}</span>
@@ -585,8 +611,11 @@ export function SpotView() {
     </div>
   );
 
-  const tradesBox = (fill: boolean) => (
-    <div className={`rounded-xl border border-slate-800 bg-[#111827] p-3 text-xs ${fill ? 'flex min-h-0 flex-1 flex-col' : ''}`} dir="ltr">
+  const tradesBox = (fill: boolean, bare = false) => (
+    <div
+      className={`p-3 text-xs ${bare ? '' : 'rounded-xl border border-slate-800 bg-[#111827]'} ${fill ? 'flex min-h-0 flex-1 flex-col' : ''}`}
+      dir="ltr"
+    >
       <div className="mb-2 flex justify-between text-slate-500">
         <span>{L('قیمت', 'Price')}</span>
         <span>{L('مقدار', 'Amount')}</span>
@@ -672,6 +701,7 @@ export function SpotView() {
         <div className="relative rounded-xl border border-slate-800 bg-[#111827] px-3 py-2.5" dir="ltr">
           <div className="flex items-center gap-2">
             <button onClick={() => setPickerOpen((v) => !v)} className="flex items-center gap-1.5 text-left" aria-expanded={pickerOpen}>
+              {m && <TokenIcon symbol={m.base} logoUrl={meta.logo(m.base)} size={24} />}
               <span className="text-base font-bold text-white">{m?.symbol || '-'}</span>
               <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -692,7 +722,7 @@ export function SpotView() {
           )}
         </div>
 
-        <div className="h-[380px] overflow-hidden rounded-xl border border-slate-800 bg-[#070B14]">{chartEl}</div>
+        <div className="h-[380px] overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">{chartEl}</div>
 
         <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-2">
           {bookEl(7, true)}
@@ -706,10 +736,11 @@ export function SpotView() {
   }
 
   return (
-    <div className="max-w-[1400px] mx-auto px-3 lg:px-6 py-4 pb-10 space-y-3">
+    <div className="mx-auto max-w-[1920px] space-y-3 px-3 py-3 pb-10">
       {m && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-slate-800 bg-[#111827] px-4 py-3" dir="ltr">
-          <div>
+          <div className="flex items-center gap-2">
+            <TokenIcon symbol={m.base} logoUrl={meta.logo(m.base)} size={28} />
             <span className="text-lg font-bold text-white">{m.symbol}</span>
             {m.status !== 'active' && <span className="ms-2 text-xs text-amber-400">{L('فقط لغو', 'cancel only')}</span>}
           </div>
@@ -717,27 +748,58 @@ export function SpotView() {
             {fp(nowPrice)}
           </div>
           {stats(true)}
+          <button
+            onClick={toggleLayout}
+            className="ms-auto flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 hover:text-white"
+            title={L('جای فرم سفارش و فهرست بازارها را عوض کن', 'Swap the order form and markets sides')}
+          >
+            <Columns3 className="h-3.5 w-3.5" />
+            {L('چیدمان', 'Layout')}
+          </button>
         </div>
       )}
 
-      {/* the side columns are equal and end level with the middle one; the pair list scrolls inside */}
-      <div className="grid gap-3 grid-cols-[262px_minmax(0,1fr)_250px] xl:grid-cols-[300px_minmax(0,1fr)_300px]">
-        <div className="relative min-h-[460px]">
+      {/*
+        Same arrangement as the Futures page: markets | chart + order book / trades, open orders below | order form.
+        "Layout" swaps the markets and the order form sides. The side columns end level with the middle one.
+      */}
+      <div
+        className={`grid gap-3 ${
+          formLeft
+            ? 'grid-cols-[250px_minmax(0,1fr)_236px] xl:grid-cols-[280px_minmax(0,1fr)_262px] 2xl:grid-cols-[320px_minmax(0,1fr)_300px]'
+            : 'grid-cols-[236px_minmax(0,1fr)_250px] xl:grid-cols-[262px_minmax(0,1fr)_280px] 2xl:grid-cols-[300px_minmax(0,1fr)_320px]'
+        }`}
+      >
+        <div className={`relative min-h-[560px] ${formLeft ? 'order-3' : ''}`}>
           <div className="absolute inset-0 flex flex-col rounded-xl border border-slate-800 bg-[#111827] p-2 text-xs">{pairList}</div>
         </div>
 
-        <div className="min-w-0 space-y-3">
-          <div className="h-[460px] overflow-hidden rounded-xl border border-slate-800 bg-[#070B14]">{chartEl}</div>
-          {formEl(false)}
+        <div className="order-2 min-w-0 space-y-3">
+          {/* from 1280 px the order book sits next to the chart; on smaller laptops under it, so the chart keeps its width */}
+          <div className="grid grid-cols-1 gap-3 xl:h-[560px] xl:grid-cols-[minmax(0,1fr)_250px] 2xl:grid-cols-[minmax(0,1fr)_280px]">
+            <div className="h-[460px] min-w-0 overflow-hidden rounded-xl border border-slate-800 bg-[#111827] xl:h-auto">{chartEl}</div>
+            <div className="flex h-[420px] min-h-0 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#111827] xl:h-auto">
+              <div className="flex gap-1 border-b border-slate-800 p-1.5 text-xs">
+                {(['book', 'trades'] as const).map((k) => (
+                  <button
+                    key={k}
+                    onClick={() => setSideTab(k)}
+                    className={`rounded-md px-3 py-1.5 ${sideTab === k ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                  >
+                    {k === 'book' ? L('دفتر سفارش', 'Order book') : L('معاملات اخیر', 'Last trades')}
+                  </button>
+                ))}
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                {sideTab === 'book' ? bookEl(10, false, true) : tradesBox(true, true)}
+              </div>
+            </div>
+          </div>
+          {ordersEl}
         </div>
 
-        <div className="flex min-h-0 flex-col gap-3">
-          {bookEl(14, false)}
-          {tradesBox(true)}
-        </div>
+        <div className={`${formLeft ? 'order-1' : 'order-3'} [&>div]:h-full`}>{formEl(false)}</div>
       </div>
-
-      {ordersEl}
     </div>
   );
 }

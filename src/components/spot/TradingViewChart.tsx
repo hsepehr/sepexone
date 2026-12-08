@@ -5,7 +5,7 @@
  * When the library files are not installed it falls back to the simple lightweight-charts chart.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { CHART_BG, loadTradingView, TRADINGVIEW_LIBRARY_PATH, type TvWidget } from '../../lib/tradingview';
+import { SPOT_CHART_BG as CHART_BG, loadTradingView, TRADINGVIEW_LIBRARY_PATH, type TvWidget } from '../../lib/tradingview';
 import { INTERVAL_SEC, pairBars, type Bar, type ChartFeed, type Interval } from './chartData';
 import { SpotChart } from './SpotChart';
 import { TradingViewAttribution } from './TradingViewAttribution';
