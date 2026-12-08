@@ -1,0 +1,12 @@
+/* Futures chart theme: the panels' colour (#0f1420) (loaded by the chart's iframe via custom_css_url). */
+.theme-dark:root {
+  --tv-color-platform-background: #0f1420;
+  --tv-color-pane-background: #0f1420;
+  --tv-color-toolbar-button-background-hover: #1b2334;
+  --tv-color-toolbar-button-background-expanded: #1b2334;
+  --tv-color-toolbar-button-background-active: rgba(56, 189, 248, 0.15);
+  --tv-color-toolbar-button-text-active: #7dd3fc;
+  --tv-color-toolbar-toggle-button-background-active: #0ea5e9;
+  --tv-color-popup-background: #151c2c;
+  --tv-color-popup-element-background-hover: #1b2334;
+}

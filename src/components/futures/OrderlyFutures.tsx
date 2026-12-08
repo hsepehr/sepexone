@@ -6,7 +6,7 @@ import { BottomNavBarWidget, TradingPage } from '@orderly.network/trading';
 import { useMediaQuery } from '@orderly.network/hooks';
 import type { NetworkId } from '@orderly.network/types';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
-import { CHART_BG, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
+import { FUTURES_CHART_BG as CHART_BG, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
 import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
 import { FuturesLoading } from './FuturesLoading';
@@ -96,7 +96,7 @@ const TRADING_VIEW_CONFIG = {
   scriptSRC: `${TRADINGVIEW_LIBRARY_PATH}charting_library.js`,
   theme: 'dark' as const,
   colorConfig: { chartBG: CHART_BG },
-  customCssUrl: '/tradingview-theme.css',
+  customCssUrl: '/tradingview-theme-futures.css',
   overrides: {
     'paneProperties.background': CHART_BG,
     'paneProperties.backgroundType': 'solid',
