@@ -19,7 +19,7 @@ import {
   toLedger,
   BSC_DEPOSIT_CONFIRMATIONS,
 } from './bsc.ts';
-import { BSC_HEARTBEAT_KEY, readHeartbeat } from './hotWallet.ts';
+import { BSC_HEARTBEAT_KEY, CRON_HEARTBEAT_KEY, readHeartbeat } from './hotWallet.ts';
 import { fail, proofSecret, requireAdmin } from './routes.ts';
 import { wakeSigner } from './signerWake.ts';
 import { parseAmount, WithdrawalError } from './withdrawals.ts';
@@ -193,6 +193,7 @@ export function registerBscRoutes(app: Express, deps: SecureRouteDeps, needLedge
         });
       }
       const hb = await readHeartbeat(pool, BSC_HEARTBEAT_KEY);
+      const cron = await readHeartbeat(pool, CRON_HEARTBEAT_KEY);
       res.json({
         address: hot,
         bnbBalance: bnb,
@@ -206,6 +207,7 @@ export function registerBscRoutes(app: Express, deps: SecureRouteDeps, needLedge
               error: hb.error,
               version: hb.version || null,
               intervalSeconds: Math.round((hb.intervalMs || 1_800_000) / 1000),
+              cronSecondsAgo: cron?.at ? Math.max(0, Math.round((Date.now() - new Date(cron.at).getTime()) / 1000)) : null,
               address: hb.address,
               addressMatches: !hot || !hb.address || hb.address.toLowerCase() === hot,
             }

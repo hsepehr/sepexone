@@ -38,8 +38,11 @@ const IN_FLIGHT = ['signed', 'waiting', 'waiting_index', 'resigned'];
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const interval = backgroundIntervalMs();
 const pool = getPool(); // throws only when DATABASE_URL is missing: then nothing can be reported anyway
+// The signer's own URL (set by scripts/hot-wallet-setup.sh), kept in the heartbeat so the website always wakes the
+// signer that really runs, even if its SIGNER_URL setting is stale.
+const SELF_URL = (process.env.SIGNER_SELF_URL || '').trim().replace(/\/+$/, '') || undefined;
 const beat = (hb: Omit<SignerHeartbeat, 'at' | 'version' | 'startedAt' | 'intervalMs'>) =>
-  writeHeartbeat(pool, { ...hb, at: new Date().toISOString(), version: VERSION, startedAt, intervalMs: interval }).catch((err) =>
+  writeHeartbeat(pool, { ...hb, at: new Date().toISOString(), version: VERSION, startedAt, intervalMs: interval, url: SELF_URL }).catch((err) =>
     console.error('[signer] could not write heartbeat', errText(err)),
   );
 
@@ -93,7 +96,7 @@ let bscStartupError: string | null = null;
 const bscBeat = (result: string, error: string | null) =>
   writeHeartbeat(
     pool,
-    { address: bsc?.account.address.toLowerCase() || '', result, error, at: new Date().toISOString(), version: VERSION, startedAt, intervalMs: interval },
+    { address: bsc?.account.address.toLowerCase() || '', result, error, at: new Date().toISOString(), version: VERSION, startedAt, intervalMs: interval, url: SELF_URL },
     BSC_HEARTBEAT_KEY,
   ).catch((err) => console.error('[signer] could not write BSC heartbeat', errText(err)));
 

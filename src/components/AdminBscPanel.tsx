@@ -35,6 +35,7 @@ interface BscAdminInfo {
     addressMatches: boolean;
     version: string | null;
     intervalSeconds?: number;
+    cronSecondsAgo?: number | null;
   } | null;
   balanceError: string | null;
   assets: BscAsset[];

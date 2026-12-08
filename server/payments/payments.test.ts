@@ -28,6 +28,7 @@ import {
 import { checkLowBalances, readHeartbeat, setPaused, writeHeartbeat } from './hotWallet.ts';
 import { loadHotWallet, signerTick, type HotWallet } from './signer.ts';
 import { buildInternalTransfer, buildJettonTransfer, buildTextComment, parseInternalTransfer, parseTextComment } from './tonPayloads.ts';
+import { isSignerUrl } from './signerWake.ts';
 import {
   adminDecide,
   cancelWithdrawal,
@@ -753,5 +754,16 @@ describe('signer heartbeat', () => {
     assert.equal(hb?.error?.length, 300);
     await writeHeartbeat(pool, { at: '2026-12-02T00:00:10.000Z', address: 'UQx', result: 'idle', error: null });
     assert.equal((await readHeartbeat(pool))?.result, 'idle');
+  });
+});
+
+describe('waking the signer', () => {
+  test('an ID token only goes to a Cloud Run https URL', () => {
+    assert.equal(isSignerUrl('https://sepex-signer-603972953698.us-central1.run.app'), true);
+    assert.equal(isSignerUrl('https://sepex-signer-mr53hovm5a-uc.a.run.app'), true);
+    assert.equal(isSignerUrl('http://sepex-signer-mr53hovm5a-uc.a.run.app'), false);
+    assert.equal(isSignerUrl('https://evil.example.com'), false);
+    assert.equal(isSignerUrl('https://run.app.evil.com'), false);
+    assert.equal(isSignerUrl('https://x.run.app/path'), false);
   });
 });
