@@ -248,12 +248,3 @@ export async function pairBars(q: PairQuery): Promise<{ bars: Bar[]; source: str
   const bars = await serverBars(q.symbol, q.interval, q.count).catch(() => [] as Bar[]);
   return { bars, source: bars.length ? 'server' : 'none' };
 }
-
-/** Human name of a source, shown on the chart's legend. */
-export function sourceName(feed: ChartFeed | null): string {
-  if (!feed) return 'Sepex One';
-  const legs = [feed.base, feed.quote].filter((l) => l.kind !== 'stable');
-  if (legs.some((l) => l.kind === 'dex' && l.network === 'ton')) return 'STON.fi';
-  if (legs.some((l) => l.kind === 'dex')) return 'DEX';
-  return 'Binance';
-}

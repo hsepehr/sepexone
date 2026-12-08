@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { CHART_BG, loadTradingView, TRADINGVIEW_LIBRARY_PATH, type TvWidget } from '../../lib/tradingview';
-import { INTERVAL_SEC, pairBars, sourceName, type Bar, type ChartFeed, type Interval } from './chartData';
+import { INTERVAL_SEC, pairBars, type Bar, type ChartFeed, type Interval } from './chartData';
 import { SpotChart } from './SpotChart';
 import { TradingViewAttribution } from './TradingViewAttribution';
 
@@ -65,7 +65,8 @@ function makeDatafeed(markets: { current: Markets }) {
       const m = markets.current.get(name);
       setTimeout(() => {
         if (!m) return onError('unknown_symbol');
-        const exchange = sourceName(m.feed);
+        // the legend shows only the pair and timeframe, never where the candles come from
+        const exchange = 'Sepex One';
         onResolve({
           name: m.symbol,
           ticker: m.symbol,
@@ -205,6 +206,7 @@ export function TradingViewChart({
           overrides: {
             'paneProperties.background': CHART_BG,
             'paneProperties.backgroundType': 'solid',
+            'mainSeriesProperties.statusViewStyle.showExchange': false,
             'paneProperties.vertGridProperties.color': grid,
             'paneProperties.horzGridProperties.color': grid,
             'scalesProperties.textColor': '#94a3b8',

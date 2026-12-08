@@ -36,28 +36,103 @@ function readSymbol(): string {
   }
 }
 
-function usePersianResource(locale: LocaleCode) {
-  const [resource, setResource] = useState<Record<string, string> | undefined>();
+/**
+ * The SDK's own texts that name the protocol. Sepex One is its own exchange, so these say nothing about
+ * the provider (other texts are kept as the SDK ships them).
+ */
+const BRAND_TEXTS: Record<'en' | 'fa', Record<string, string>> = {
+  en: {
+    'markets.symbolInfoBar.24hVolume.tooltip': '24 hour total trading volume.',
+    'orderEntry.permissionlessNotice.content2':
+      'It is not created, reviewed, or endorsed by Sepex One. Such markets may involve low liquidity, high volatility, incomplete information, or increased liquidation risk.',
+    'tradingRewards.otherOrderlyDex': 'Other DEX',
+    'tradingView.noScriptSrc.2': '2. Please try again later.',
+    'affiliate.referralLink.earn.tooltip': "{{brokerName}}'s net fee after deducting the network fee",
+    'vaults.card.orderly.title': 'OmniVault',
+  },
+  fa: {
+    'markets.symbolInfoBar.24hVolume.tooltip': 'کل حجم معاملات ۲۴ ساعته.',
+    'orderEntry.permissionlessNotice.content2':
+      'توسط Sepex One ساخته، بازبینی یا تأیید نشده است. چنین مارکت‌هایی ممکن است نقدینگی کم، نوسان بالا، اطلاعات ناقص یا ریسک لیکوییدیشن بالاتر داشته باشند.',
+    'tradingRewards.otherOrderlyDex': 'DEX دیگر',
+    'tradingView.noScriptSrc.2': '۲. لطفاً بعداً دوباره تلاش کنید.',
+    'affiliate.referralLink.earn.tooltip': 'کارمزد خالص {{brokerName}} پس از کسر کارمزد شبکه',
+    'vaults.card.orderly.title': 'OmniVault',
+  },
+};
+
+/** The SDK's strings for the page language, with the provider's name taken out. */
+function useLocaleResource(locale: LocaleCode) {
+  const [resource, setResource] = useState<{ locale: LocaleCode; texts: Record<string, string> } | undefined>();
   useEffect(() => {
-    if (locale !== 'fa') {
-      setResource(undefined);
-      return;
-    }
     let cancelled = false;
-    import('@orderly.network/i18n/locales/fa.json').then((mod) => {
-      if (!cancelled) setResource((mod.default ?? mod) as Record<string, string>);
+    const load = locale === 'fa' ? import('@orderly.network/i18n/locales/fa.json') : import('@orderly.network/i18n/locales/en.json');
+    load.then((mod) => {
+      if (cancelled) return;
+      const base = (mod.default ?? mod) as Record<string, string>;
+      const lang = locale === 'fa' ? 'fa' : 'en';
+      const texts: Record<string, string> = { ...base, ...BRAND_TEXTS[lang] };
+      // anything a newer SDK adds: never show the provider's name
+      for (const [k, v] of Object.entries(texts)) {
+        if (typeof v === 'string' && /orderly/i.test(v)) texts[k] = v.replace(/\s*(on|in|on the|in the)?\s*Orderly Network/gi, '').replace(/Orderly/gi, 'Sepex One');
+      }
+      setResource({ locale, texts });
     });
     return () => {
       cancelled = true;
     };
   }, [locale]);
-  return resource;
+  return resource?.locale === locale ? resource.texts : undefined;
 }
+
+/**
+ * Chart settings. Kept outside the component: the SDK rebuilds the whole chart whenever this object
+ * (or anything in it) is a new one, and the page re-renders every few seconds.
+ */
+const TRADING_VIEW_CONFIG = {
+  // licensed TradingView files from public/charting_library/ (never in git); the candles come from the
+  // futures API straight to the browser, not through our server
+  library_path: TRADINGVIEW_LIBRARY_PATH,
+  scriptSRC: `${TRADINGVIEW_LIBRARY_PATH}charting_library.js`,
+  theme: 'dark' as const,
+  colorConfig: { chartBG: CHART_BG },
+  customCssUrl: '/tradingview-theme.css',
+  overrides: {
+    'paneProperties.background': CHART_BG,
+    'paneProperties.backgroundType': 'solid',
+    // the legend shows "PERP_BTC_USDC · 15" without the data provider's name
+    'mainSeriesProperties.statusViewStyle.showExchange': false,
+  },
+  // Advanced Charts v33 ships no Persian translation, so the chart stays in English
+  locale: 'en' as const,
+};
+/**
+ * A chart the visitor saved before keeps its old legend setting (which beats the overrides above), so
+ * turn the provider's name off in saved charts too.
+ */
+function hideExchangeInSavedCharts() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith('orderly_tradingview_')) continue;
+      const v = localStorage.getItem(key);
+      if (v?.includes('"showExchange":true')) localStorage.setItem(key, v.replaceAll('"showExchange":true', '"showExchange":false'));
+    }
+  } catch {
+    /* storage unavailable */
+  }
+}
+hideExchangeInSavedCharts();
+
+const CHAIN_FILTER = { mainnet: MAINNET_CHAINS };
+const APP_ICONS = { main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-icon.svg' } };
+/** No announcements from the provider. */
+const WIDGET_CONFIGS = { announcement: { excludeOfficial: true } };
 
 export default function OrderlyFutures() {
   const { language, setAuthModalOpen } = useAuthBridge();
   const locale = (language === 'fa' ? 'fa' : 'en') as LocaleCode;
-  const faResource = usePersianResource(locale);
+  const resource = useLocaleResource(locale);
   const [symbol, setSymbol] = useState(readSymbol);
 
   const onSymbolChange = useCallback((next: { symbol: string }) => {
@@ -71,38 +146,25 @@ export default function OrderlyFutures() {
 
   const openWalletModal = useCallback(() => setAuthModalOpen(true), [setAuthModalOpen]);
 
-  // Wait for the Persian strings so the page does not flash English first.
-  if (locale === 'fa' && !faResource) return <FuturesLoading />;
+  // Wait for the strings so the page does not flash other texts first.
+  if (!resource) return <FuturesLoading />;
 
   return (
     <div className="sepex-futures overflow-x-auto" dir="ltr">
-      <LocaleProvider locale={locale} resource={locale === 'fa' ? faResource : undefined}>
+      <LocaleProvider locale={locale} resource={resource}>
         <WagmiWalletConnector onRequestConnect={openWalletModal}>
           <OrderlyAppProvider
             brokerId={BROKER_ID}
             brokerName={BROKER_NAME}
             networkId={NETWORK_ID}
-            chainFilter={{ mainnet: MAINNET_CHAINS }}
-            appIcons={{ main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-icon.svg' } }}
+            chainFilter={CHAIN_FILTER}
+            appIcons={APP_ICONS}
+            widgetConfigs={WIDGET_CONFIGS}
           >
             <TradingPage
               symbol={symbol}
               onSymbolChange={onSymbolChange}
-              tradingViewConfig={{
-                // licensed TradingView files from public/charting_library/ (never in git); the candles come
-                // from Orderly's public API straight to the browser, not through our server
-                library_path: TRADINGVIEW_LIBRARY_PATH,
-                scriptSRC: `${TRADINGVIEW_LIBRARY_PATH}charting_library.js`,
-                theme: 'dark',
-                colorConfig: { chartBG: CHART_BG },
-                customCssUrl: '/tradingview-theme.css',
-                overrides: {
-                  'paneProperties.background': CHART_BG,
-                  'paneProperties.backgroundType': 'solid',
-                },
-                // Advanced Charts v33 ships no Persian translation, so the chart stays in English
-                locale: 'en',
-              }}
+              tradingViewConfig={TRADING_VIEW_CONFIG}
             />
             <TradingViewAttribution className="text-center" />
             <MobileAccountBar />
