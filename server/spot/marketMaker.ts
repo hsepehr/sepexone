@@ -37,8 +37,8 @@ import {
   type Owner,
   type Side,
 } from './engine.ts';
-import { stonfiPrice, type PriceAsset } from './mmPrices.ts';
-import { livePrice } from './oracle.ts';
+import { stonfiPrice, toUnits, type PriceAsset } from './mmPrices.ts';
+import { assetUsdPrice, livePrice } from './oracle.ts';
 import { backgroundIntervalMs, sleepUntilNextSlot } from '../schedule.ts';
 
 export const MM_OWNER: Owner = { type: 'system', id: 'market_maker' };
@@ -59,7 +59,8 @@ const minB = (a: bigint, b: bigint) => (a < b ? a : b);
 export const movedMore = (a: bigint, b: bigint, bps: number) => absDiff(a, b) * 10000n > BigInt(bps) * b;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export type PriceSource = 'stonfi' | 'amm' | 'manual';
+/** 'linked': a project's second market follows the project's primary market (see linkedPrice). */
+export type PriceSource = 'stonfi' | 'amm' | 'manual' | 'linked';
 
 export interface MmConfig {
   market: string;
@@ -344,8 +345,43 @@ async function assetRow(db: pg.Pool, code: string): Promise<PriceAsset> {
   return r.rows[0];
 }
 
+/**
+ * Price for a project's second market (e.g. ANTS/USDT next to ANTS/GRAM): the primary market's own reference
+ * price (manual or live, as set there) times the live rate between the two quote tokens, so both markets show
+ * the same token value. Throws when the market has no primary to follow.
+ */
+export async function linkedPrice(m: MarketRow, cfg: MmConfig, db: pg.Pool): Promise<bigint> {
+  const p = await db.query<{ market: string }>(
+    `SELECT market FROM project_liquidity WHERE account_id = $1 AND is_primary AND market <> $2`,
+    [cfg.ownerId, m.symbol],
+  );
+  if (!p.rowCount) throw new Error('Linked price: this market is not the second market of a project');
+  const pm = await getMarket(p.rows[0].market, db);
+  if (!pm) throw new Error('Linked price: the primary market is gone');
+  const pcfg = (await loadConfigs(db)).get(pm.symbol) ?? { market: pm.symbol, ...DEFAULT_CONFIG };
+  const primaryPrice = await defaultPriceFn(pm, { ...pcfg, priceSource: pcfg.priceSource === 'linked' ? 'stonfi' : pcfg.priceSource }, db);
+  if (pm.quote_asset === m.quote_asset) return primaryPrice;
+  const assets = await db.query<{ code: string; chain: string; decimals: number; contract_address: string | null }>(
+    'SELECT code, chain, decimals, contract_address FROM assets WHERE code = ANY($1::text[])',
+    [[pm.quote_asset, m.quote_asset]],
+  );
+  const a = (code: string) => {
+    const row = assets.rows.find((x) => x.code === code);
+    if (!row) throw new Error(`Linked price: unknown asset ${code}`);
+    return row;
+  };
+  const [from, to] = await Promise.all([assetUsdPrice(a(pm.quote_asset)), assetUsdPrice(a(m.quote_asset))]);
+  if (from.disputed || to.disputed) throw new Error(`Linked price: ${from.disputed || to.disputed}`);
+  if (!(from.usd > 0) || !(to.usd > 0)) throw new Error('Linked price: no rate between the quote tokens');
+  const value = (Number(primaryPrice) / 10 ** pm.price_decimals) * (from.usd / to.usd);
+  const price = toUnits(value, m.price_decimals);
+  if (price <= 0n) throw new Error('Linked price rounds to 0: raise the price decimals of this market');
+  return price;
+}
+
 /** Reference price from the source the admin picked. */
 export const defaultPriceFn: PriceFn = async (m, cfg, db) => {
+  if (cfg.priceSource === 'linked') return linkedPrice(m, cfg, db);
   if (cfg.priceSource === 'manual') {
     if (!cfg.manualPrice) throw new Error('No manual price set');
     return cfg.manualPrice;
@@ -612,14 +648,15 @@ export async function runMarket(
 
 /**
  * Feature level of this bot code, written next to its version in mm_runner. Level 2 understands per-market
- * price decimals (migration 014); an older runner quotes such markets on the wrong price scale.
+ * price decimals (migration 014); an older runner quotes such markets on the wrong price scale. Level 3
+ * understands the 'linked' price source (a project's second pair, priced from its main pair).
  */
-export const MM_PROTOCOL = 2;
+export const MM_PROTOCOL = 3;
 const PROTOCOL_TAG = `|p${MM_PROTOCOL}`;
 /** True when the runner's version string comes from code older than this one's feature level. */
-export const runnerOutdated = (version: string | null | undefined) => {
+export const runnerOutdated = (version: string | null | undefined, level = MM_PROTOCOL) => {
   const m = /\|p(\d+)$/.exec(version || '');
-  return !m || Number(m[1]) < MM_PROTOCOL;
+  return !m || Number(m[1]) < level;
 };
 
 /** Takes or renews the single-runner lease. false = another process is quoting. */
@@ -836,7 +873,16 @@ export async function mmUpdate(symbol: string, patch: Record<string, unknown>, a
     next.enabled = patch.enabled;
   }
   if (has('priceSource')) {
-    if (!['stonfi', 'amm', 'manual'].includes(String(patch.priceSource))) throw new SpotError(400, 'priceSource must be stonfi, amm or manual');
+    if (!['stonfi', 'amm', 'manual', 'linked'].includes(String(patch.priceSource))) {
+      throw new SpotError(400, 'priceSource must be stonfi, amm, manual or linked');
+    }
+    if (patch.priceSource === 'linked') {
+      const second = await db.query(
+        `SELECT 1 FROM project_liquidity WHERE market = $1 AND NOT is_primary`,
+        [symbol],
+      );
+      if (!second.rowCount) throw new SpotError(400, "'linked' is only for a project's second market (it follows the project's primary market)");
+    }
     next.priceSource = patch.priceSource as PriceSource;
   }
   if (has('manualPrice')) next.manualPrice = units(patch.manualPrice, m.price_decimals, 'manualPrice') || null;
@@ -852,14 +898,17 @@ export async function mmUpdate(symbol: string, patch: Record<string, unknown>, a
   if (has('minBaseInventory')) next.minBaseInventory = units(patch.minBaseInventory, m.base_decimals, 'minBaseInventory');
 
   if (next.priceSource === 'manual' && !next.manualPrice) throw new SpotError(400, 'Set a manual price first');
-  if (next.enabled && patch.enabled === true && m.price_decimals !== m.quote_decimals) {
-    // a bot runner from before price decimals would quote this market on the wrong price scale
+  const needLevel = next.priceSource === 'linked' ? 3 : m.price_decimals !== m.quote_decimals ? 2 : 0;
+  if (next.enabled && patch.enabled === true && needLevel) {
+    // an older bot runner would quote this market on the wrong price scale, or not know the linked price
     const run = await db.query<{ version: string | null; lease_until: Date }>('SELECT version, lease_until FROM mm_runner WHERE id');
     const r = run.rows[0];
-    if (r && runnerOutdated(r.version)) {
+    if (r && runnerOutdated(r.version, needLevel)) {
       throw new SpotError(
         409,
-        'The bot runner (sepex-signer) runs an older version that does not know price decimals: redeploy it first (scripts/hot-wallet-setup.sh)',
+        needLevel === 3
+          ? 'The bot runner (sepex-signer) runs an older version that does not know linked prices: redeploy it first (scripts/hot-wallet-setup.sh)'
+          : 'The bot runner (sepex-signer) runs an older version that does not know price decimals: redeploy it first (scripts/hot-wallet-setup.sh)',
       );
     }
   }

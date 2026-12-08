@@ -13,9 +13,10 @@ import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../
 import { runMigrations } from '../ledger/migrate.ts';
 import { createMarket, updateMarket } from '../spot/admin.ts';
 import { getMarket, placeOrder, spotHealth, SpotError, type MarketRow } from '../spot/engine.ts';
-import { botBalances, loadConfigs, marketMakerTick, mmUpdate, runMarket, skewPrice, type PriceFn } from '../spot/marketMaker.ts';
+import { botBalances, linkedPrice, loadConfigs, marketMakerTick, mmUpdate, runMarket, skewPrice, type PriceFn } from '../spot/marketMaker.ts';
 import type { CheckDeps } from './checks.ts';
-import { liquidityView, moveLiquidity, setExit, setupLiquidity, switchProjectMarket } from './liquidity.ts';
+import { addProjectMarket, liquidityView, moveLiquidity, setAllocation, setExit, setupLiquidity, switchProjectMarket } from './liquidity.ts';
+import { setUsdPriceFn } from '../spot/oracle.ts';
 import { approveListing, submitListing } from './listings.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -287,6 +288,62 @@ describe('project liquidity', () => {
     await moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'USDT', amount: (Number(usdtHeld) / 1e6).toFixed(6) }, pool);
     await setupLiquidity(listingId, { reserveQuote: '50' }, ADMIN, pool);
     await mmUpdate(M, { enabled: true }, ADMIN, pool);
+    await healthy();
+  });
+
+  test('one project, two markets: ANTS/USDT and ANTS/GRAM from the same account', async () => {
+    const G = 'ANTS/GRAM';
+    const usd = async (code: string) => (code === 'GRAM' ? 2 : code === 'USDT' ? 1 : 0.001);
+    await rejects(addProjectMarket(OWNER, listingId, { quote: 'BTC' }, `user:${OWNER}`, pool, usd), 400);
+    await rejects(addProjectMarket('someone-else', listingId, { quote: 'GRAM' }, 'user:x', pool, usd), 404);
+    await rejects(addProjectMarket(OWNER, listingId, { quote: 'USDT' }, `user:${OWNER}`, pool, usd), 409, /already/);
+    const v = await addProjectMarket(OWNER, listingId, { quote: 'GRAM' }, `user:${OWNER}`, pool, usd);
+    assert.equal(v?.market, G);
+    assert.equal(v?.primary, false);
+    assert.deepEqual(
+      v?.markets.map((x) => [x.market, x.primary, x.linkedPrice]),
+      [[M, true, false], [G, false, true]],
+    );
+    // the default view is still the primary market
+    assert.equal((await liquidityView(listingId, pool))?.market, M);
+
+    // GRAM goes into the same account, recorded against the GRAM market; USDT is not a GRAM-market asset
+    await credit(OWNER, 'GRAM', 20n * ANTS);
+    await moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'GRAM', amount: '20', market: G }, pool);
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'in', asset: 'USDT', amount: '1', market: G }, pool), 400);
+    assert.equal(await held('GRAM'), 20n * ANTS);
+
+    // each market has its own reserve
+    await setupLiquidity(listingId, { market: G, reserveQuote: '15' }, ADMIN, pool);
+    await rejects(moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'GRAM', amount: '6', market: G }, pool), 409, /reserve of 15 GRAM/);
+    await moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'GRAM', amount: '5', market: G }, pool);
+    assert.equal((await liquidityView(listingId, pool, { market: M }))?.reserveQuote, '50');
+
+    // the owner splits the token between the markets (the bot's per-market budgets)
+    const a = await setAllocation(OWNER, listingId, { market: G, askBudgetBase: '20000', bidBudgetQuote: '10' }, pool);
+    assert.deepEqual(a?.allocation, { askBudgetBase: '20000', bidBudgetQuote: '10' });
+    const cfg = (await loadConfigs(pool)).get(G)!;
+    assert.equal(cfg.askBudgetBase, 20000n * ANTS);
+    assert.equal(cfg.ownerId, accountId);
+
+    // the GRAM market follows the primary: 0.001 USDT per ANTS at 1 USDT / 2 GRAM = 0.0005 GRAM
+    setUsdPriceFn(async (x) => ({ usd: x.code === 'GRAM' ? 2 : 1, source: 'test' }));
+    await pool.query(`UPDATE mm_markets SET price_source = 'manual' WHERE market = $1`, [M]); // the owner's price: 0.001 USDT
+    try {
+      const gm = (await getMarket(G, pool)) as MarketRow;
+      const p = await linkedPrice(gm, cfg, pool);
+      assert.equal(Number(p) / 10 ** gm.price_decimals, 0.0005);
+    } finally {
+      setUsdPriceFn(null);
+      await pool.query(`UPDATE mm_markets SET price_source = 'stonfi' WHERE market = $1`, [M]);
+    }
+    await rejects(mmUpdate(M, { priceSource: 'linked' }, ADMIN, pool), 400);
+
+    // the exit runs per market: leaving GRAM does not touch the USDT market
+    const e = await setExit(OWNER, listingId, true, pool, G);
+    assert.equal(e?.phase, 'sell_only');
+    assert.equal((await liquidityView(listingId, pool))?.phase, 'active');
+    await setExit(OWNER, listingId, false, pool, G);
     await healthy();
   });
 

@@ -4,7 +4,16 @@ import { fail, requireAdmin } from '../payments/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { SpotError } from '../spot/engine.ts';
 import { checkToken, type CheckDeps, defaultCheckDeps } from './checks.ts';
-import { listLiquiditySummaries, liquidityView, moveLiquidity, setExit, setupLiquidity, switchProjectMarket } from './liquidity.ts';
+import {
+  addProjectMarket,
+  listLiquiditySummaries,
+  liquidityView,
+  moveLiquidity,
+  setAllocation,
+  setExit,
+  setupLiquidity,
+  switchProjectMarket,
+} from './liquidity.ts';
 import {
   approveListing,
   cancelListing,
@@ -133,7 +142,7 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
   app.get('/api/listings/:id/liquidity', async (req, res) => {
     try {
       if (!needLedger(res)) return;
-      const view = await liquidityView(String(req.params.id));
+      const view = await liquidityView(String(req.params.id), getPool(), { market: req.query.market });
       if (!view) {
         res.status(404).json({ error: 'This project has no liquidity account' });
         return;
@@ -210,7 +219,7 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
       const id = String(req.params.id);
-      const view = (await isOwner(user.uid, id)) ? await liquidityView(id, getPool(), { owner: true }) : null;
+      const view = (await isOwner(user.uid, id)) ? await liquidityView(id, getPool(), { owner: true, market: req.query.market }) : null;
       if (!view) {
         res.status(404).json({ error: 'This project has no liquidity account of yours' });
         return;
@@ -237,9 +246,32 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
       const start = (req.body || {}).cancel !== true;
-      res.json({ liquidity: await setExit(user.uid, String(req.params.id), start) });
+      res.json({ liquidity: await setExit(user.uid, String(req.params.id), start, getPool(), (req.body || {}).market) });
     } catch (err) {
       fail(res, err, 'Could not change the exit');
+    }
+  });
+
+  // the owner adds a second market of the token to the same project account (GRAM and/or USDT)
+  app.post('/api/listings/:id/liquidity/markets', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      rateLimit(`plmarket:${user.uid}`, 5, 3);
+      res.json({ liquidity: await addProjectMarket(user.uid, String(req.params.id), req.body || {}, `user:${user.uid}`) });
+    } catch (err) {
+      fail(res, err, 'Could not add the market');
+    }
+  });
+
+  // the owner splits the project's funds between its markets (the bot's budgets per market)
+  app.post('/api/listings/:id/liquidity/allocation', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      res.json({ liquidity: await setAllocation(user.uid, String(req.params.id), req.body || {}) });
+    } catch (err) {
+      fail(res, err, 'Could not save the split');
     }
   });
 
@@ -251,6 +283,16 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       res.json({ liquidity: await setupLiquidity(String(req.params.id), req.body || {}, admin.uid) });
     } catch (err) {
       fail(res, err, 'Could not set up the liquidity account');
+    }
+  });
+
+  app.post('/api/admin/listings/:id/liquidity/markets', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      res.json({ liquidity: await addProjectMarket(null, String(req.params.id), req.body || {}, admin.uid) });
+    } catch (err) {
+      fail(res, err, 'Could not add the market');
     }
   });
 

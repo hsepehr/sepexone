@@ -209,6 +209,8 @@ describe('price decimals', () => {
     assert.equal(runnerOutdated('8ed2ff6'), true);
     assert.equal(runnerOutdated(null), true);
     assert.equal(runnerOutdated('8ed2ff6|p1'), true);
-    assert.equal(runnerOutdated('63f477d|p2'), false);
+    assert.equal(runnerOutdated('63f477d|p2', 2), false);
+    assert.equal(runnerOutdated('63f477d|p2'), true); // does not know linked prices
+    assert.equal(runnerOutdated('63f477d|p3'), false);
   });
 });

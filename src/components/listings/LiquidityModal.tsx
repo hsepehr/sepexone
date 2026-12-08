@@ -8,6 +8,9 @@ export interface LiquidityInfo {
   symbol: string;
   name: string;
   market: string;
+  primary?: boolean;
+  markets?: { market: string; quote: string; primary: boolean; phase: 'active' | 'sell_only' | 'exited'; botOn: boolean; linkedPrice: boolean }[];
+  allocation?: { askBudgetBase: string; bidBudgetQuote: string };
   base: string;
   quote: string;
   poolAddress: string;
@@ -52,21 +55,28 @@ export function LiquidityModal({ fa, listingId, owner, onClose }: { fa: boolean;
   const [amount, setAmount] = useState('');
   const [depositId, setDepositId] = useState('');
   const [notice, setNotice] = useState('');
+  const [market, setMarket] = useState('');
+  const [askBudget, setAskBudget] = useState('');
+  const [bidBudget, setBidBudget] = useState('');
 
   const load = useCallback(async () => {
     setError('');
     try {
-      const path = `/api/listings/${encodeURIComponent(listingId)}/liquidity${owner ? '/owner' : ''}`;
+      const q = market ? `?market=${encodeURIComponent(market)}` : '';
+      const path = `/api/listings/${encodeURIComponent(listingId)}/liquidity${owner ? '/owner' : ''}${q}`;
       const r = owner
         ? await authedGet<{ liquidity: LiquidityInfo }>(path)
         : await fetch(path).then(async (x) => ({ ok: x.ok, data: (await x.json()) as { liquidity: LiquidityInfo; error?: string } }));
       if (!r.ok) throw new Error(r.data.error || 'Could not load');
       setInfo(r.data.liquidity);
-      setAsset((a) => a || r.data.liquidity.quote);
+      const l = r.data.liquidity;
+      setAsset((a) => ([l.base, l.quote].includes(a) ? a : l.quote));
+      setAskBudget(l.allocation?.askBudgetBase ?? '');
+      setBidBudget(l.allocation?.bidBudgetQuote ?? '');
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [listingId, owner]);
+  }, [listingId, owner, market]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -78,7 +88,12 @@ export function LiquidityModal({ fa, listingId, owner, onClose }: { fa: boolean;
     try {
       const r = await authedPost<{ liquidity: LiquidityInfo }>(`/api/listings/${encodeURIComponent(listingId)}/liquidity/${path}`, body);
       if (!r.ok) throw new Error(r.data.error || 'Failed');
-      setInfo(r.data.liquidity);
+      const l = r.data.liquidity;
+      setInfo(l);
+      if (l.market !== (market || info?.market)) setMarket(l.market);
+      setAsset((a) => ([l.base, l.quote].includes(a) ? a : l.quote));
+      setAskBudget(l.allocation?.askBudgetBase ?? '');
+      setBidBudget(l.allocation?.bidBudgetQuote ?? '');
       setNotice(ok);
       setAmount('');
       setDepositId('');
@@ -90,6 +105,8 @@ export function LiquidityModal({ fa, listingId, owner, onClose }: { fa: boolean;
   };
 
   const proofs = (info?.proofDeposits || []).filter((d) => d.asset === asset);
+  const markets = info?.markets || [];
+  const missingQuotes = info ? ['GRAM', 'USDT'].filter((q) => !markets.some((x) => x.quote === q)) : [];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={onClose}>
@@ -126,6 +143,54 @@ export function LiquidityModal({ fa, listingId, owner, onClose }: { fa: boolean;
 
         {info && (
           <>
+            {(markets.length > 1 || (owner && missingQuotes.length > 0)) && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {markets.map((x) => (
+                  <button
+                    key={x.market}
+                    type="button"
+                    onClick={() => {
+                      setNotice('');
+                      setMarket(x.market);
+                    }}
+                    className={`rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
+                      x.market === info.market ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {x.market}
+                    {x.primary && <span className="ms-1 font-normal opacity-70">{fa ? '(اصلی)' : '(main)'}</span>}
+                  </button>
+                ))}
+                {owner &&
+                  info.phase === 'active' &&
+                  missingQuotes.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        act(
+                          'markets',
+                          { quote: q },
+                          fa
+                            ? `جفت ${info.base}/${q} اضافه شد. حالا ${q} و ${info.base} را برای این بازار تعیین کنید.`
+                            : `${info.base}/${q} added. Now set the ${q} and ${info.base} for this market.`,
+                        )
+                      }
+                      className="rounded-lg border border-dashed border-emerald-500/50 px-3 py-1.5 text-emerald-200 hover:bg-emerald-500/10 cursor-pointer"
+                    >
+                      + {fa ? `افزودن جفت ${info.base}/${q}` : `Add ${info.base}/${q}`}
+                    </button>
+                  ))}
+              </div>
+            )}
+            {info.markets && info.markets.find((x) => x.market === info.market)?.linkedPrice && (
+              <p className="text-[11px] leading-5 text-sky-200/80">
+                {fa
+                  ? 'قیمت این جفت خودکار از جفت اصلی و نرخ زنده گرام/تتر حساب می‌شود؛ لازم نیست جدا تنظیم کنید.'
+                  : 'This pair is priced automatically from the main pair and the live GRAM/USDT rate; nothing to set.'}
+              </p>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               {info.balances.map((b) => (
                 <div key={b.asset} className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
@@ -226,12 +291,47 @@ export function LiquidityModal({ fa, listingId, owner, onClose }: { fa: boolean;
                   type="button"
                   disabled={busy || !amount}
                   onClick={() =>
-                    act('move', { direction, asset, amount, depositId: depositId || null }, fa ? 'انجام شد.' : 'Done.')
+                    act('move', { market: info.market, direction, asset, amount, depositId: depositId || null }, fa ? 'انجام شد.' : 'Done.')
                   }
                   className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 py-2 text-xs font-semibold text-white cursor-pointer"
                 >
                   {busy ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : fa ? 'تأیید' : 'Confirm'}
                 </button>
+
+                {info.allocation && (
+                  <div className="border-t border-slate-800 pt-3 space-y-2">
+                    <h3 className="text-xs font-semibold text-white">{fa ? `سهم ربات در بازار ${info.market}` : `Bot share in ${info.market}`}</h3>
+                    <p className="text-[11px] leading-5 text-slate-400">
+                      {fa
+                        ? `حساب پروژه بین همه جفت‌ها مشترک است. اینجا تعیین می‌کنید ربات در همین بازار حداکثر چقدر ${info.base} بفروشد و با چقدر ${info.quote} از کاربران بخرد.`
+                        : `The project account is shared by all its pairs. Here you set how much ${info.base} the bot may sell and how much ${info.quote} it may buy with in this market.`}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <label className="text-[11px] text-slate-400 space-y-1">
+                        <span>{fa ? `${info.base} برای فروش` : `${info.base} to sell`}</span>
+                        <input dir="ltr" value={askBudget} onChange={(e) => setAskBudget(e.target.value)} className={input} />
+                      </label>
+                      <label className="text-[11px] text-slate-400 space-y-1">
+                        <span>{fa ? `${info.quote} برای خرید` : `${info.quote} to buy with`}</span>
+                        <input dir="ltr" value={bidBudget} onChange={(e) => setBidBudget(e.target.value)} className={input} />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          act(
+                            'allocation',
+                            { market: info.market, askBudgetBase: askBudget, bidBudgetQuote: bidBudget },
+                            fa ? 'سهم ربات ذخیره شد.' : 'Bot share saved.',
+                          )
+                        }
+                        className="self-end rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-50 py-2 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        {fa ? 'ذخیره سهم' : 'Save share'}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="border-t border-slate-800 pt-3 text-[11px] leading-5 text-slate-400 space-y-2">
                   {info.phase === 'active' && (
@@ -244,7 +344,7 @@ export function LiquidityModal({ fa, listingId, owner, onClose }: { fa: boolean;
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => act('exit', {}, fa ? 'خروج شروع شد.' : 'Exit started.')}
+                        onClick={() => act('exit', { market: info.market }, fa ? 'خروج شروع شد.' : 'Exit started.')}
                         className="rounded-lg border border-amber-500/40 px-3 py-1.5 text-amber-200 hover:bg-amber-500/10 cursor-pointer"
                       >
                         {fa ? 'شروع خروج' : 'Start exit'}
@@ -255,7 +355,7 @@ export function LiquidityModal({ fa, listingId, owner, onClose }: { fa: boolean;
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => act('exit', { cancel: true }, fa ? 'خروج لغو شد.' : 'Exit called off.')}
+                      onClick={() => act('exit', { market: info.market, cancel: true }, fa ? 'خروج لغو شد.' : 'Exit called off.')}
                       className="rounded-lg border border-slate-600 px-3 py-1.5 text-slate-200 hover:bg-slate-800 cursor-pointer"
                     >
                       {fa ? 'لغو خروج' : 'Call off the exit'}

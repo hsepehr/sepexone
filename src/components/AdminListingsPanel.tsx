@@ -343,6 +343,9 @@ interface LiquiditySummary {
   exitNoticeDays: number;
   phase: 'active' | 'sell_only' | 'exited';
   botOn: boolean;
+  market?: string;
+  quote?: string;
+  markets?: { market: string; quote: string; primary: boolean }[];
   balances: { asset: string; total: string }[];
 }
 
@@ -409,9 +412,12 @@ function LiquiditySetup({ l, fa, onChanged }: { l: AdminListing; fa: boolean; on
   const [days, setDays] = useState('7');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [mkt, setMkt] = useState('');
+  const [addQuote, setAddQuote] = useState('');
+  const quote = cur?.quote || l.quote;
 
   useEffect(() => {
-    fetch(`/api/listings/${encodeURIComponent(l.id)}/liquidity`)
+    fetch(`/api/listings/${encodeURIComponent(l.id)}/liquidity${mkt ? `?market=${encodeURIComponent(mkt)}` : ''}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { liquidity?: LiquiditySummary } | null) => {
         if (!d?.liquidity) return;
@@ -422,13 +428,36 @@ function LiquiditySetup({ l, fa, onChanged }: { l: AdminListing; fa: boolean; on
         setDays(String(d.liquidity.exitNoticeDays));
       })
       .catch(() => {});
-  }, [l.id]);
+  }, [l.id, mkt]);
+
+  const addMarket = async () => {
+    if (!addQuote) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await authedPost<{ liquidity: LiquiditySummary }>(`/api/admin/listings/${l.id}/liquidity/markets`, { quote: addQuote });
+      if (!r.ok) throw new Error(r.data.error || 'Failed');
+      setCur(r.data.liquidity);
+      setMkt(r.data.liquidity.market || '');
+      setAddQuote('');
+      onChanged(
+        fa
+          ? `جفت ${r.data.liquidity.market} به همین پروژه اضافه شد (ربات خاموش، قیمت خودکار از جفت اصلی).`
+          : `${r.data.liquidity.market} added to this project (bot off, price linked to the main pair).`,
+      );
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const save = async (reopen = false) => {
     setBusy(true);
     setErr('');
     try {
       const r = await authedPost<{ liquidity: LiquiditySummary }>(`/api/admin/listings/${l.id}/liquidity`, {
+        ...(cur?.market ? { market: cur.market } : {}),
         reserveQuote: reserve || '0',
         dailyBuyCapQuote: cap || '0',
         skewMaxBps: Number(skew || 0),
@@ -463,13 +492,43 @@ function LiquiditySetup({ l, fa, onChanged }: { l: AdminListing; fa: boolean; on
           </span>
         )}
       </div>
+      {cur && (
+        <div className="flex flex-wrap items-center gap-2">
+          {(cur.markets || []).map((x) => (
+            <button
+              key={x.market}
+              type="button"
+              onClick={() => setMkt(x.market)}
+              className={`${btn} ${x.market === cur.market ? 'bg-emerald-700' : 'bg-slate-700 hover:bg-slate-600'}`}
+            >
+              {x.market}
+              {x.primary ? (fa ? ' (اصلی)' : ' (main)') : ''}
+            </button>
+          ))}
+          <select className={`${input} w-auto`} value={addQuote} onChange={(e) => setAddQuote(e.target.value)}>
+            <option value="">{fa ? 'افزودن جفت…' : 'Add a pair…'}</option>
+            {['GRAM', 'USDT']
+              .filter((q) => !(cur.markets || []).some((x) => x.quote === q))
+              .map((q) => (
+                <option key={q} value={q}>
+                  {(cur.market || l.market || '').split('/')[0]}/{q}
+                </option>
+              ))}
+          </select>
+          {addQuote && (
+            <button type="button" disabled={busy} onClick={addMarket} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
+              {fa ? 'افزودن' : 'Add'}
+            </button>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <label>
-          <span className="block mb-1 text-slate-400">{fa ? `ذخیره حداقل (${l.quote})` : `Minimum reserve (${l.quote})`}</span>
+          <span className="block mb-1 text-slate-400">{fa ? `ذخیره حداقل (${quote})` : `Minimum reserve (${quote})`}</span>
           <input className={`${input} font-mono-num`} dir="ltr" value={reserve} onChange={(e) => setReserve(e.target.value)} />
         </label>
         <label>
-          <span className="block mb-1 text-slate-400">{fa ? `سقف خرید روزانه ربات (${l.quote}) — ۰ بدون سقف` : `Daily bot buy cap (${l.quote}) — 0 none`}</span>
+          <span className="block mb-1 text-slate-400">{fa ? `سقف خرید روزانه ربات (${quote}) — ۰ بدون سقف` : `Daily bot buy cap (${quote}) — 0 none`}</span>
           <input className={`${input} font-mono-num`} dir="ltr" value={cap} onChange={(e) => setCap(e.target.value)} />
         </label>
         <label>
