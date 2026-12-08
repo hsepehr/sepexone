@@ -121,7 +121,11 @@ IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${AR_REPO}/${SERVICE}:${VERSION}-$(da
 gcloud builds submit "$WORK/src" --tag "$IMAGE" --quiet >/dev/null
 
 # On demand: no loop, no market-maker bot; SIGNER_INTERVAL_MS only tells the admin panel how often cron wakes it.
-ENVS="HOT_WALLET_ADDRESS=$ADDRESS,BSC_HOT_WALLET_ADDRESS=$BSC_ADDRESS,SIGNER_VERSION=$VERSION,SIGNER_ON_DEMAND=1,MARKET_MAKER=off,SIGNER_INTERVAL_MS=3600000"
+# The signer's own address (Cloud Run's fixed https://SERVICE-PROJECT_NUMBER.REGION.run.app form). The signer writes it
+# into its heartbeat, and the website wakes it there, so a stale SIGNER_URL in the website settings cannot break waking.
+PROJECT_NUMBER=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
+SELF_URL="https://${SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
+ENVS="HOT_WALLET_ADDRESS=$ADDRESS,BSC_HOT_WALLET_ADDRESS=$BSC_ADDRESS,SIGNER_VERSION=$VERSION,SIGNER_ON_DEMAND=1,MARKET_MAKER=off,SIGNER_INTERVAL_MS=3600000,SIGNER_SELF_URL=$SELF_URL"
 # The signer also scans the deposit address (so no frequent payments-tick cron is needed and the database can
 # sleep between passes). The address is public; it is read from the website settings (sepex-server-env).
 DEPOSIT=""

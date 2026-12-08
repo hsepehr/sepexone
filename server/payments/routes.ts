@@ -10,7 +10,7 @@ import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { runSigner, wakeSigner, type SignerRun } from './signerWake.ts';
 import { registerBscRoutes } from './bscRoutes.ts';
 import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits } from './deposits.ts';
-import { hotAssets, hotBalance, isPaused, readHeartbeat, setPaused } from './hotWallet.ts';
+import { CRON_HEARTBEAT_KEY, hotAssets, hotBalance, isPaused, readHeartbeat, setPaused } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
 import {
   adminDecide,
@@ -446,6 +446,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         });
       }
       const hb = await readHeartbeat(pool);
+      const cron = await readHeartbeat(pool, CRON_HEARTBEAT_KEY);
       res.json({
         address: address ? address.toString({ bounceable: false, urlSafe: true }) : null,
         paused: settings.rows[0]?.paused ?? true,
@@ -458,6 +459,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
               version: hb.version || null,
               startedAt: hb.startedAt || null,
               intervalSeconds: Math.round((hb.intervalMs || 10_000) / 1000),
+              cronSecondsAgo: cron?.at ? Math.max(0, Math.round((Date.now() - new Date(cron.at).getTime()) / 1000)) : null,
               address: hb.address,
               addressMatches: !address || !hb.address || (() => {
                 try {
@@ -527,6 +529,13 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         // cron-job.org gives up after 30 s; the pass goes on in the background if it takes longer
         signer = await Promise.race([runSigner('cron: payouts waiting'), new Promise<'still_running'>((r) => setTimeout(() => r('still_running'), 20_000))]);
       }
+      await getPool()
+        .query(
+          `INSERT INTO chain_cursors (name, value, updated_at) VALUES ($1, $2, now())
+           ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+          [CRON_HEARTBEAT_KEY, JSON.stringify({ at: new Date().toISOString(), queued })],
+        )
+        .catch(() => undefined);
       res.json({ scan, promoted, queued, signer });
     } catch (err) {
       fail(res, err, 'Payments tick failed');

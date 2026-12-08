@@ -23,6 +23,8 @@ interface SignerInfo {
   version: string | null;
   startedAt: string | null;
   intervalSeconds?: number;
+  /** When /api/cron/payments-tick last ran (it wakes the signer only when a payout waits). */
+  cronSecondsAgo?: number | null;
 }
 interface HotInfo {
   address: string | null;
@@ -222,8 +224,11 @@ export function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | n
   }
   const every = signer.intervalSeconds ?? 10;
   // A pass can start up to one interval after the last one, plus time for the pass itself.
-  // The signer sleeps between passes; it is woken by cron (e.g. hourly), approvals and the Run now button.
-  const offline = signer.secondsAgo > every + 300;
+  // The signer sleeps between passes; it is woken by cron (e.g. hourly) only when a payout waits, by approvals and
+  // by the Run now button. So "healthy" means the cron ran recently (or the signer itself did).
+  const cronAgo = signer.cronSecondsAgo ?? null;
+  const offline = signer.secondsAgo > every + 300 && (cronAgo === null || cronAgo > every + 300);
+  const fmt = (s: number) => (s < 120 ? `${s}s` : s < 7200 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`);
   const everyText = every >= 120 ? L(`هر ${Math.round(every / 60)} دقیقه`, `every ${Math.round(every / 60)} min`) : L(`هر ${every} ثانیه`, `every ${every}s`);
   const ago = signer.secondsAgo < 120 ? `${signer.secondsAgo}s` : signer.secondsAgo < 7200 ? `${Math.round(signer.secondsAgo / 60)}m` : `${Math.round(signer.secondsAgo / 3600)}h`;
   const labels: Record<string, string> = {
@@ -246,7 +251,8 @@ export function SignerLine({ fa, signer }: { fa: boolean; signer: SignerInfo | n
         {L('سرویس امضا: ', 'Signer: ')}
         {offline
           ? L(`مدتی اجرا نشده (آخرین بار ${ago} پیش؛ cron را بررسی کنید)`, `not run lately (last ${ago} ago; check the cron)`)
-          : L(`آخرین اجرا ${ago} پیش`, `last pass ${ago} ago`)}
+          : L(`خواب، آماده (آخرین اجرا ${ago} پیش`, `asleep, ready (last pass ${ago} ago`)}
+        {!offline && (cronAgo !== null ? L(`، بررسی cron ${fmt(cronAgo)} پیش)`, `, cron checked ${fmt(cronAgo)} ago)`) : ')')}
         {' · '}
         {labels[signer.result] || signer.result}
         <span className="text-slate-500"> · {everyText}</span>

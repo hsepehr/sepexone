@@ -86,7 +86,11 @@ export interface SignerHeartbeat {
   version?: string; // git commit the signer was built from
   startedAt?: string; // when this signer process started
   intervalMs?: number; // how often the signer runs a pass (the admin panel judges "offline" from it)
+  url?: string; // the signer's own Cloud Run URL (SIGNER_SELF_URL): the website wakes it there
 }
+
+/** Written by /api/cron/payments-tick each time it runs, so the admin panel can tell "asleep" from "broken". */
+export const CRON_HEARTBEAT_KEY = 'cron:payments-tick';
 
 const HEARTBEAT_KEY = 'signer:heartbeat';
 export const BSC_HEARTBEAT_KEY = 'signer:bsc-heartbeat';
