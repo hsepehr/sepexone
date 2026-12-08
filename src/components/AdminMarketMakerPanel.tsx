@@ -5,7 +5,7 @@ import { formatUnits } from '../lib/units';
 interface MmConfig {
   ownerId?: string;
   enabled: boolean;
-  priceSource: 'stonfi' | 'amm' | 'manual';
+  priceSource: 'stonfi' | 'amm' | 'manual' | 'linked';
   manualPrice: string | null;
   spreadBps: number;
   levelStepBps: number;
@@ -282,6 +282,7 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
                     <option value="stonfi">{L('قیمت زندهٔ بازار', 'Live market price')}</option>
                     <option value="amm">{L('استخر مجازی همین بازار', 'This market’s virtual pool')}</option>
                     <option value="manual">{L('قیمت دستی', 'Manual price')}</option>
+                    <option value="linked">{L('پیوسته به جفت اصلی پروژه (× نرخ گرام/تتر)', 'Linked to the project’s main pair (× GRAM/USDT)')}</option>
                   </select>
                 </label>
                 {form.priceSource === 'manual' && field('manualPrice', `${L('قیمت دستی', 'Manual price')} (${mk.quote})`)}

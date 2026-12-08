@@ -18,7 +18,8 @@ import { postTransactionInClient, toLedgerError, userAccount, type AccountRef } 
 import { parseAmount } from '../payments/withdrawals.ts';
 import { cancelOrder, listOwnerOrders, SpotError } from '../spot/engine.ts';
 import { botBalances, mmOwner } from '../spot/marketMaker.ts';
-import { toWhole } from './listings.ts';
+import { createMarket } from '../spot/admin.ts';
+import { defaultQuoteUsd, LISTING_QUOTES, suggestMarketParams, toWhole, type QuoteUsdFn } from './listings.ts';
 
 export interface LiquidityRow {
   market: string;
@@ -32,10 +33,12 @@ export interface LiquidityRow {
   exit_requested_at: Date | null;
   sell_only_until: Date | null;
   updated_at: Date;
+  /** the market the project was approved with (its price leads the others) */
+  is_primary: boolean;
 }
 
 const COLS = `market, listing_id, owner_uid, account_id, reserve_quote::text, daily_buy_cap_quote::text, skew_max_bps,
-  exit_notice_days, exit_requested_at, sell_only_until, updated_at`;
+  exit_notice_days, exit_requested_at, sell_only_until, updated_at, is_primary`;
 
 interface MarketInfo {
   symbol: string;
@@ -101,11 +104,22 @@ async function loadMarket(db: pg.Pool | pg.PoolClient, symbol: string): Promise<
   return r.rows[0];
 }
 
-async function loadLiquidity(db: pg.Pool | pg.PoolClient, listingId: string, lock = false): Promise<LiquidityRow | null> {
-  const r = await db.query<LiquidityRow>(`SELECT ${COLS} FROM project_liquidity WHERE listing_id = $1 ${lock ? 'FOR UPDATE' : ''}`, [
+/** One market of a project (default: its primary market). */
+async function loadLiquidity(db: pg.Pool | pg.PoolClient, listingId: string, lock = false, market?: unknown): Promise<LiquidityRow | null> {
+  const sym = market === undefined || market === null || market === '' ? null : String(market).toUpperCase();
+  const r = await db.query<LiquidityRow>(
+    `SELECT ${COLS} FROM project_liquidity WHERE listing_id = $1 AND ${sym ? 'market = $2' : 'is_primary'} ${lock ? 'FOR UPDATE' : ''}`,
+    sym ? [listingId, sym] : [listingId],
+  );
+  return r.rows[0] ?? null;
+}
+
+/** Every market of a project, primary first. */
+async function loadAllLiquidity(db: pg.Pool | pg.PoolClient, listingId: string): Promise<LiquidityRow[]> {
+  const r = await db.query<LiquidityRow>(`SELECT ${COLS} FROM project_liquidity WHERE listing_id = $1 ORDER BY is_primary DESC, market`, [
     listingId,
   ]);
-  return r.rows[0] ?? null;
+  return r.rows;
 }
 
 /** 'active' | 'sell_only' (exit notice running) | 'exited' (notice over: owner may take everything out). */
@@ -130,8 +144,11 @@ export async function setupLiquidity(listingId: string, patch: Record<string, un
     await c.query('BEGIN');
     const l = await loadListing(c, listingId);
     if (l.status !== 'approved' || !l.market_symbol) throw new SpotError(409, 'Only an approved project with a market can have a liquidity account');
-    const m = await loadMarket(c, l.market_symbol);
-    const cur = await loadLiquidity(c, listingId, true);
+    const target = patch.market ? String(patch.market).toUpperCase() : l.market_symbol;
+    const primary = target === l.market_symbol;
+    const m = await loadMarket(c, target);
+    const cur = await loadLiquidity(c, listingId, true, target);
+    if (!primary && !cur) throw new SpotError(404, `${target} is not a market of this project: add the pair first`);
     const has = (k: string) => patch[k] !== undefined && patch[k] !== null && patch[k] !== '';
     const reserve = has('reserveQuote') ? amountIn(patch.reserveQuote, m.quote_decimals, 'reserveQuote') : BigInt(cur?.reserve_quote ?? 0);
     const cap = has('dailyBuyCapQuote') ? amountIn(patch.dailyBuyCapQuote, m.quote_decimals, 'dailyBuyCapQuote') : BigInt(cur?.daily_buy_cap_quote ?? 0);
@@ -141,14 +158,14 @@ export async function setupLiquidity(listingId: string, patch: Record<string, un
     const reopen = patch.reopen === true; // after a finished exit the admin can open the account again
     await c.query(
       `INSERT INTO project_liquidity (market, listing_id, owner_uid, account_id, reserve_quote, daily_buy_cap_quote, skew_max_bps,
-         exit_notice_days, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         exit_notice_days, updated_by, is_primary)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11)
        ON CONFLICT (market) DO UPDATE SET reserve_quote = EXCLUDED.reserve_quote, daily_buy_cap_quote = EXCLUDED.daily_buy_cap_quote,
          skew_max_bps = EXCLUDED.skew_max_bps, exit_notice_days = EXCLUDED.exit_notice_days, updated_by = EXCLUDED.updated_by,
          updated_at = now(),
          exit_requested_at = CASE WHEN $10 THEN NULL ELSE project_liquidity.exit_requested_at END,
          sell_only_until = CASE WHEN $10 THEN NULL ELSE project_liquidity.sell_only_until END`,
-      [m.symbol, listingId, l.applicant_uid, accountId, reserve.toString(), cap.toString(), skew, notice, `admin:${adminUid}`, reopen],
+      [m.symbol, listingId, l.applicant_uid, accountId, reserve.toString(), cap.toString(), skew, notice, `admin:${adminUid}`, reopen, primary],
     );
     // point the bot at the project account (insert a switched-off row if the market has no bot settings yet)
     await c.query(
@@ -164,7 +181,7 @@ export async function setupLiquidity(listingId: string, patch: Record<string, un
   } finally {
     c.release();
   }
-  return liquidityView(listingId, pool, { owner: true });
+  return liquidityView(listingId, pool, { owner: true, market: patch.market });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -175,9 +192,14 @@ export async function setupLiquidity(listingId: string, patch: Record<string, un
  * The public transparency view (owner: true adds the owner's own balances and recent deposits they can
  * point to as proof). null when the project has no liquidity account.
  */
-export async function liquidityView(listingId: string, pool: pg.Pool = getPool(), opts: { owner?: boolean } = {}) {
-  const row = await loadLiquidity(pool, listingId);
+export async function liquidityView(listingId: string, pool: pg.Pool = getPool(), opts: { owner?: boolean; market?: unknown } = {}) {
+  const row = (await loadLiquidity(pool, listingId, false, opts.market)) ?? (opts.market ? await loadLiquidity(pool, listingId) : null);
   if (!row) return null;
+  const all = await loadAllLiquidity(pool, listingId);
+  const mmRows = await pool.query<{ market: string; enabled: boolean; price_source: string; ask_budget_base: string; bid_budget_quote: string }>(
+    `SELECT market, enabled, price_source, ask_budget_base::text, bid_budget_quote::text FROM mm_markets WHERE market = ANY($1::text[])`,
+    [all.map((x) => x.market)],
+  );
   const l = await loadListing(pool, listingId);
   const m = await loadMarket(pool, row.market);
   const dec = (asset: string) => (asset === m.base_asset ? m.base_decimals : m.quote_decimals);
@@ -227,8 +249,29 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
     symbol: l.symbol,
     name: l.name,
     market: row.market,
+    primary: row.is_primary,
     base: m.base_asset,
     quote: m.quote_asset,
+    // every market of the project (GRAM and/or USDT); each has its own reserve, exit and bot budget
+    markets: all.map((x) => {
+      const mm = mmRows.rows.find((r) => r.market === x.market);
+      return {
+        market: x.market,
+        quote: x.market.split('/')[1],
+        primary: x.is_primary,
+        phase: liquidityPhase(x),
+        botOn: Boolean(mm?.enabled),
+        linkedPrice: mm?.price_source === 'linked',
+      };
+    }),
+    // what the bot may use in this market: token to sell, quote to buy with (0 = nothing)
+    allocation: (() => {
+      const mm = mmRows.rows.find((r) => r.market === row.market);
+      return {
+        askBudgetBase: toWhole(BigInt(mm?.ask_budget_base ?? 0), m.base_decimals),
+        bidBudgetQuote: toWhole(BigInt(mm?.bid_budget_quote ?? 0), m.quote_decimals),
+      };
+    })(),
     poolAddress: l.pool_address,
     tokenAddress: l.token_address,
     phase: liquidityPhase(row),
@@ -294,7 +337,9 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
 
 /** Public: every project with a liquidity account, keyed by listing id (for the pools page). */
 export async function listLiquiditySummaries(pool: pg.Pool = getPool()) {
-  const r = await pool.query<{ listing_id: string; sell_only_until: Date | null }>(`SELECT listing_id, sell_only_until FROM project_liquidity`);
+  const r = await pool.query<{ listing_id: string; sell_only_until: Date | null }>(
+    `SELECT listing_id, sell_only_until FROM project_liquidity WHERE is_primary`,
+  );
   return r.rows.map((x) => ({ listingId: x.listing_id, phase: liquidityPhase(x) }));
 }
 
@@ -302,8 +347,8 @@ export async function listLiquiditySummaries(pool: pg.Pool = getPool()) {
 /* owner actions                                                                              */
 /* ------------------------------------------------------------------------------------------ */
 
-async function ownedLiquidity(db: pg.Pool | pg.PoolClient, uid: string, listingId: string, lock = false) {
-  const row = await loadLiquidity(db, listingId, lock);
+async function ownedLiquidity(db: pg.Pool | pg.PoolClient, uid: string, listingId: string, lock = false, market?: unknown) {
+  const row = await loadLiquidity(db, listingId, lock, market);
   if (!row || row.owner_uid !== uid) throw new SpotError(404, 'This project has no liquidity account of yours');
   return row;
 }
@@ -329,12 +374,12 @@ async function cancelAccountOrders(pool: pg.Pool, accountId: string, market: str
 export async function moveLiquidity(
   uid: string,
   listingId: string,
-  input: { direction?: unknown; asset?: unknown; amount?: unknown; depositId?: unknown },
+  input: { direction?: unknown; asset?: unknown; amount?: unknown; depositId?: unknown; market?: unknown },
   pool: pg.Pool = getPool(),
 ) {
   const direction = input.direction;
   if (direction !== 'in' && direction !== 'out') throw new SpotError(400, "direction must be 'in' or 'out'");
-  const pre = await ownedLiquidity(pool, uid, listingId);
+  const pre = await ownedLiquidity(pool, uid, listingId, false, input.market);
   const m = await loadMarket(pool, pre.market);
   const asset = String(input.asset || '').toUpperCase();
   if (asset !== m.base_asset && asset !== m.quote_asset) throw new SpotError(400, `Asset must be ${m.base_asset} or ${m.quote_asset}`);
@@ -347,12 +392,16 @@ export async function moveLiquidity(
     if (!/^\d{1,18}$/.test(String(input.depositId))) throw new SpotError(400, 'Invalid deposit');
     depositId = String(input.depositId);
   }
-  if (direction === 'out') await cancelAccountOrders(pool, pre.account_id, pre.market);
+  if (direction === 'out') {
+    // the token is shared by every market of the project: taking it out cancels the bot's orders in all of them
+    const markets = asset === m.base_asset ? (await loadAllLiquidity(pool, listingId)).map((x) => x.market) : [pre.market];
+    for (const mk of markets) await cancelAccountOrders(pool, pre.account_id, mk);
+  }
 
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
-    const row = await ownedLiquidity(c, uid, listingId, true);
+    const row = await ownedLiquidity(c, uid, listingId, true, pre.market);
     if (depositId) {
       const d = await c.query<{ asset: string; amount: string }>(
         `SELECT asset, amount::text FROM chain_deposits WHERE id = $1 AND uid = $2 AND status IN ('credited', 'manual_credited')`,
@@ -402,7 +451,7 @@ export async function moveLiquidity(
   } finally {
     c.release();
   }
-  return liquidityView(listingId, pool, { owner: true });
+  return liquidityView(listingId, pool, { owner: true, market: pre.market });
 }
 
 /**
@@ -422,8 +471,13 @@ export async function switchProjectMarket(listingId: string, input: { market?: u
   if (to.base_asset !== from.base_asset) throw new SpotError(400, `The new market must trade ${from.base_asset}`);
   const pre = await loadLiquidity(pool, listingId);
   if (pre && liquidityPhase(pre) !== 'active') throw new SpotError(409, 'An exit is running for this project: finish or call it off first');
-  const taken = await pool.query('SELECT 1 FROM project_liquidity WHERE market = $1', [to.symbol]);
-  if (taken.rowCount) throw new SpotError(409, `${to.symbol} already belongs to another project account`);
+  const taken = await pool.query<{ listing_id: string }>('SELECT listing_id FROM project_liquidity WHERE market = $1', [to.symbol]);
+  if (taken.rowCount) {
+    throw new SpotError(
+      409,
+      taken.rows[0].listing_id === listingId ? `${to.symbol} is already a market of this project` : `${to.symbol} already belongs to another project account`,
+    );
+  }
   if (pre) await cancelAccountOrders(pool, pre.account_id, from.symbol);
 
   const c = await pool.connect();
@@ -433,7 +487,13 @@ export async function switchProjectMarket(listingId: string, input: { market?: u
     await c.query(`UPDATE project_listings SET market_symbol = $2, quote_asset = $3 WHERE public_id = $1`, [listingId, to.symbol, to.quote_asset]);
     if (row) {
       // the old quote token goes back to the owner, so nothing is left behind in a market the account no longer serves
-      if (from.quote_asset !== to.quote_asset) {
+      // (unless another market of the project still trades against it)
+      const others = await c.query('SELECT 1 FROM project_liquidity WHERE listing_id = $1 AND market <> $2 AND split_part(market, \'/\', 2) = $3', [
+        listingId,
+        from.symbol,
+        from.quote_asset,
+      ]);
+      if (from.quote_asset !== to.quote_asset && !others.rowCount) {
         const held = (await botBalances(c, row.account_id)).get(from.quote_asset) || { available: 0n, locked: 0n };
         if (held.locked > 0n) throw new SpotError(409, 'Some of the account is still in open orders: try again in a moment');
         if (held.available > 0n) {
@@ -456,8 +516,8 @@ export async function switchProjectMarket(listingId: string, input: { market?: u
       }
       await c.query(
         `UPDATE project_liquidity SET market = $2, reserve_quote = 0, daily_buy_cap_quote = 0, updated_by = $3, updated_at = now()
-          WHERE listing_id = $1`,
-        [listingId, to.symbol, `admin:${adminUid}`],
+          WHERE listing_id = $1 AND market = $4`,
+        [listingId, to.symbol, `admin:${adminUid}`, from.symbol],
       );
       // the old market's bot goes back to the house account (off); the new one quotes from the project account (off)
       await c.query(
@@ -481,12 +541,102 @@ export async function switchProjectMarket(listingId: string, input: { market?: u
   return { market: to.symbol, liquidity: await liquidityView(listingId, pool, { owner: true }) };
 }
 
-/** Start the exit (sell-only notice) or, while it still runs, call it off. */
-export async function setExit(uid: string, listingId: string, start: boolean, pool: pg.Pool = getPool()) {
+/**
+ * Give a project a second (or third) market of its token from the SAME project account, e.g. ANTS/USDT next
+ * to ANTS/GRAM, so the owner does not need a second project. The market is created halted with parameters from
+ * the token's live price (as at listing), or an existing unclaimed market of that pair is used. The new
+ * market's bot quotes from the project account at the primary market's price converted at the live rate
+ * between the two quote tokens ('linked'); it starts switched off and the admin opens the market.
+ * Called by the project owner (uid) or an admin (uid null).
+ */
+export async function addProjectMarket(
+  uid: string | null,
+  listingId: string,
+  input: { quote?: unknown },
+  actor: string,
+  pool: pg.Pool = getPool(),
+  usd: QuoteUsdFn = defaultQuoteUsd,
+) {
+  const primary = uid ? await ownedLiquidity(pool, uid, listingId) : await loadLiquidity(pool, listingId);
+  if (!primary) throw new SpotError(409, 'Set up the project liquidity account first');
+  if (liquidityPhase(primary) !== 'active') throw new SpotError(409, 'An exit is running for this project');
+  const pm = await loadMarket(pool, primary.market);
+  const quote = String(input.quote || '').trim().toUpperCase();
+  if (!(LISTING_QUOTES as readonly string[]).includes(quote)) throw new SpotError(400, `Quote must be ${LISTING_QUOTES.join(' or ')}`);
+  const symbol = `${pm.base_asset}/${quote}`;
+  const mine = await pool.query<{ listing_id: string }>('SELECT listing_id FROM project_liquidity WHERE market = $1', [symbol]);
+  if (mine.rowCount) {
+    throw new SpotError(409, mine.rows[0].listing_id === listingId ? `${symbol} is already a market of this project` : `${symbol} belongs to another project`);
+  }
+  const exists = await pool.query('SELECT 1 FROM markets WHERE symbol = $1', [symbol]);
+  if (!exists.rowCount) {
+    const q = await pool.query<{ decimals: number }>('SELECT decimals FROM assets WHERE code = $1', [quote]);
+    if (!q.rowCount) throw new SpotError(409, `${quote} is not listed on the exchange`);
+    const [baseUsd, quoteUsd] = await Promise.all([usd(pm.base_asset, pool).catch(() => NaN), usd(quote, pool).catch(() => NaN)]);
+    const params = suggestMarketParams(baseUsd, pm.base_decimals, q.rows[0].decimals, quoteUsd);
+    await createMarket({ base: pm.base_asset, quote, ...params }, actor, pool);
+  }
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
-    const row = await ownedLiquidity(c, uid, listingId, true);
+    await c.query(
+      `INSERT INTO project_liquidity (market, listing_id, owner_uid, account_id, exit_notice_days, skew_max_bps, updated_by, is_primary)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, false)`,
+      [symbol, listingId, primary.owner_uid, primary.account_id, primary.exit_notice_days, primary.skew_max_bps, actor],
+    );
+    await c.query(
+      `INSERT INTO mm_markets (market, owner_id, enabled, price_source, updated_by) VALUES ($1, $2, false, 'linked', $3)
+       ON CONFLICT (market) DO UPDATE SET owner_id = EXCLUDED.owner_id, enabled = false, price_source = 'linked',
+         manual_price = NULL, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+      [symbol, primary.account_id, actor],
+    );
+    await c.query('COMMIT');
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    if ((err as { code?: string }).code === '23505') throw new SpotError(409, `${symbol} is already taken`);
+    throw err;
+  } finally {
+    c.release();
+  }
+  return liquidityView(listingId, pool, { owner: true, market: symbol });
+}
+
+/**
+ * The owner splits the project's funds between its markets: how much token the bot may sell and how much
+ * quote it may spend buying in one market (the bot's ask / bid budgets; both still capped by what the
+ * account holds).
+ */
+export async function setAllocation(
+  uid: string,
+  listingId: string,
+  input: { market?: unknown; askBudgetBase?: unknown; bidBudgetQuote?: unknown },
+  pool: pg.Pool = getPool(),
+) {
+  const row = await ownedLiquidity(pool, uid, listingId, false, input.market);
+  const m = await loadMarket(pool, row.market);
+  const has = (v: unknown) => v !== undefined && v !== null && v !== '';
+  if (!has(input.askBudgetBase) && !has(input.bidBudgetQuote)) throw new SpotError(400, 'Nothing to change');
+  const ask = has(input.askBudgetBase) ? amountIn(input.askBudgetBase, m.base_decimals, 'askBudgetBase') : null;
+  const bid = has(input.bidBudgetQuote) ? amountIn(input.bidBudgetQuote, m.quote_decimals, 'bidBudgetQuote') : null;
+  await pool.query(
+    `INSERT INTO mm_markets (market, owner_id, enabled, ask_budget_base, bid_budget_quote, updated_by)
+     VALUES ($1, $2, false, COALESCE($3::numeric, 0), COALESCE($4::numeric, 0), $5)
+     ON CONFLICT (market) DO UPDATE SET ask_budget_base = COALESCE($3::numeric, mm_markets.ask_budget_base),
+       bid_budget_quote = COALESCE($4::numeric, mm_markets.bid_budget_quote), updated_by = EXCLUDED.updated_by, updated_at = now()
+     WHERE mm_markets.owner_id = $2`,
+    [row.market, row.account_id, ask?.toString() ?? null, bid?.toString() ?? null, `user:${uid}`],
+  );
+  return liquidityView(listingId, pool, { owner: true, market: row.market });
+}
+
+/** Start the exit (sell-only notice) or, while it still runs, call it off. */
+export async function setExit(uid: string, listingId: string, start: boolean, pool: pg.Pool = getPool(), market?: unknown) {
+  const c = await pool.connect();
+  let sym = '';
+  try {
+    await c.query('BEGIN');
+    const row = await ownedLiquidity(c, uid, listingId, true, market);
+    sym = row.market;
     const phase = liquidityPhase(row);
     if (start) {
       if (phase !== 'active') throw new SpotError(409, 'The exit has already started');
@@ -509,5 +659,5 @@ export async function setExit(uid: string, listingId: string, start: boolean, po
   } finally {
     c.release();
   }
-  return liquidityView(listingId, pool, { owner: true });
+  return liquidityView(listingId, pool, { owner: true, market: sym });
 }
