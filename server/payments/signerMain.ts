@@ -1,10 +1,16 @@
 // Withdrawal signer: its own Cloud Run service, the only process with the hot-wallet key.
-// It does not receive calls from the website: once per slot (SIGNER_INTERVAL_MS, default 30 minutes, on
-// wall-clock boundaries such as :00 and :30) it scans the deposit address (DEPOSIT_TON_ADDRESS), promotes
-// withdrawals whose security delay passed, pays `approved` withdrawals and writes a heartbeat the admin
-// panel reads. Between slots it does not touch the database, so Neon can suspend.
+//
+// Two modes:
+//  - on demand (SIGNER_ON_DEMAND=1, how scripts/hot-wallet-setup.sh deploys it): the service sleeps at zero
+//    cost (Cloud Run min-instances 0, CPU only during a request). Each POST /wake runs ONE pass and answers
+//    when it is done: scan the deposit address, promote withdrawals whose security delay passed, pay
+//    `approved` withdrawals (TON and BSC), follow a payout in flight for up to ~2 minutes, write the heartbeat.
+//    The website sends /wake when a withdrawal is approved, from the admin "Run now" button, and from
+//    /api/cron/payments-tick (cron-job.org, e.g. hourly) only when something is waiting in the queue.
+//    No migrations and no market-maker loop run here in this mode.
+//  - loop (default, local `npm run worker:signer`): a pass once per slot (SIGNER_INTERVAL_MS, default 30
+//    minutes, on wall-clock boundaries), plus the optional market-maker loop.
 // Build/deploy: Dockerfile.signer, via scripts/hot-wallet-setup.sh in Cloud Shell.
-// Local: npm run worker:signer
 import 'dotenv/config';
 import http from 'node:http';
 import { TonClient } from '../chain/tonClient.ts';
@@ -24,25 +30,15 @@ import { BSC_HEARTBEAT_KEY } from './hotWallet.ts';
 
 const VERSION = (process.env.SIGNER_VERSION || 'dev').slice(0, 40);
 const startedAt = new Date().toISOString();
-
-// POST /wake (from the website, after a withdrawal is approved) runs the next pass now instead of at the
-// next slot. Cloud Run only lets callers with roles/run.invoker through (--no-allow-unauthenticated), and a
-// wake can only make the signer look sooner, never change what it pays.
-let wakeRequested = false;
-// Answer Cloud Run's health checks right away, before anything that can fail or take time,
-// so a configuration problem shows up in the admin panel instead of a crash loop.
-if (process.env.PORT) {
-  http
-    .createServer((req, res) => {
-      if (req.method === 'POST' && req.url === '/wake') wakeRequested = true;
-      res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok');
-    })
-    .listen(Number(process.env.PORT));
-}
+const ON_DEMAND = ['1', 'true', 'on', 'yes'].includes((process.env.SIGNER_ON_DEMAND || '').toLowerCase());
+/** In on-demand mode: how long one wake keeps following a payout until the network confirms it. */
+const FOLLOW_MS = 120_000;
+const IN_FLIGHT = ['signed', 'waiting', 'waiting_index', 'resigned'];
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const interval = backgroundIntervalMs();
-const beat = (pool: ReturnType<typeof getPool>, hb: Omit<SignerHeartbeat, 'at' | 'version' | 'startedAt' | 'intervalMs'>) =>
+const pool = getPool(); // throws only when DATABASE_URL is missing: then nothing can be reported anyway
+const beat = (hb: Omit<SignerHeartbeat, 'at' | 'version' | 'startedAt' | 'intervalMs'>) =>
   writeHeartbeat(pool, { ...hb, at: new Date().toISOString(), version: VERSION, startedAt, intervalMs: interval }).catch((err) =>
     console.error('[signer] could not write heartbeat', errText(err)),
   );
@@ -50,24 +46,28 @@ const beat = (pool: ReturnType<typeof getPool>, hb: Omit<SignerHeartbeat, 'at' |
 let stopping = false;
 process.on('SIGTERM', () => (stopping = true));
 
-// ---- startup: retried until it works (every 10 minutes at most), never exits on a config error ----
-const pool = getPool(); // throws only when DATABASE_URL is missing: then nothing can be reported anyway
-// Spot market-maker bot: its own loop, independent of the hot wallet (it touches no on-chain funds).
-// It waits quietly until migration 006 is applied; admins switch it on per market in the admin panel.
-const marketMaker =
-  (process.env.MARKET_MAKER || 'on').toLowerCase() === 'off' ? null : startMarketMaker(pool, { version: VERSION, idleMs: interval });
-let hot: HotWallet | null = null;
-while (!stopping && !hot) {
-  try {
-    await runMigrations(pool);
-    hot = await loadHotWallet(process.env.HOT_WALLET_MNEMONIC || '', process.env.HOT_WALLET_ADDRESS || undefined);
-  } catch (err) {
-    console.error('[signer] startup failed, retrying at the next slot:', errText(err));
-    await beat(pool, { address: process.env.HOT_WALLET_ADDRESS || '', result: 'startup_error', error: errText(err) });
-    await sleepUntilNextSlot(Math.min(interval, 10 * 60_000), () => stopping);
-  }
-}
+/* ---------------------------------------------------------------------------------------------- */
+/* wallets (loaded once; the keys are removed from the environment right after)                    */
+/* ---------------------------------------------------------------------------------------------- */
+
+const mnemonic = process.env.HOT_WALLET_MNEMONIC || '';
 delete process.env.HOT_WALLET_MNEMONIC; // keep the secret out of the environment of anything we spawn
+let hot: HotWallet | null = null;
+let hotText = '';
+async function ensureHot(): Promise<HotWallet | null> {
+  if (hot) return hot;
+  try {
+    if (!ON_DEMAND) await runMigrations(pool); // on demand, the website applies migrations
+    hot = await loadHotWallet(mnemonic, process.env.HOT_WALLET_ADDRESS || undefined);
+    hotText = hot.address.toString({ bounceable: false });
+    console.log(`[signer] version ${VERSION}, hot wallet ${hotText}, ${ON_DEMAND ? 'on demand' : `every ${interval} ms`}`);
+    await beat({ address: hotText, result: 'started', error: null });
+  } catch (err) {
+    console.error('[signer] startup failed:', errText(err));
+    await beat({ address: process.env.HOT_WALLET_ADDRESS || '', result: 'startup_error', error: errText(err) });
+  }
+  return hot;
+}
 
 // ---- BSC (BEP20) hot wallet: optional, its own key, limits and emergency stop ----
 let bsc: BscSignerDeps | null = null;
@@ -96,10 +96,6 @@ const bscBeat = (result: string, error: string | null) =>
     { address: bsc?.account.address.toLowerCase() || '', result, error, at: new Date().toISOString(), version: VERSION, startedAt, intervalMs: interval },
     BSC_HEARTBEAT_KEY,
   ).catch((err) => console.error('[signer] could not write BSC heartbeat', errText(err)));
-if (bscStartupError) await bscBeat('startup_error', bscStartupError);
-let bscLastResult = '';
-let bscLastError = '';
-let bscLastLowCheck = 0;
 
 const client = new TonClient({ apiKey: process.env.TONCENTER_API_KEY || undefined });
 const depositText = (process.env.DEPOSIT_TON_ADDRESS || '').trim();
@@ -115,43 +111,60 @@ const LOW_BALANCE_CHECK_MS = 10 * 60_000;
 let lastLowCheck = 0;
 let lastResult = '';
 let lastErrorLogged = '';
-const hotText = hot ? hot.address.toString({ bounceable: false }) : '';
-if (hot) {
-  console.log(`[signer] version ${VERSION}, hot wallet ${hotText}, every ${interval} ms`);
-  await beat(pool, { address: hotText, result: 'started', error: null });
+let bscLastResult = '';
+let bscLastError = '';
+let bscLastLowCheck = 0;
+
+/* ---------------------------------------------------------------------------------------------- */
+/* one pass                                                                                        */
+/* ---------------------------------------------------------------------------------------------- */
+
+interface PassResult {
+  ton: string;
+  bsc: string | null;
+  deposits: Record<string, number> | null;
+  inFlight: boolean;
 }
 
-while (!stopping && hot) {
+async function pass(opts: { deposits: boolean }): Promise<PassResult> {
+  const out: PassResult = { ton: 'not_loaded', bsc: null, deposits: null, inFlight: false };
+  const w = await ensureHot();
   // Deposits first and on their own: a TON API hiccup must not hold up payouts (and the other way round).
-  if (depositAddress) {
+  if (opts.deposits && depositAddress) {
     try {
       const scan = await scanDeposits(pool, client, depositAddress);
+      out.deposits = scan.outcomes as Record<string, number>;
       if (Object.keys(scan.outcomes).length) console.log(`[signer] deposits ${JSON.stringify(scan.outcomes)}`);
     } catch (err) {
       console.error('[signer] deposit scan failed:', errText(err));
     }
   }
-  try {
-    await promoteDelayed(pool);
-    let result = await signerTick({ pool, client, hot, notify });
-    // Drain quickly while there is work, but one payout in flight at a time.
-    while (!stopping && (result === 'completed' || result === 'failed')) result = await signerTick({ pool, client, hot, notify });
-    if (result !== lastResult) console.log(`[signer] ${result}`);
-    lastResult = result;
-    await beat(pool, { address: hotText, result, error: null });
-    lastErrorLogged = '';
-    if (Date.now() - lastLowCheck > LOW_BALANCE_CHECK_MS) {
-      lastLowCheck = Date.now();
-      await checkLowBalances(pool, client, hot.address, notify, Math.floor(Date.now() / 1000));
+  if (w) {
+    try {
+      await promoteDelayed(pool);
+      let result = await signerTick({ pool, client, hot: w, notify });
+      // Drain quickly while there is work, but one payout in flight at a time.
+      while (!stopping && (result === 'completed' || result === 'failed')) result = await signerTick({ pool, client, hot: w, notify });
+      if (result !== lastResult) console.log(`[signer] ${result}`);
+      lastResult = result;
+      await beat({ address: hotText, result, error: null });
+      lastErrorLogged = '';
+      if (Date.now() - lastLowCheck > LOW_BALANCE_CHECK_MS) {
+        lastLowCheck = Date.now();
+        await checkLowBalances(pool, client, w.address, notify, Math.floor(Date.now() / 1000));
+      }
+    } catch (err) {
+      const message = errText(err);
+      if (message !== lastErrorLogged) console.error('[signer] tick error', err);
+      lastErrorLogged = message;
+      lastResult = 'error';
+      await beat({ address: hotText, result: 'error', error: message });
     }
-  } catch (err) {
-    const message = errText(err);
-    if (message !== lastErrorLogged) console.error('[signer] tick error', err);
-    lastErrorLogged = message;
-    await beat(pool, { address: hotText, result: 'error', error: message });
+    out.ton = lastResult;
   }
   // BSC payouts: same pass, separate wallet, so a problem on one network never holds up the other.
-  if (bsc) {
+  if (bscStartupError) await bscBeat('startup_error', bscStartupError);
+  else if (bsc) {
     try {
       let result = await bscSignerTick(bsc);
       while (!stopping && (result === 'completed' || result === 'failed')) result = await bscSignerTick(bsc);
@@ -170,14 +183,81 @@ while (!stopping && hot) {
       bscLastResult = 'error';
       await bscBeat('error', message);
     }
+    out.bsc = bscLastResult;
   }
-  // A payout in flight is followed up every 20 s until the network confirms it; otherwise sleep to the next slot.
-  const IN_FLIGHT = ['signed', 'waiting', 'waiting_index', 'resigned'];
-  const inFlight = IN_FLIGHT.includes(lastResult) || IN_FLIGHT.includes(bscLastResult);
-  if (!wakeRequested) await sleepUntilNextSlot(inFlight ? 20_000 : interval, () => stopping || wakeRequested);
-  if (wakeRequested) console.log('[signer] woken by the website');
-  wakeRequested = false;
+  out.inFlight = IN_FLIGHT.includes(lastResult) || IN_FLIGHT.includes(bscLastResult);
+  return out;
 }
-await marketMaker?.stop();
-await pool.end();
-process.exit(0);
+
+/* ---------------------------------------------------------------------------------------------- */
+/* on demand: one pass per POST /wake, then back to sleep                                          */
+/* ---------------------------------------------------------------------------------------------- */
+
+let running: Promise<PassResult> | null = null;
+/** One pass (and follow-ups while a payout is in flight). Concurrent wakes share the pass that is running. */
+function wakePass(): Promise<PassResult> {
+  if (running) return running;
+  running = (async () => {
+    const until = Date.now() + FOLLOW_MS;
+    let r = await pass({ deposits: true });
+    while (r.inFlight && !stopping && Date.now() < until) {
+      await new Promise((res) => setTimeout(res, 10_000));
+      r = await pass({ deposits: false });
+    }
+    return r;
+  })().finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+let wakeRequested = false;
+// Answer Cloud Run's health checks right away, before anything that can fail or take time.
+// Cloud Run only lets callers with roles/run.invoker through (--no-allow-unauthenticated), and a wake can
+// only make the signer look now, never change what it pays (only `approved` withdrawals in the ledger).
+if (process.env.PORT) {
+  http
+    .createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/wake') {
+        if (!ON_DEMAND) {
+          wakeRequested = true;
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+          return;
+        }
+        wakePass().then(
+          (r) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: true, ...r })),
+          (err) => res.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: false, error: errText(err) })),
+        );
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok');
+    })
+    .listen(Number(process.env.PORT));
+}
+
+/* ---------------------------------------------------------------------------------------------- */
+/* loop mode                                                                                       */
+/* ---------------------------------------------------------------------------------------------- */
+
+if (!ON_DEMAND) {
+  // Spot market-maker bot: its own loop, independent of the hot wallet (it touches no on-chain funds).
+  const marketMaker =
+    (process.env.MARKET_MAKER || 'on').toLowerCase() === 'off' ? null : startMarketMaker(pool, { version: VERSION, idleMs: interval });
+  // startup: retried at most every 10 minutes, never exits on a config error
+  while (!stopping && !(await ensureHot())) await sleepUntilNextSlot(Math.min(interval, 10 * 60_000), () => stopping);
+  while (!stopping) {
+    const r = await pass({ deposits: true });
+    // A payout in flight is followed up every 20 s until the network confirms it; otherwise sleep to the next slot.
+    if (!wakeRequested) await sleepUntilNextSlot(r.inFlight ? 20_000 : interval, () => stopping || wakeRequested);
+    if (wakeRequested) console.log('[signer] woken by the website');
+    wakeRequested = false;
+  }
+  await marketMaker?.stop();
+  await pool.end();
+  process.exit(0);
+} else {
+  console.log(`[signer] version ${VERSION}: on demand, waiting for POST /wake`);
+  process.on('SIGTERM', () => {
+    void (running ?? Promise.resolve()).finally(() => pool.end().finally(() => process.exit(0)));
+  });
+}

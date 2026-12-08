@@ -7,15 +7,19 @@
 #    If that secret already exists, it is reused and nothing new is created.
 #    The same for BNB Smart Chain (BSC/BEP20): a NEW EVM key in secret bsc-hot-wallet-key (reused if it exists).
 # 2. Creates a service account that is the ONLY reader of those secrets.
-# 3. Builds the signer from Dockerfile.signer and deploys it as its own Cloud Run service
-#    (sepex-signer, exactly one instance). It never touches the website services.
+# 3. Builds the signer from Dockerfile.signer and deploys it as its own Cloud Run service (sepex-signer, in
+#    us-central1 like the website). It SLEEPS at zero cost (min-instances 0, CPU only during a request) and
+#    runs one pass each time the website wakes it: after an approval, from the admin "Run now" button, and from
+#    /api/cron/payments-tick (cron-job.org, hourly) only when a payout is waiting. An older always-on
+#    sepex-signer in us-west2 is deleted. It never touches the website services.
 # 4. Gives the wallet ADDRESS (not the key) and the signer URL to the website (sepex-server-env, read by App Hosting),
 #    and lets the website account wake the signer (roles/run.invoker; a wake only makes it look sooner).
 # Safe to run again. Payouts stay OFF until the admin presses "Turn on payouts" in the admin panel.
 set -euo pipefail
 
 PROJECT=sepex-one
-REGION=us-west2
+REGION=us-central1
+OLD_REGION=us-west2 # the always-on signer used to run here
 SERVICE=sepex-signer
 SECRET=hot-wallet-mnemonic
 BSC_SECRET=bsc-hot-wallet-key
@@ -116,7 +120,8 @@ gcloud artifacts repositories describe "$AR_REPO" --location="$REGION" >/dev/nul
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${AR_REPO}/${SERVICE}:${VERSION}-$(date +%Y%m%d%H%M%S)"
 gcloud builds submit "$WORK/src" --tag "$IMAGE" --quiet >/dev/null
 
-ENVS="HOT_WALLET_ADDRESS=$ADDRESS,BSC_HOT_WALLET_ADDRESS=$BSC_ADDRESS,SIGNER_VERSION=$VERSION"
+# On demand: no loop, no market-maker bot; SIGNER_INTERVAL_MS only tells the admin panel how often cron wakes it.
+ENVS="HOT_WALLET_ADDRESS=$ADDRESS,BSC_HOT_WALLET_ADDRESS=$BSC_ADDRESS,SIGNER_VERSION=$VERSION,SIGNER_ON_DEMAND=1,MARKET_MAKER=off,SIGNER_INTERVAL_MS=3600000"
 # The signer also scans the deposit address (so no frequent payments-tick cron is needed and the database can
 # sleep between passes). The address is public; it is read from the website settings (sepex-server-env).
 DEPOSIT=""
@@ -137,12 +142,17 @@ fi
 gcloud run deploy "$SERVICE" --image "$IMAGE" --region="$REGION" --quiet \
   --command= --args= \
   --service-account="$SA" --no-allow-unauthenticated \
-  --min-instances=1 --max-instances=1 --no-cpu-throttling --memory=512Mi \
+  --min-instances=0 --max-instances=1 --cpu-throttling --cpu-boost --memory=512Mi --timeout=300 --concurrency=10 \
   --update-env-vars="$ENVS" \
   --update-secrets="$SECRETS" \
   --revision-suffix="v${VERSION}-$(date +%H%M%S)"
 # Send all traffic to the revision just built (an earlier manual deploy may have pinned an old one).
 gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-latest --quiet >/dev/null
+# The old always-on signer (us-west2) billed around the clock: remove it. The keys stay in Secret Manager.
+if gcloud run services describe "$SERVICE" --region="$OLD_REGION" >/dev/null 2>&1; then
+  gcloud run services delete "$SERVICE" --region="$OLD_REGION" --quiet >/dev/null
+  echo "     deleted the old always-on $SERVICE in $OLD_REGION."
+fi
 echo "     now serving: $(gcloud run services describe "$SERVICE" --region="$REGION" \
   --format='value(status.traffic[0].revisionName)') (version $VERSION)"
 
@@ -156,7 +166,7 @@ if gcloud iam service-accounts describe "$WEB_SA" >/dev/null 2>&1; then
   echo "     the website may wake the signer ($SIGNER_URL)."
 else
   SIGNER_URL=""
-  echo "     App Hosting account not found: withdrawals wait for the signer's next 30-minute pass."
+  echo "     App Hosting account not found: the website cannot wake the signer."
 fi
 
 echo "5/5  Telling the website the hot wallet ADDRESSES (not the keys) and the signer URL..."
@@ -226,9 +236,10 @@ PY
 fi
 
 echo
-echo "Waiting 60 s for the signer to start, then its last log lines (look for \"[signer] version $VERSION\"):"
-sleep 60
-gcloud run services logs read "$SERVICE" --region="$REGION" --limit=20 2>/dev/null | grep -v "GET " || true
+echo "Test: waking the signer once (it sleeps otherwise)..."
+SIGNER_SELF_URL=$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')
+curl -s -m 280 -X POST -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$SIGNER_SELF_URL/wake" || true
+echo
 
 echo
 echo "Done. Hot wallet addresses:"
@@ -236,5 +247,6 @@ echo "  TON: $ADDRESS"
 echo "  BSC: $BSC_ADDRESS"
 echo
 echo "Next: Firebase console -> App Hosting -> sepexone -> Create rollout (branch main),"
+echo "and set up the free hourly cron (docs/SIGNER_ON_DEMAND.md): cron-job.org -> /api/cron/payments-tick."
 echo "then send a small amount of TON (and jettons) to the TON address, and BNB (for gas) plus BEP20 tokens"
 echo "to the BSC address, from your COLD wallets. Then press \"Turn on payouts\" in the admin panel (TON and BSC separately)."
