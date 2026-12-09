@@ -135,6 +135,14 @@ export async function loadSettings(db: Db = getPool()) {
   return { global: g.rows[0], assets: a.rows, countries: c.rows };
 }
 
+/** Every exchange asset, so an admin can open more of them for P2P later. */
+export async function allAssets(db: Db = getPool()) {
+  const r = await db.query<{ code: string; name: string; decimals: number; is_active: boolean }>(
+    'SELECT code, name, decimals, is_active FROM assets ORDER BY code',
+  );
+  return r.rows;
+}
+
 const GLOBAL_FIELDS: Array<[keyof GlobalSettings, 'bool' | 'int']> = [
   ['enabled', 'bool'],
   ['kyc_required', 'bool'],
@@ -231,12 +239,10 @@ interface Gate {
 
 /** Everything that must be true before a user may post ads or trade. */
 async function gate(db: Db, uid: string): Promise<Gate> {
-  const [s, profile, kyc] = await Promise.all([
-    db.query<GlobalSettings>('SELECT * FROM p2p_settings WHERE id'),
-    getProfile(db, uid),
-    getKycLite(db, uid),
-  ]);
-  const settings = s.rows[0];
+  // sequential: `db` may be one transaction client, which runs one query at a time
+  const settings = (await db.query<GlobalSettings>('SELECT * FROM p2p_settings WHERE id')).rows[0];
+  const profile = await getProfile(db, uid);
+  const kyc = await getKycLite(db, uid);
   if (!settings.enabled) throw err(403, 'P2P trading is switched off at the moment');
   if (settings.kyc_required && kyc.status !== 'verified') throw err(403, 'Verify your identity (KYC) before using P2P');
   if (!profile) throw err(409, 'Set up your P2P profile first');

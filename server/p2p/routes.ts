@@ -142,7 +142,7 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
 
   /* ---------------- admin (separate P2P console) ---------------- */
   admin('get', '/api/p2p/admin/overview', 'Could not load overview', () => p2p.adminOverview());
-  admin('get', '/api/p2p/admin/settings', 'Could not load settings', () => p2p.loadSettings());
+  admin('get', '/api/p2p/admin/settings', 'Could not load settings', async () => ({ ...(await p2p.loadSettings()), allAssets: await p2p.allAssets() }));
   admin('post', '/api/p2p/admin/settings', 'Could not save settings', (req, _res, a) => p2p.updateGlobal(body(req), a));
   admin('post', '/api/p2p/admin/assets/:asset', 'Could not save asset', (req, _res, a) => p2p.setAsset(String(req.params.asset).toUpperCase(), body(req), a));
   admin('post', '/api/p2p/admin/countries/:code', 'Could not save country', (req, _res, a) => p2p.setCountry(String(req.params.code).toUpperCase(), body(req), a));
