@@ -263,7 +263,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
           {remote.length > 0 && (
             <>
               <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                {fa ? 'نتایج بیشتر از STON.fi' : 'More from STON.fi'}
+                {fa ? 'توکن‌های بیشتر' : 'More tokens'}
               </div>
               {remote.map((a) => renderRow({ asset: a, balance: 0, usdValue: null }))}
             </>

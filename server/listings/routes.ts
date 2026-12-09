@@ -14,6 +14,7 @@ import {
   setupLiquidity,
   switchProjectMarket,
 } from './liquidity.ts';
+import { listProjectOverviews } from './overview.ts';
 import {
   approveListing,
   cancelListing,
@@ -136,6 +137,17 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       res.json({ accounts: await listLiquiditySummaries() });
     } catch (err) {
       fail(res, err, 'Could not load project liquidity');
+    }
+  });
+
+  // market overview of every listed project (price, volume, supply, what it holds on the exchange)
+  app.get('/api/listings/overview', async (_req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      res.set('Cache-Control', 'public, max-age=15');
+      res.json({ projects: await listProjectOverviews() });
+    } catch (err) {
+      fail(res, err, 'Could not load project overview');
     }
   });
 

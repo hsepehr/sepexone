@@ -1114,8 +1114,6 @@ export function SwapView() {
 
         <p className="mt-6 text-center text-xs text-slate-500">
           {tx.footer}
-          <span className="mx-1.5">·</span>
-          <span dir="ltr">{chain === 'TON' ? 'Liquidity by STON.fi' : quote?.engine === 'kyber' ? 'Routed by KyberSwap' : 'Routed by 0x'}</span>
         </p>
         </>
         )}
