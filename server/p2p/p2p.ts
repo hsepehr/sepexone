@@ -66,6 +66,8 @@ export function matchCountry(text: string | null | undefined): string | null {
 /* ------------------------------------------------------------------ */
 
 const PRICE_DECIMALS = 8;
+/** Seen within this time counts as online (the app checks in every 20 s while open). */
+export const ONLINE_MS = 2 * 60_000;
 const E8 = 10n ** 8n;
 const pow10 = (n: number) => 10n ** BigInt(n);
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
@@ -108,6 +110,8 @@ export interface GlobalSettings {
   max_open_orders: number;
   cancel_limit_per_day: number;
   max_active_ads: number;
+  telegram_alerts: boolean;
+  floating_prices: boolean;
   updated_by: string;
   updated_at: Date;
 }
@@ -151,6 +155,8 @@ const GLOBAL_FIELDS: Array<[keyof GlobalSettings, 'bool' | 'int']> = [
   ['max_open_orders', 'int'],
   ['cancel_limit_per_day', 'int'],
   ['max_active_ads', 'int'],
+  ['telegram_alerts', 'bool'],
+  ['floating_prices', 'bool'],
 ];
 
 export async function updateGlobal(input: Record<string, unknown>, adminUid: string, pool: pg.Pool = getPool()) {
@@ -278,6 +284,7 @@ export async function getMe(uid: string, ipCountry: string | null, pool: pg.Pool
     kycRequired: settings.global.kyc_required,
     advertisersNeedApproval: settings.global.advertisers_need_approval,
     appealAfterMinutes: settings.global.appeal_after_minutes,
+    floatingPrices: settings.global.floating_prices,
     kyc: { status: kyc.status, name: kyc.full_name, country: kycCountry },
     suggested: { country, fiat: country ? COUNTRIES.get(country)?.currency || BASE_FIAT : BASE_FIAT },
     countryOpen: Boolean(open),
@@ -455,13 +462,15 @@ export interface AdRow {
   auto_reply: string | null;
   status: 'online' | 'offline' | 'closed';
   fee_bps: number;
+  price_kind: 'fixed' | 'floating';
+  float_bps: number | null;
   created_at: Date;
   updated_at: Date;
 }
 const adCols = (t = '') =>
   `${t}id::text AS id, ${t}uid, ${t}side, ${t}asset, ${t}fiat, ${t}country, ${t}price_e8::text AS price_e8, ${t}total_amount::text AS total_amount,
    ${t}remaining::text AS remaining, ${t}min_fiat::text AS min_fiat, ${t}max_fiat::text AS max_fiat, ${t}pay_window_min,
-   ${t}method_ids::text[] AS method_ids, ${t}terms, ${t}auto_reply, ${t}status, ${t}fee_bps, ${t}created_at, ${t}updated_at`;
+   ${t}method_ids::text[] AS method_ids, ${t}terms, ${t}auto_reply, ${t}status, ${t}fee_bps, ${t}price_kind, ${t}float_bps, ${t}created_at, ${t}updated_at`;
 const AD_COLS = adCols();
 const PAY_WINDOWS = [15, 30, 45, 60, 120, 180];
 
@@ -515,8 +524,14 @@ async function inTx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Pro
 
 function parseAdTerms(input: Record<string, unknown>, assetDec: number, fiat: string) {
   const fd = fiatDecimals(fiat);
-  const out: { priceE8?: bigint; minFiat?: bigint; maxFiat?: bigint; payWindow?: number } = {};
-  if (input.price !== undefined) out.priceE8 = parseAmount(input.price, PRICE_DECIMALS, 'price');
+  const out: { priceE8?: bigint; minFiat?: bigint; maxFiat?: bigint; payWindow?: number; priceKind?: 'fixed' | 'floating'; floatBps?: number } = {};
+  if (input.priceKind === 'floating') {
+    const pct = Number(input.floatPct);
+    if (!Number.isFinite(pct) || pct < 50 || pct > 200) throw err(400, 'Floating price must be between 50% and 200% of the market rate');
+    out.priceKind = 'floating';
+    out.floatBps = Math.round(pct * 100);
+  } else if (input.priceKind === 'fixed' || input.price !== undefined) out.priceKind = 'fixed';
+  if (input.price !== undefined && out.priceKind !== 'floating') out.priceE8 = parseAmount(input.price, PRICE_DECIMALS, 'price');
   if (input.minFiat !== undefined) out.minFiat = parseAmount(input.minFiat, fd, 'minimum');
   if (input.maxFiat !== undefined) out.maxFiat = parseAmount(input.maxFiat, fd, 'maximum');
   if (input.payWindow !== undefined) {
@@ -541,6 +556,7 @@ export async function createAd(uid: string, input: Record<string, unknown>, pool
     const ownFiat = COUNTRIES.get(g.profile.country)?.currency;
     if (fiat !== ownFiat && fiat !== BASE_FIAT) throw err(400, `Ads can be in ${ownFiat} or ${BASE_FIAT}`);
     const t = parseAdTerms({ payWindow: 15, ...input }, a.decimals, fiat);
+    if (t.priceKind === 'floating') t.priceE8 = await floatingPrice(c, g.settings, asset, fiat, t.floatBps!);
     if (!t.priceE8 || !t.minFiat || !t.maxFiat) throw err(400, 'Price and order limits are required');
     if (t.minFiat > t.maxFiat) throw err(400, 'Minimum must not be above maximum');
     const total = parseAmount(input.amount, a.decimals, 'amount');
@@ -553,8 +569,8 @@ export async function createAd(uid: string, input: Record<string, unknown>, pool
     const fee = await c.query<{ fee_bps: number }>('SELECT fee_bps FROM p2p_countries WHERE code = $1', [g.profile.country]);
     const ad = await c.query<AdRow>(
       `INSERT INTO p2p_ads (uid, side, asset, fiat, country, price_e8, total_amount, remaining, min_fiat, max_fiat, pay_window_min,
-                            method_ids, terms, auto_reply, fee_bps)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11::bigint[], $12, $13, $14) RETURNING ${AD_COLS}`,
+                            method_ids, terms, auto_reply, fee_bps, price_kind, float_bps)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11::bigint[], $12, $13, $14, $15, $16) RETURNING ${AD_COLS}`,
       [
         uid,
         side,
@@ -570,6 +586,8 @@ export async function createAd(uid: string, input: Record<string, unknown>, pool
         text(input.terms, 1000, 'Terms'),
         text(input.autoReply, 500, 'Auto reply'),
         fee.rows[0]?.fee_bps ?? 0,
+        t.priceKind === 'floating' ? 'floating' : 'fixed',
+        t.priceKind === 'floating' ? t.floatBps : null,
       ],
     );
     const row = ad.rows[0];
@@ -605,6 +623,9 @@ export async function updateAd(uid: string, id: string, input: Record<string, un
     const g = await gate(c, uid);
     const a = await assetInfo(c, ad.asset);
     const t = parseAdTerms(input, a.decimals, ad.fiat);
+    const priceKind = t.priceKind ?? ad.price_kind;
+    const floatBps = priceKind === 'floating' ? t.floatBps ?? ad.float_bps : null;
+    if (priceKind === 'floating') t.priceE8 = await floatingPrice(c, g.settings, ad.asset, ad.fiat, floatBps!);
     const minFiat = t.minFiat ?? BigInt(ad.min_fiat);
     const maxFiat = t.maxFiat ?? BigInt(ad.max_fiat);
     if (minFiat > maxFiat) throw err(400, 'Minimum must not be above maximum');
@@ -636,7 +657,7 @@ export async function updateAd(uid: string, id: string, input: Record<string, un
     }
     const r = await c.query<AdRow>(
       `UPDATE p2p_ads SET price_e8 = $2, min_fiat = $3, max_fiat = $4, pay_window_min = $5, method_ids = COALESCE($6::bigint[], method_ids),
-              terms = $7, auto_reply = $8, status = $9, remaining = $10, total_amount = $11, updated_at = now()
+              terms = $7, auto_reply = $8, status = $9, remaining = $10, total_amount = $11, price_kind = $12, float_bps = $13, updated_at = now()
         WHERE id = $1 RETURNING ${AD_COLS}`,
       [
         ad.id,
@@ -650,6 +671,8 @@ export async function updateAd(uid: string, id: string, input: Record<string, un
         status,
         remaining.toString(),
         total.toString(),
+        priceKind,
+        floatBps,
       ],
     );
     return r.rows[0];
@@ -794,6 +817,8 @@ function adPublic(ad: AdRow, decimals: number) {
     fiat: ad.fiat,
     country: ad.country,
     price: formatUnits(ad.price_e8, PRICE_DECIMALS).replace(/,/g, ''),
+    priceKind: ad.price_kind,
+    floatPct: ad.float_bps === null ? null : ad.float_bps / 100,
     available: available.toString(),
     decimals,
     fiatDecimals: fd,
@@ -810,6 +835,7 @@ export async function listMarket(q: MarketQuery, viewerUid: string | null, pool:
   const asset = q.asset.toUpperCase();
   const fiat = q.fiat.toUpperCase();
   const decimals = (await assetInfo(pool, asset)).decimals;
+  void refreshRates(pool).catch((e) => console.error('[p2p] rates', e));
   const page = Math.max(0, Math.min(50, q.page || 0));
   const vals: unknown[] = [asset, fiat, adSide];
   const where = [`a.asset = $1`, `a.fiat = $2`, `a.side = $3`, `a.status = 'online'`, `a.remaining > 0`, `p.status = 'active'`, `c.enabled`];
@@ -843,7 +869,8 @@ export async function listMarket(q: MarketQuery, viewerUid: string | null, pool:
       advertiser: {
         nickname: (ad as unknown as { nickname: string }).nickname,
         merchant: (ad as unknown as { merchant: boolean }).merchant,
-        online: Date.now() - new Date((ad as unknown as { last_seen_at: Date }).last_seen_at).getTime() < 10 * 60_000,
+        online: Date.now() - new Date((ad as unknown as { last_seen_at: Date }).last_seen_at).getTime() < ONLINE_MS,
+        lastSeen: (ad as unknown as { last_seen_at: Date }).last_seen_at,
         ...stats.get(ad.uid)!,
       },
     })),
@@ -1036,6 +1063,7 @@ export async function createOrder(uid: string, input: Record<string, unknown>, p
     });
     await c.query('UPDATE p2p_ads SET remaining = remaining - $2, updated_at = now() WHERE id = $1', [ad.id, escrow.toString()]);
     await sysMessage(c, order.id, `escrow_locked:${formatUnits(escrow, a.decimals)} ${ad.asset}`);
+    await alertIn(c, order, [takerBuys ? 'seller' : 'buyer'], 'order_new', { window: String(ad.pay_window_min) });
     if (ad.auto_reply) await c.query(`INSERT INTO p2p_messages (order_id, sender, uid, body) VALUES ($1, $2, $3, $4)`, [order.id, takerBuys ? 'seller' : 'buyer', ad.uid, ad.auto_reply]);
     return order;
   });
@@ -1073,6 +1101,9 @@ async function refundIn(c: pg.PoolClient, o: OrderRow, actor: string, reason: 'b
     [o.id, reason, actor, note ?? null],
   );
   await sysMessage(c, o.id, `cancelled:${reason}`);
+  if (reason === 'buyer') await alertIn(c, o, ['seller'], 'cancelled', { reason });
+  else if (reason === 'timeout') await alertIn(c, o, ['buyer', 'seller'], 'cancelled', { reason });
+  else await alertIn(c, o, ['buyer', 'seller'], 'resolved', { decision: 'refund' });
 }
 
 async function releaseIn(c: pg.PoolClient, o: OrderRow, actor: string, byAdmin: boolean, note?: string | null) {
@@ -1098,6 +1129,8 @@ async function releaseIn(c: pg.PoolClient, o: OrderRow, actor: string, byAdmin: 
     [o.id, byAdmin, actor, note ?? null],
   );
   await sysMessage(c, o.id, byAdmin ? 'released:admin' : 'released');
+  if (byAdmin) await alertIn(c, o, ['buyer', 'seller'], 'resolved', { decision: 'release' });
+  else await alertIn(c, o, ['buyer'], 'released');
 }
 
 export async function markPaid(uid: string, publicId: string, input: Record<string, unknown>, pool: pg.Pool = getPool()) {
@@ -1113,6 +1146,7 @@ export async function markPaid(uid: string, publicId: string, input: Record<stri
     if (method && !o.pay_methods.some((m) => m.name === method)) throw err(400, 'Choose one of the seller’s payment methods');
     await c.query(`UPDATE p2p_orders SET status = 'paid', paid_at = now(), paid_method = $2 WHERE id = $1`, [o.id, method]);
     await sysMessage(c, o.id, `paid:${method || ''}`);
+    await alertIn(c, o, ['seller'], 'paid', { method: method || '' });
     return { expired: false };
   });
 }
@@ -1147,6 +1181,10 @@ export async function appealOrder(uid: string, publicId: string, reason: unknown
     if (Date.now() < opensAt) throw err(409, `You can appeal ${s.appeal_after_minutes} minutes after payment`);
     await c.query(`UPDATE p2p_orders SET status = 'appeal', appeal_at = now(), appeal_by = $2, appeal_reason = $3 WHERE id = $1`, [o.id, uid, why]);
     await sysMessage(c, o.id, `appeal:${o.buyer_uid === uid ? 'buyer' : 'seller'}`);
+    await alertIn(c, o, [o.buyer_uid === uid ? 'seller' : 'buyer'], 'appeal');
+    return o.public_id;
+  }).then((id) => {
+    void alertAdminChat(`⚠️ New P2P appeal on order #${id}: ${why}`);
   });
 }
 
@@ -1227,7 +1265,7 @@ function orderView(o: OrderRow, me: string | null, decimals: number, names: Map<
     resolveNote: o.resolve_note,
     finishedAt: o.finished_at,
     createdAt: o.created_at,
-    counterparty: role === 'admin' ? null : { nickname: names.get(other)?.nickname || '—', merchant: Boolean(names.get(other)?.merchant), online: names.get(other) ? Date.now() - new Date(names.get(other)!.last_seen_at).getTime() < 10 * 60_000 : false },
+    counterparty: role === 'admin' ? null : { nickname: names.get(other)?.nickname || '—', merchant: Boolean(names.get(other)?.merchant), online: names.get(other) ? Date.now() - new Date(names.get(other)!.last_seen_at).getTime() < ONLINE_MS : false, lastSeen: names.get(other)?.last_seen_at ?? null },
     buyer: names.get(o.buyer_uid)?.nickname || '—',
     seller: names.get(o.seller_uid)?.nickname || '—',
   };
@@ -1260,6 +1298,7 @@ async function loadOrderFor(pool: pg.Pool, uid: string | null, publicId: string)
 export async function getOrder(uid: string | null, publicId: string, pool: pg.Pool = getPool()) {
   await expireDue(pool);
   const o = await loadOrderFor(pool, uid, publicId);
+  if (uid) await readAlerts(uid, o.public_id, pool);
   const names = await nicknames(pool, [o.buyer_uid, o.seller_uid]);
   const dec = await decimalsMap(pool);
   const s = (await pool.query<{ appeal_after_minutes: number }>('SELECT appeal_after_minutes FROM p2p_settings WHERE id')).rows[0];
@@ -1282,6 +1321,7 @@ export async function getOrder(uid: string | null, publicId: string, pool: pg.Po
 
 export async function listMessages(uid: string | null, publicId: string, afterId: string, pool: pg.Pool = getPool()) {
   const o = await loadOrderFor(pool, uid, publicId);
+  if (uid) await readAlerts(uid, o.public_id, pool);
   const r = await pool.query<{ id: string; sender: string; body: string | null; has_image: boolean; created_at: Date }>(
     `SELECT id::text, sender, body, image IS NOT NULL AS has_image, created_at FROM p2p_messages
       WHERE order_id = $1 AND id > $2 ORDER BY id LIMIT 200`,
@@ -1318,6 +1358,8 @@ export async function sendMessage(uid: string, publicId: string, input: Record<s
     'INSERT INTO p2p_messages (order_id, sender, uid, body, image, image_mime) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text',
     [o.id, sender, uid, body, image, mime],
   );
+  const to: Array<'buyer' | 'seller'> = sender === 'admin' ? ['buyer', 'seller'] : [sender === 'buyer' ? 'seller' : 'buyer'];
+  await alertIn(pool, o, to, 'message', { text: (body || '').slice(0, 120), image: image ? '1' : '', ...(sender === 'admin' ? { from: 'Support' } : {}) });
   return { id: r.rows[0].id };
 }
 
@@ -1349,7 +1391,7 @@ export async function leaveFeedback(uid: string, publicId: string, input: Record
 }
 
 export async function touch(uid: string, pool: pg.Pool = getPool()) {
-  await pool.query(`UPDATE p2p_profiles SET last_seen_at = now() WHERE uid = $1 AND last_seen_at < now() - interval '2 minutes'`, [uid]);
+  await pool.query(`UPDATE p2p_profiles SET last_seen_at = now() WHERE uid = $1 AND last_seen_at < now() - interval '30 seconds'`, [uid]);
 }
 
 /** Public profile of an advertiser (by nickname). */
@@ -1359,8 +1401,9 @@ export async function publicProfile(nickname: string, pool: pg.Pool = getPool())
   if (!row || row.status !== 'active') throw err(404, 'Advertiser not found');
   const [stats, fb] = await Promise.all([
     statsFor([row.uid], pool),
-    pool.query<{ positive: boolean; comment: string | null; created_at: Date }>(
-      'SELECT positive, comment, created_at FROM p2p_feedback WHERE to_uid = $1 ORDER BY created_at DESC LIMIT 20',
+    pool.query<{ positive: boolean; comment: string | null; created_at: Date; nickname: string | null }>(
+      `SELECT f.positive, f.comment, f.created_at, p.nickname FROM p2p_feedback f LEFT JOIN p2p_profiles p ON p.uid = f.from_uid
+        WHERE f.to_uid = $1 ORDER BY f.created_at DESC LIMIT 20`,
       [row.uid],
     ),
   ]);
@@ -1369,7 +1412,8 @@ export async function publicProfile(nickname: string, pool: pg.Pool = getPool())
     country: row.country,
     merchant: row.merchant,
     since: row.created_at,
-    online: Date.now() - new Date(row.last_seen_at).getTime() < 10 * 60_000,
+    online: Date.now() - new Date(row.last_seen_at).getTime() < ONLINE_MS,
+    lastSeen: row.last_seen_at,
     stats: stats.get(row.uid),
     feedback: fb.rows,
   };
@@ -1580,4 +1624,256 @@ export async function adminAds(q: string | null, pool: pg.Pool = getPool()) {
   );
   const dec = await decimalsMap(pool);
   return r.rows.map((ad) => ({ ...adPublic(ad, dec.get(ad.asset) ?? 6), nickname: ad.nickname, remaining: ad.remaining, feeBps: ad.fee_bps }));
+}
+
+/* ------------------------------------------------------------------ */
+/* Floating prices                                                      */
+/* ------------------------------------------------------------------ */
+
+/** Assets that track the US dollar, so "fiat per USD" is their market rate. */
+const USD_PEGGED = new Set(['USDT', 'USDC']);
+const RATE_MAX_AGE_MS = 6 * 3600_000;
+let lastRateCheck = 0;
+
+/** Current price of a floating ad: `floatBps` / 100 % of the market rate. */
+async function floatingPrice(db: Db, settings: GlobalSettings, asset: string, fiat: string, floatBps: number): Promise<bigint> {
+  if (!settings.floating_prices) throw err(403, 'Floating prices are switched off. Use a fixed price.');
+  if (!USD_PEGGED.has(asset)) throw err(400, `Floating prices are available for ${[...USD_PEGGED].join(' and ')} only`);
+  const r = await db.query<{ rate_e8: string }>('SELECT rate_e8::text FROM p2p_rates WHERE fiat = $1', [fiat]);
+  if (!r.rowCount) throw err(409, `No market rate for ${fiat} yet. Use a fixed price for now.`);
+  return roundPrice((BigInt(r.rows[0].rate_e8) * BigInt(floatBps)) / 10_000n);
+}
+
+/** Floating prices are shown like normal ones: 2 decimals (4 below 10). */
+function roundPrice(e8: bigint): bigint {
+  const step = e8 >= 10n * 10n ** 8n ? 10n ** 6n : 10n ** 4n;
+  return (e8 / step) * step;
+}
+
+/** Saves rates (fiat per 1 USD) and moves every floating ad in those currencies to its new price. */
+export async function saveRates(rates: Record<string, number>, source: string, pool: pg.Pool = getPool()) {
+  const known = new Set((world.currencies as Array<{ code: string }>).map((c) => c.code));
+  const rows = Object.entries(rates).filter(([k, v]) => known.has(k) && Number.isFinite(v) && v > 0);
+  if (!rows.length) return 0;
+  await inTx(pool, async (c) => {
+    await c.query(
+      `INSERT INTO p2p_rates (fiat, rate_e8, source, updated_at)
+       SELECT f, r, $3, now() FROM unnest($1::text[], $2::bigint[]) AS t(f, r)
+       ON CONFLICT (fiat) DO UPDATE SET rate_e8 = EXCLUDED.rate_e8, source = EXCLUDED.source, updated_at = now()`,
+      [rows.map(([k]) => k), rows.map(([, v]) => Math.round(v * 1e8).toString()), source],
+    );
+    await c.query(
+      `UPDATE p2p_ads a SET price_e8 = CASE WHEN r.rate_e8 * a.float_bps / 10000 >= 1000000000
+                                            THEN (r.rate_e8 * a.float_bps / 10000 / 1000000) * 1000000
+                                            ELSE (r.rate_e8 * a.float_bps / 10000 / 10000) * 10000 END, updated_at = now()
+         FROM p2p_rates r WHERE r.fiat = a.fiat AND a.price_kind = 'floating' AND a.status <> 'closed'`,
+    );
+  });
+  return rows.length;
+}
+
+/** Lazy refresh from a free public source (no key, no cost): at most every 10 min per instance, only when stale. */
+export async function refreshRates(pool: pg.Pool = getPool(), fetcher: typeof fetch = fetch, force = false) {
+  if (!force && Date.now() - lastRateCheck < 10 * 60_000) return;
+  lastRateCheck = Date.now();
+  const last = await pool.query<{ at: Date | null }>('SELECT max(updated_at) AS at FROM p2p_rates');
+  if (!force && last.rows[0].at && Date.now() - new Date(last.rows[0].at).getTime() < RATE_MAX_AGE_MS) return;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const res = await fetcher('https://open.er-api.com/v6/latest/USD', { signal: ctrl.signal });
+    const j = (await res.json()) as { result?: string; rates?: Record<string, number> };
+    if (j.result === 'success' && j.rates) await saveRates(j.rates, 'open.er-api.com', pool);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function ratesFor(fiats: string[], db: Db = getPool()) {
+  const r = await db.query<{ fiat: string; rate_e8: string; updated_at: Date }>(
+    'SELECT fiat, rate_e8::text, updated_at FROM p2p_rates WHERE fiat = ANY($1::text[])',
+    [fiats],
+  );
+  return Object.fromEntries(r.rows.map((x) => [x.fiat, { rate: formatUnits(x.rate_e8, PRICE_DECIMALS).replace(/,/g, ''), updatedAt: x.updated_at }]));
+}
+
+/* ------------------------------------------------------------------ */
+/* Alerts                                                               */
+/* ------------------------------------------------------------------ */
+
+export type AlertKind = 'order_new' | 'paid' | 'released' | 'cancelled' | 'appeal' | 'resolved' | 'message';
+
+/** One alert per person, written in the same transaction as the event. */
+async function alertIn(c: Db, o: OrderRow, to: Array<'buyer' | 'seller'>, kind: AlertKind, extra: Record<string, unknown> = {}) {
+  const dec = (await c.query<{ decimals: number }>('SELECT decimals FROM assets WHERE code = $1', [o.asset])).rows[0]?.decimals ?? 6;
+  const nick = await c.query<{ uid: string; nickname: string }>('SELECT uid, nickname FROM p2p_profiles WHERE uid = ANY($1::text[])', [[o.buyer_uid, o.seller_uid]]);
+  const nameOf = new Map(nick.rows.map((n) => [n.uid, n.nickname]));
+  for (const who of to) {
+    const uid = who === 'buyer' ? o.buyer_uid : o.seller_uid;
+    const other = who === 'buyer' ? o.seller_uid : o.buyer_uid;
+    const data = {
+      order: o.public_id,
+      role: who,
+      from: nameOf.get(other) || '',
+      amount: formatUnits(o.amount, dec).replace(/,/g, ''),
+      asset: o.asset,
+      fiatAmount: formatUnits(o.fiat_amount, fiatDecimals(o.fiat)).replace(/,/g, ''),
+      fiat: o.fiat,
+      ...extra,
+    };
+    await c.query('INSERT INTO p2p_notifications (uid, order_id, kind, data) VALUES ($1, $2, $3, $4)', [uid, o.id, kind, JSON.stringify(data)]);
+  }
+}
+
+export interface AlertRow {
+  id: string;
+  order: string;
+  kind: AlertKind;
+  data: Record<string, string>;
+  read: boolean;
+  createdAt: Date;
+}
+
+/** Unread count, unread per order and the latest alerts. Also the app's "I am online" check-in. */
+export async function myAlerts(uid: string, pool: pg.Pool = getPool()) {
+  await expireDue(pool);
+  const [unread, latest] = await Promise.all([
+    pool.query<{ public_id: string; n: string }>(
+      `SELECT o.public_id, count(*)::text AS n FROM p2p_notifications n JOIN p2p_orders o ON o.id = n.order_id
+        WHERE n.uid = $1 AND n.read_at IS NULL GROUP BY o.public_id`,
+      [uid],
+    ),
+    pool.query<{ id: string; public_id: string; kind: AlertKind; data: Record<string, string>; read_at: Date | null; created_at: Date }>(
+      `SELECT n.id::text, o.public_id, n.kind, n.data, n.read_at, n.created_at FROM p2p_notifications n JOIN p2p_orders o ON o.id = n.order_id
+        WHERE n.uid = $1 ORDER BY n.id DESC LIMIT 20`,
+      [uid],
+    ),
+  ]);
+  const byOrder = Object.fromEntries(unread.rows.map((r) => [r.public_id, Number(r.n)]));
+  return {
+    unread: Object.values(byOrder).reduce((a, b) => a + b, 0),
+    byOrder,
+    items: latest.rows.map((r): AlertRow => ({ id: r.id, order: r.public_id, kind: r.kind, data: r.data, read: Boolean(r.read_at), createdAt: r.created_at })),
+  };
+}
+
+export async function readAlerts(uid: string, publicId: string | null, pool: pg.Pool = getPool()) {
+  if (publicId) {
+    await pool.query(
+      `UPDATE p2p_notifications SET read_at = now() WHERE uid = $1 AND read_at IS NULL
+          AND order_id = (SELECT id FROM p2p_orders WHERE public_id = $2)`,
+      [uid, publicId.replace(/\D/g, '')],
+    );
+  } else {
+    await pool.query('UPDATE p2p_notifications SET read_at = now() WHERE uid = $1 AND read_at IS NULL', [uid]);
+  }
+}
+
+/** English text for Telegram (the app shows its own translated text). */
+export function alertText(kind: AlertKind, d: Record<string, string>): string {
+  const trade = `${d.amount} ${d.asset} for ${d.fiatAmount} ${d.fiat}`;
+  switch (kind) {
+    case 'order_new':
+      return d.role === 'seller'
+        ? `🟢 New P2P order #${d.order}: ${d.from} is buying ${trade} from your ad. Stay online: release the crypto once the money is in your account.`
+        : `🟢 New P2P order #${d.order}: ${d.from} is selling you ${trade}. Pay before the timer ends, then mark the order as paid.`;
+    case 'paid':
+      return `💸 ${d.from} marked order #${d.order} as paid (${d.fiatAmount} ${d.fiat}${d.method ? ` via ${d.method}` : ''}). Check your own account, then release ${d.amount} ${d.asset}.`;
+    case 'released':
+      return `✅ Order #${d.order} is complete: ${d.amount} ${d.asset} is in your Sepex wallet.`;
+    case 'cancelled':
+      return d.reason === 'timeout'
+        ? `⏱ Order #${d.order} was cancelled: the payment time ran out.`
+        : `❌ Order #${d.order} was cancelled${d.reason === 'admin' ? ' by support' : ` by ${d.from}`}.`;
+    case 'appeal':
+      return `⚠️ ${d.from} opened an appeal on order #${d.order}. Support will review the chat. Add any proof there.`;
+    case 'resolved':
+      return `⚖️ Support decided order #${d.order}: ${d.decision === 'release' ? `crypto released to the buyer` : 'crypto returned to the seller'}.`;
+    case 'message':
+      return `💬 ${d.from === 'Support' ? 'Support' : d.from} on order #${d.order}: ${d.text || '📷 image'}`;
+  }
+}
+
+type TelegramLookup = (uid: string) => Promise<string | null>;
+let tgLookup: TelegramLookup = async (uid) => (uid.startsWith('tg_') ? uid.slice(3) : null);
+export function setTelegramLookup(fn: TelegramLookup) {
+  tgLookup = fn;
+}
+let lastFlush = 0;
+
+/**
+ * Sends waiting alerts to Telegram (free Bot API, only when TELEGRAM_BOT_TOKEN is set and the admin switch is on).
+ * Chat messages go only to people who are offline, at most one per order every 5 minutes.
+ * Called after every P2P action and every alert check; runs at most every 5 s per instance.
+ */
+export async function flushTelegram(pool: pg.Pool = getPool(), send: (chatId: string, text: string) => Promise<boolean> = sendTelegram, force = false) {
+  if (!force && Date.now() - lastFlush < 5000) return 0;
+  lastFlush = Date.now();
+  const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const s = (await pool.query<{ telegram_alerts: boolean }>('SELECT telegram_alerts FROM p2p_settings WHERE id')).rows[0];
+  if (!s?.telegram_alerts || (!token && send === sendTelegram)) {
+    await pool.query(`UPDATE p2p_notifications SET tg_state = 'skipped' WHERE tg_state = 'pending'`);
+    return 0;
+  }
+  const r = await pool.query<{ id: string; uid: string; order_id: string; kind: AlertKind; data: Record<string, string>; read_at: Date | null; created_at: Date; last_seen_at: Date | null }>(
+    `SELECT n.id::text, n.uid, n.order_id::text, n.kind, n.data, n.read_at, n.created_at, p.last_seen_at
+       FROM p2p_notifications n LEFT JOIN p2p_profiles p ON p.uid = n.uid
+      WHERE n.tg_state = 'pending' ORDER BY n.id LIMIT 50`,
+  );
+  let sent = 0;
+  for (const n of r.rows) {
+    let state: 'sent' | 'skipped' | 'failed' | null = null;
+    const age = Date.now() - new Date(n.created_at).getTime();
+    if (n.read_at || age > 30 * 60_000) state = 'skipped';
+    else if (n.kind === 'message') {
+      const online = n.last_seen_at && Date.now() - new Date(n.last_seen_at).getTime() < 60_000;
+      if (online) state = 'skipped';
+      else {
+        const recent = await pool.query(
+          `SELECT 1 FROM p2p_notifications WHERE uid = $1 AND order_id = $2 AND kind = 'message' AND tg_state = 'sent' AND created_at > now() - interval '5 minutes'`,
+          [n.uid, n.order_id],
+        );
+        if (recent.rowCount) state = 'skipped';
+      }
+    }
+    if (!state) {
+      const chat = await tgLookup(n.uid).catch(() => null);
+      if (!chat) state = 'skipped';
+      else {
+        const base = (process.env.APP_URL || '').replace(/\/+$/, '');
+        const link = base ? `\n${base}/p2p#/order/${n.data.order}` : '';
+        state = (await send(chat, alertText(n.kind, n.data) + link).catch(() => false)) ? 'sent' : 'failed';
+        if (state === 'sent') sent++;
+      }
+    }
+    await pool.query('UPDATE p2p_notifications SET tg_state = $2 WHERE id = $1', [n.id, state]);
+  }
+  return sent;
+}
+
+async function sendTelegram(chatId: string, text: string): Promise<boolean> {
+  const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  if (!token) return false;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      signal: ctrl.signal,
+    });
+    return res.ok;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Admin chat alert for a new appeal (same bot and admin chat the hot wallet alerts use). */
+export async function alertAdminChat(text: string) {
+  const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chat = (process.env.ADMIN_TELEGRAM_CHAT_ID || '').trim();
+  if (!token || !chat) return;
+  const base = (process.env.APP_URL || '').replace(/\/+$/, '');
+  await sendTelegram(chat, text + (base ? `\n${base}/p2p/admin` : '')).catch(() => false);
 }

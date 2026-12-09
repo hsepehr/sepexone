@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, Clock, Lock, RefreshCw } from 'lucide-react';
-import { api, countriesForCurrency, CURRENCIES, currencyFlag, fiatDec, fmtAsset, fmtFiat, fmtPrice, parseUnits, type MarketAd, type Me, type MethodTag } from './lib';
-import { Avatar, Badge, Btn, Card, Empty, ErrorText, Field, Input, MethodTags, Modal, Notice, Num, Seg, Select, StatsLine, cx, useL } from './ui';
+import { api, countriesForCurrency, CURRENCIES, currencyFlag, fiatDec, fmtAsset, fmtFiat, fmtPrice, parseUnits, when, type MarketAd, type Me, type MethodTag } from './lib';
+import { Avatar, Badge, Btn, Card, Empty, ErrorText, Field, Input, MethodTags, Modal, Notice, Num, Presence, Seg, Select, StatsLine, cx, useL } from './ui';
 
 export interface MarketProps {
   me: Me | null;
@@ -241,6 +241,7 @@ function Advertiser({ ad, compact }: { ad: MarketAd; compact?: boolean }) {
           {a.merchant && <BadgeCheck className="h-4 w-4 text-amber-400" />}
         </a>
         <StatsLine s={a} />
+        <Presence online={a.online} lastSeen={a.lastSeen} className="mt-0.5 block text-[11px]" />
         {!compact && a.avgReleaseMin !== null && (
           <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
             <Clock className="h-3 w-3" /> {L('Avg. release', 'میانگین آزادسازی')} <Num>{a.avgReleaseMin}</Num> {L('min', 'دقیقه')}
@@ -377,8 +378,9 @@ export function AdvertiserPage({ nickname }: { nickname: string }) {
     merchant: boolean;
     since: string;
     online: boolean;
+    lastSeen: string | null;
     stats: import('./lib').Stats;
-    feedback: Array<{ positive: boolean; comment: string | null; created_at: string }>;
+    feedback: Array<{ positive: boolean; comment: string | null; created_at: string; nickname: string | null }>;
   }>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -407,7 +409,7 @@ export function AdvertiserPage({ nickname }: { nickname: string }) {
               {a.nickname} {a.merchant && <Badge tone="yellow">{L('Verified merchant', 'تاجر تأییدشده')}</Badge>}
             </div>
             <div className="text-sm text-slate-400">
-              {L('Joined', 'عضویت')} {new Date(a.since).toLocaleDateString(fa ? 'fa-AF' : 'en-GB')} · {a.online ? L('Online', 'آنلاین') : L('Offline', 'آفلاین')}
+              {L('Joined', 'عضویت')} {new Date(a.since).toLocaleDateString(fa ? 'fa-AF' : 'en-GB')} · <Presence online={a.online} lastSeen={a.lastSeen} />
             </div>
           </div>
         </div>
@@ -424,8 +426,16 @@ export function AdvertiserPage({ nickname }: { nickname: string }) {
         <h3 className="mb-3 font-bold">{L('Feedback', 'بازخوردها')}</h3>
         {a.feedback.length === 0 && <div className="text-sm text-slate-500">{L('No feedback yet.', 'هنوز بازخوردی نیست.')}</div>}
         {a.feedback.map((f, i) => (
-          <div key={i} className="border-b border-[#151f36] py-2 text-sm last:border-0">
-            {f.positive ? '👍' : '👎'} {f.comment || <span className="text-slate-500">—</span>}
+          <div key={i} className="flex items-start gap-3 border-b border-[#151f36] py-2.5 text-sm last:border-0">
+            <span className={cx('mt-0.5 rounded-md px-1.5 py-0.5 text-xs font-bold', f.positive ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300')}>
+              {f.positive ? L('Positive', 'مثبت') : L('Negative', 'منفی')}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs text-slate-400">
+                {f.nickname ? `${f.nickname.slice(0, 2)}***` : L('Trader', 'معامله‌گر')} · {when(f.created_at, fa)}
+              </div>
+              {f.comment && <div className="mt-0.5 text-slate-200">{f.comment}</div>}
+            </div>
           </div>
         ))}
       </Card>

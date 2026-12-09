@@ -57,6 +57,7 @@
     "@ton/ton": "^16.3.0",
     "@tonconnect/ui-react": "^6.1.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "country-flag-emoji-polyfill": "^0.1.10",
     "dotenv": "^17.2.3",
     "eslint": "^10.16.0",
     "express": "^4.21.2",

@@ -641,6 +641,8 @@ interface Settings {
   assets: Array<{ asset: string; decimals: number; enabled: boolean; min_amount: string }>;
   countries: Array<{ code: string; enabled: boolean; fee_bps: number }>;
   allAssets: Array<{ code: string; name: string; decimals: number; is_active: boolean }>;
+  rates?: Record<string, { rate: string; updatedAt: string }>;
+  telegramReady?: boolean;
 }
 function CountriesPage() {
   const { L, fa } = useL();
@@ -654,9 +656,23 @@ function CountriesPage() {
   const save = async (code: string, body: Record<string, unknown>) => {
     setError('');
     try {
-      setS({ ...(await api<Settings>(`/api/p2p/admin/countries/${code}`, body)), allAssets: s?.allAssets || [] });
+      await api<Settings>(`/api/p2p/admin/countries/${code}`, body);
+      setS(await api<Settings>('/api/p2p/admin/settings'));
     } catch (e) {
       setError((e as Error).message);
+    }
+  };
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshRates = async () => {
+    setRefreshing(true);
+    setError('');
+    try {
+      await api('/api/p2p/admin/rates/refresh', {});
+      setS(await api<Settings>('/api/p2p/admin/settings'));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRefreshing(false);
     }
   };
   const byCode = useMemo(() => new Map((s?.countries || []).map((c) => [c.code, c])), [s]);
@@ -669,7 +685,13 @@ function CountriesPage() {
       <p className="mb-3 text-sm text-slate-400">
         {L('Only users from open countries can trade. Fee is charged to the advertiser, in crypto, when an order completes (100 = 1%).', 'فقط کاربران کشورهای باز می‌توانند معامله کنند. کارمزد از آگهی‌دهنده و به کریپتو هنگام تکمیل سفارش گرفته می‌شود (۱۰۰ = ۱٪).')}
       </p>
-      <Input className="mb-3 max-w-sm" placeholder={L('Search country or currency', 'جستجوی کشور یا ارز')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <Input className="max-w-sm" placeholder={L('Search country or currency', 'جستجوی کشور یا ارز')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <Btn kind="ghost" className="py-2" busy={refreshing} onClick={refreshRates}>
+          {L('Refresh market rates', 'به‌روزرسانی نرخ بازار')}
+        </Btn>
+        <span className="text-xs text-slate-500">{L('Rates are used for floating-price ads and refresh by themselves every 6 hours.', 'نرخ‌ها برای آگهی‌های قیمت شناور است و هر ۶ ساعت خودکار به‌روز می‌شود.')}</span>
+      </div>
       <ErrorText>{error}</ErrorText>
       <Card className="divide-y divide-[#151f36]">
         {list.slice(0, 80).map((c) => {
@@ -679,6 +701,11 @@ function CountriesPage() {
             <div key={c.code} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
               <div className="min-w-[200px]">
                 {c.flag} <b>{fa ? c.nameFa : c.name}</b> <span className="text-xs text-slate-500">{c.code} · {c.currency}</span>
+                {on && s?.rates?.[c.currency] && (
+                  <div className="text-[11px] text-slate-500">
+                    1 USD = <Num className="text-slate-300">{s.rates[c.currency].rate.replace(/(\.\d{2})\d+$/, '$1')}</Num> {c.currency}
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 {row && (
@@ -834,7 +861,7 @@ function SettingsPage() {
     setMsg('');
     try {
       const r = await api<Settings>(path, body);
-      apply({ ...r, allAssets: s?.allAssets || [] });
+      apply({ ...r, allAssets: s?.allAssets || [], telegramReady: s?.telegramReady });
       setMsg(L('Saved', 'ذخیره شد'));
     } catch (e) {
       setError((e as Error).message);
@@ -845,6 +872,8 @@ function SettingsPage() {
     ['enabled', L('P2P trading switched on', 'معاملات پی‌تو‌پی روشن')],
     ['kyc_required', L('KYC required for P2P', 'احراز هویت برای پی‌تو‌پی اجباری')],
     ['advertisers_need_approval', L('Advertisers need approval', 'آگهی‌دهنده‌ها نیاز به تأیید دارند')],
+    ['floating_prices', L('Floating prices (% of market rate)', 'قیمت شناور (درصد از نرخ بازار)')],
+    ['telegram_alerts', L('Order alerts to the user’s linked Telegram', 'ارسال هشدار سفارش به تلگرام متصل کاربر')],
   ];
   const nums: Array<[string, string]> = [
     ['appeal_after_minutes', L('Appeal opens after (minutes)', 'اعتراض بعد از (دقیقه)')],
@@ -859,7 +888,12 @@ function SettingsPage() {
       <Card className="divide-y divide-[#151f36]">
         {toggles.map(([k, label]) => (
           <div key={k} className="flex items-center justify-between px-4 py-3">
-            <span>{label}</span>
+            <span>
+              {label}
+              {k === 'telegram_alerts' && !s.telegramReady && (
+                <span className="block text-xs text-amber-300/80">{L('Needs TELEGRAM_BOT_TOKEN on the server.', 'نیاز به TELEGRAM_BOT_TOKEN روی سرور دارد.')}</span>
+              )}
+            </span>
             <button onClick={() => save('/api/p2p/admin/settings', { [k]: !s.global[k] })} className={cx('rounded-full px-3 py-1 text-xs font-bold', s.global[k] ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-500/15 text-slate-400')}>
               ● {s.global[k] ? L('On', 'روشن') : L('Off', 'خاموش')}
             </button>

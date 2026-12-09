@@ -149,6 +149,7 @@ export interface Me {
   kycRequired: boolean;
   advertisersNeedApproval: boolean;
   appealAfterMinutes: number;
+  floatingPrices?: boolean;
   kyc: { status: string; name: string | null; country: string | null };
   suggested: { country: string | null; fiat: string };
   countryOpen: boolean;
@@ -197,7 +198,9 @@ export interface MarketAd {
   terms: string | null;
   mine: boolean;
   methods: MethodTag[];
-  advertiser: Stats & { nickname: string; merchant: boolean; online: boolean };
+  advertiser: Stats & { nickname: string; merchant: boolean; online: boolean; lastSeen?: string | null };
+  priceKind?: 'fixed' | 'floating';
+  floatPct?: number | null;
 }
 export interface PayAccount {
   name: string;
@@ -235,7 +238,7 @@ export interface Order {
   resolveNote: string | null;
   finishedAt: string | null;
   createdAt: string;
-  counterparty: null | { nickname: string; merchant: boolean; online: boolean };
+  counterparty: null | { nickname: string; merchant: boolean; online: boolean; lastSeen?: string | null };
   buyer: string;
   seller: string;
   buyerVerifiedName?: string | null;

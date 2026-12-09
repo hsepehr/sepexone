@@ -19,6 +19,18 @@ const body = (req: Request) => (req.body || {}) as Record<string, unknown>;
 const q = (req: Request, k: string) => (req.query[k] === undefined ? null : String(req.query[k]));
 
 export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
+  // Telegram alerts go to the Telegram account a user signed in with, or linked to their Google account.
+  const tgCache = new Map<string, { at: number; id: string | null }>();
+  p2p.setTelegramLookup(async (uid) => {
+    if (uid.startsWith('tg_')) return uid.slice(3);
+    const hit = tgCache.get(uid);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.id;
+    const snap = await deps.getAdminFirestoreDb().doc(`users/${uid}`).get();
+    const id = snap.exists ? String(snap.get('telegramId') || '') || null : null;
+    tgCache.set(uid, { at: Date.now(), id });
+    return id;
+  });
+  const flush = () => void p2p.flushTelegram().catch((e) => console.error('[p2p] telegram alerts', e));
   const needLedger = (res: Response) => {
     if (isLedgerConfigured()) return true;
     res.status(503).json({ error: 'Exchange is not configured yet' });
@@ -35,6 +47,7 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
         void p2p.touch(u.uid).catch(() => {});
         const out = await fn(req, res, u.uid);
         if (!res.headersSent) res.json(out ?? { ok: true });
+        flush();
       } catch (err) {
         fail(res, err, fallback);
       }
@@ -46,6 +59,7 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
         const a = await requireAdmin(req, deps);
         const out = await fn(req, res, a.uid);
         if (!res.headersSent) res.json(out ?? { ok: true });
+        if (method === 'post') flush();
       } catch (err) {
         fail(res, err, fallback);
       }
@@ -72,7 +86,8 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
         viewer,
       );
       res.setHeader('Cache-Control', viewer ? 'private, no-store' : 'public, max-age=10');
-      res.json({ enabled: true, ...out });
+      const rate = (await p2p.ratesFor([String(req.query.fiat || p2p.BASE_FIAT).toUpperCase()]))[String(req.query.fiat || p2p.BASE_FIAT).toUpperCase()] ?? null;
+      res.json({ enabled: true, ...out, rate });
     } catch (err) {
       fail(res, err, 'Could not load ads');
     }
@@ -96,7 +111,22 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
     }
   });
 
+  app.get('/api/p2p/rate', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const fiat = String(req.query.fiat || '').toUpperCase();
+      void p2p.refreshRates().catch(() => {});
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.json({ rate: (await p2p.ratesFor([fiat]))[fiat] ?? null });
+    } catch (err) {
+      fail(res, err, 'Could not load the rate');
+    }
+  });
+
   /* ---------------- user ---------------- */
+  // alerts: polled every 20 s by the P2P app (and every 60 s by the exchange header); doubles as the online check-in
+  user('get', '/api/p2p/alerts', 'Could not load alerts', (_req, _res, uid) => p2p.myAlerts(uid));
+  user('post', '/api/p2p/alerts/read', 'Could not update alerts', (req, _res, uid) => p2p.readAlerts(uid, body(req).order ? String(body(req).order) : null));
   user('get', '/api/p2p/me', 'Could not load P2P', (req, _res, uid) => p2p.getMe(uid, p2p.countryFromHeaders(req.headers)));
   user('post', '/api/p2p/profile', 'Could not save profile', async (req, _res, uid) => {
     await p2p.setupProfile(uid, body(req));
@@ -142,7 +172,15 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
 
   /* ---------------- admin (separate P2P console) ---------------- */
   admin('get', '/api/p2p/admin/overview', 'Could not load overview', () => p2p.adminOverview());
-  admin('get', '/api/p2p/admin/settings', 'Could not load settings', async () => ({ ...(await p2p.loadSettings()), allAssets: await p2p.allAssets() }));
+  admin('get', '/api/p2p/admin/settings', 'Could not load settings', async () => {
+    const settings = await p2p.loadSettings();
+    const fiats = [...new Set(settings.countries.map((c) => p2p.countryInfo(c.code)?.currency).filter((x): x is string => Boolean(x)))];
+    return { ...settings, allAssets: await p2p.allAssets(), rates: await p2p.ratesFor(fiats), telegramReady: Boolean((process.env.TELEGRAM_BOT_TOKEN || '').trim()) };
+  });
+  admin('post', '/api/p2p/admin/rates/refresh', 'Could not refresh rates', async () => {
+    await p2p.refreshRates(undefined, undefined, true);
+    return { ok: true };
+  });
   admin('post', '/api/p2p/admin/settings', 'Could not save settings', (req, _res, a) => p2p.updateGlobal(body(req), a));
   admin('post', '/api/p2p/admin/assets/:asset', 'Could not save asset', (req, _res, a) => p2p.setAsset(String(req.params.asset).toUpperCase(), body(req), a));
   admin('post', '/api/p2p/admin/countries/:code', 'Could not save country', (req, _res, a) => p2p.setCountry(String(req.params.code).toUpperCase(), body(req), a));

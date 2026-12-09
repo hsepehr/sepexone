@@ -5,7 +5,8 @@
 
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', 'Vazirmatn', system-ui, -apple-system, sans-serif;
+    /* 'Twemoji Country Flags' holds flag glyphs only: it is loaded (self-hosted) just where the system has no flag emoji, e.g. Windows */
+    --font-sans: 'Twemoji Country Flags', 'Plus Jakarta Sans', 'Vazirmatn', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
