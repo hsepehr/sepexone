@@ -184,6 +184,61 @@ describe('p2p flow', () => {
     assert.equal(stats.positive, 100);
   });
 
+  test('alerts: the seller hears about a new order, payment and messages; Telegram only when offline', async () => {
+    await pool.query('UPDATE p2p_notifications SET read_at = now(), tg_state = $1', ['skipped']);
+    const o = await p2p.createOrder(buyer, { adId, amount: '15' }, pool);
+    let s = await p2p.myAlerts(seller, pool);
+    assert.equal(s.unread, 1);
+    assert.equal(s.items[0].kind, 'order_new');
+    assert.equal(s.items[0].data.from, 'nouri_m');
+    assert.equal(s.items[0].data.role, 'seller');
+    assert.equal((await p2p.myAlerts(buyer, pool)).unread, 0);
+    await p2p.markPaid(buyer, o.public_id, { method: 'HesabPay' }, pool);
+    await p2p.sendMessage(buyer, o.public_id, { body: 'paid, check please' }, false, pool);
+    s = await p2p.myAlerts(seller, pool);
+    assert.equal(s.unread, 3);
+    assert.equal(s.byOrder[o.public_id], 3);
+    // seller offline -> order_new, paid and one chat message go to Telegram
+    await pool.query(`UPDATE p2p_profiles SET last_seen_at = now() - interval '10 minutes' WHERE uid = $1`, [seller]);
+    const sent: string[] = [];
+    p2p.setTelegramLookup(async (uid) => (uid === seller ? '777' : null));
+    await p2p.flushTelegram(pool, async (_chat, text) => (sent.push(text), true), true);
+    assert.equal(sent.length, 3);
+    assert.match(sent[0], /nouri_m is buying 15 USDT/);
+    assert.match(sent[1], /marked order #\d+ as paid/);
+    assert.match(sent[2], /paid, check please/);
+    // a second message within 5 minutes does not ping Telegram again
+    await p2p.sendMessage(buyer, o.public_id, { body: 'hello?' }, false, pool);
+    await p2p.flushTelegram(pool, async (_chat, text) => (sent.push(text), true), true);
+    assert.equal(sent.length, 3);
+    // opening the order reads its alerts
+    await p2p.getOrder(seller, o.public_id, pool);
+    assert.equal((await p2p.myAlerts(seller, pool)).unread, 0);
+    await p2p.releaseOrder(seller, o.public_id, { confirm: true }, pool);
+    const b = await p2p.myAlerts(buyer, pool);
+    assert.equal(b.items[0].kind, 'released');
+    await p2p.updateAd(seller, adId, { amount: '100' }, pool); // top the ad up again for the next tests
+  });
+
+  test('floating price follows the market rate', async () => {
+    await p2p.saveRates({ AFN: 70.5, USD: 1, XXX: 5 }, 'test', pool);
+    const ad = await p2p.createAd(
+      seller,
+      { side: 'sell', asset: 'USDT', fiat: 'AFN', amount: '20', priceKind: 'floating', floatPct: 101, minFiat: '1000', maxFiat: '1400', methodIds: [sellerAcct] },
+      pool,
+    );
+    assert.equal(ad.price_kind, 'floating');
+    assert.equal(ad.price_e8, String(7_120_000_000n)); // 70.5 * 1.01 = 71.205 -> 71.20
+    await p2p.saveRates({ AFN: 72 }, 'test', pool);
+    const mine = (await p2p.myAds(seller, pool)).find((x) => x.id === ad.id)!;
+    assert.equal(mine.price, '72.72');
+    assert.equal(mine.floatPct, 101);
+    await p2p.updateGlobal({ floating_prices: false }, ADMIN, pool);
+    await rejects(p2p.updateAd(seller, ad.id, { floatPct: 102, priceKind: 'floating' }, pool), /switched off/);
+    await p2p.updateGlobal({ floating_prices: true }, ADMIN, pool);
+    await p2p.closeAd(seller, ad.id, pool);
+  });
+
   test('cancel and timeout return the escrow to the ad', async () => {
     const o = await p2p.createOrder(buyer, { adId, amount: '20' }, pool);
     await rejects(p2p.cancelOrder(seller, o.public_id, pool), /Only the buyer/);

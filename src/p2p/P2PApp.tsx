@@ -9,6 +9,8 @@ import { OrderPage, OrdersList } from './OrderView';
 import { MyAds } from './Ads';
 import { CountryClosed, ProfilePage, SetupProfile } from './Profile';
 import { Btn, Card, LangProvider, Logo, Notice, cx, useL } from './ui';
+import { useAlerts, type Alert } from './alertsCore';
+import { AlertBell, AlertToast, NotifyPrompt } from './AlertsUI';
 
 type Route = { page: 'market' } | { page: 'orders' } | { page: 'order'; id: string } | { page: 'ads' } | { page: 'profile' } | { page: 'advertiser'; nick: string };
 
@@ -31,7 +33,7 @@ export default function P2PApp() {
 }
 
 function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa') => void }) {
-  const { L } = useL();
+  const { L, fa } = useL();
   const { user, ready } = useUser();
   const [route, setRoute] = useState<Route>(() => parse(window.location.hash));
   const [me, setMe] = useState<Me | null>(null);
@@ -45,9 +47,31 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
+  const [toast, setToast] = useState<Alert | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
+  const trading = Boolean(user && me?.profile && me.enabled);
+  // lets the exchange header show P2P alerts only to people who use P2P
   useEffect(() => {
-    document.title = 'Sepex One P2P';
-  }, []);
+    if (trading) localStorage.setItem('p2p_trader', '1');
+  }, [trading]);
+  const { alerts, reload: reloadAlerts, markAllRead } = useAlerts({
+    enabled: trading,
+    everyMs: 20_000,
+    fa,
+    currentOrder: route.page === 'order' ? route.id : null,
+    openOrder: (id) => go(`order/${id}`),
+    onNew: setToast,
+  });
+  // opening an order reads its alerts on the server; refresh the bell soon after
+  useEffect(() => {
+    if (route.page === 'order' && trading) {
+      const t = window.setTimeout(() => void reloadAlerts(), 1500);
+      return () => window.clearTimeout(t);
+    }
+  }, [route, trading, reloadAlerts]);
+  useEffect(() => {
+    document.title = alerts?.unread ? `(${alerts.unread}) Sepex One P2P` : 'Sepex One P2P';
+  }, [alerts?.unread]);
 
   const loadMe = useCallback(async () => {
     if (!auth.currentUser) return setMe(null);
@@ -63,9 +87,9 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
   }, [ready, user, loadMe]);
 
   const signIn = () => signInWithPopup(auth, new GoogleAuthProvider()).catch(() => {});
-  const tabs: Array<{ id: Route['page']; label: string; icon: React.ComponentType<{ className?: string }>; need?: boolean }> = [
+  const tabs: Array<{ id: Route['page']; label: string; icon: React.ComponentType<{ className?: string }>; need?: boolean; badge?: number }> = [
     { id: 'market', label: L('Market', 'بازار'), icon: ArrowLeftRight },
-    { id: 'orders', label: L('Orders', 'سفارش‌ها'), icon: ClipboardList, need: true },
+    { id: 'orders', label: L('Orders', 'سفارش‌ها'), icon: ClipboardList, need: true, badge: alerts?.unread || 0 },
     { id: 'ads', label: L('My ads', 'آگهی‌های من'), icon: Megaphone, need: true },
     { id: 'profile', label: L('Profile', 'پروفایل'), icon: UserRound, need: true },
   ];
@@ -142,7 +166,7 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
   if (route.page === 'market') page = <Market me={me} signedIn={Boolean(user)} onOpenOrder={(id) => go(`order/${id}`)} onNeedSetup={() => go('profile')} />;
   else if (route.page === 'advertiser') page = <AdvertiserPage nickname={route.nick} />;
   else if (blocker) page = gate;
-  else if (route.page === 'orders') page = <OrdersList onOpen={(id) => go(`order/${id}`)} />;
+  else if (route.page === 'orders') page = <OrdersList onOpen={(id) => go(`order/${id}`)} unread={alerts?.byOrder || {}} />;
   else if (route.page === 'order') page = <OrderPage id={route.id} onBack={() => go('orders')} />;
   else if (route.page === 'ads') page = <MyAds me={me!} onChanged={loadMe} />;
   else page = <ProfilePage me={me!} onChanged={loadMe} />;
@@ -157,9 +181,10 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
               <button
                 key={t.id}
                 onClick={() => go(t.id)}
-                className={cx('rounded-lg px-3.5 py-2 text-[15px]', active === t.id ? 'bg-[#111a2e] text-emerald-300' : 'text-slate-400 hover:text-slate-100')}
+                className={cx('relative rounded-lg px-3.5 py-2 text-[15px]', active === t.id ? 'bg-[#111a2e] text-emerald-300' : 'text-slate-400 hover:text-slate-100')}
               >
                 {t.label}
+                {Boolean(t.badge) && <span className="absolute -end-0.5 top-0.5 h-2 w-2 rounded-full bg-rose-500" />}
               </button>
             ))}
           </nav>
@@ -167,6 +192,7 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
             <a href="/" className="hidden rounded-full border border-[#1c2742] px-3 py-1.5 text-sm text-slate-400 hover:text-white sm:block">
               {L('Exchange', 'صرافی')}
             </a>
+            {trading && <AlertBell alerts={alerts} onOpen={(id) => go(`order/${id}`)} onReadAll={markAllRead} />}
             <button onClick={() => setLang(lang === 'fa' ? 'en' : 'fa')} className="rounded-full border border-[#1c2742] px-3 py-1.5 text-sm text-slate-300">
               {lang === 'fa' ? 'EN' : 'فا'}
             </button>
@@ -181,7 +207,9 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
         </div>
       </header>
 
+      <AlertToast alert={toast} onOpen={(id) => go(`order/${id}`)} onClose={closeToast} />
       <main className="mx-auto max-w-7xl px-3 py-5 md:px-7">
+        {trading && (route.page === 'orders' || route.page === 'ads') && <NotifyPrompt />}
         {route.page === 'market' && blocker && blocker !== 'loading' && blocker !== 'signin' && blocker !== 'off' && (
           <div className="mb-4">{gate}</div>
         )}
@@ -190,8 +218,11 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
 
       <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-[#1c2742] bg-[#0a0e18] pb-3 pt-2 md:hidden">
         {tabs.map((t) => (
-          <button key={t.id} onClick={() => go(t.id)} className={cx('flex flex-col items-center gap-0.5 text-[11px]', active === t.id ? 'text-emerald-300' : 'text-slate-400')}>
+          <button key={t.id} onClick={() => go(t.id)} className={cx('relative flex flex-col items-center gap-0.5 text-[11px]', active === t.id ? 'text-emerald-300' : 'text-slate-400')}>
             <t.icon className="h-5 w-5" />
+            {Boolean(t.badge) && (
+              <span className="absolute -top-1 start-1/2 ms-2 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">{t.badge}</span>
+            )}
             {t.label}
           </button>
         ))}

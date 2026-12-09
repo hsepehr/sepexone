@@ -25,6 +25,8 @@ interface MyAd {
   methods: MethodTag[];
   feeBps: number;
   openOrders: number;
+  priceKind?: 'fixed' | 'floating';
+  floatPct?: number | null;
 }
 
 export function MyAds({ me, onChanged }: { me: Me; onChanged: () => void }) {
@@ -107,6 +109,11 @@ export function MyAds({ me, onChanged }: { me: Me; onChanged: () => void }) {
                 <div className="font-bold">
                   <span className={ad.side === 'sell' ? 'text-rose-400' : 'text-emerald-400'}>{ad.side === 'sell' ? L('Sell', 'فروش') : L('Buy', 'خرید')}</span> {ad.asset} ·{' '}
                   <Num>{fmtPrice(ad.price)}</Num> {ad.fiat}
+                  {ad.priceKind === 'floating' && (
+                    <Badge tone="blue" className="ms-2 align-middle">
+                      {L('Floating', 'شناور')} <Num>{ad.floatPct}%</Num>
+                    </Badge>
+                  )}
                 </div>
                 <div className="mt-1 text-xs leading-6 text-slate-400">
                   {ad.side === 'sell' ? (
@@ -186,6 +193,25 @@ function AdForm({ me, ad, onClose, onSaved }: { me: Me; ad: MyAd | null; onClose
   const decimals = ad?.decimals ?? me.assets.find((a) => a.code === asset)?.decimals ?? 6;
   const fd = fiatDec(fiat);
   const [price, setPrice] = useState(ad ? ad.price.replace(/\.?0+$/, '') : '');
+  const floatOk = Boolean(me.floatingPrices) && (asset === 'USDT' || asset === 'USDC');
+  const [priceKind, setPriceKind] = useState<'fixed' | 'floating'>(ad?.priceKind === 'floating' ? 'floating' : 'fixed');
+  const [floatPct, setFloatPct] = useState(String(ad?.floatPct ?? '100'));
+  const [rate, setRate] = useState<{ rate: string; updatedAt: string } | null>(null);
+  useEffect(() => {
+    if (!floatOk) return;
+    api<{ rate: { rate: string; updatedAt: string } | null }>(`/api/p2p/rate?fiat=${fiat}`)
+      .then((r) => setRate(r.rate))
+      .catch(() => setRate(null));
+  }, [fiat, floatOk]);
+  const floating = floatOk && priceKind === 'floating';
+  const floatPrice = useMemo(() => {
+    const r = rate ? parseUnits(rate.rate, 8) : null;
+    const pct = Number(floatPct);
+    if (!r || !Number.isFinite(pct) || pct <= 0) return null;
+    const raw = (r * BigInt(Math.round(pct * 100))) / 10_000n;
+    const step = raw >= 10n * 10n ** 8n ? 10n ** 6n : 10n ** 4n; // same rounding as the server
+    return formatUnits((raw / step) * step, 8);
+  }, [rate, floatPct]);
   const [amount, setAmount] = useState(ad ? formatUnits(ad.remaining, decimals).replace(/,/g, '') : '');
   const [minFiat, setMinFiat] = useState(ad ? formatUnits(ad.minFiat, fd).replace(/,/g, '') : '');
   const [maxFiat, setMaxFiat] = useState(ad ? formatUnits(ad.maxFiatSet, fd).replace(/,/g, '') : '');
@@ -214,7 +240,16 @@ function AdForm({ me, ad, onClose, onSaved }: { me: Me; ad: MyAd | null; onClose
     setBusy(true);
     setError('');
     try {
-      const body = { price, amount, minFiat, maxFiat, payWindow: Number(payWindow), methodIds, terms, autoReply };
+      const body = {
+        ...(floating ? { priceKind: 'floating', floatPct: Number(floatPct) } : { priceKind: 'fixed', price }),
+        amount,
+        minFiat,
+        maxFiat,
+        payWindow: Number(payWindow),
+        methodIds,
+        terms,
+        autoReply,
+      };
       if (ad) await api(`/api/p2p/ads/${ad.id}`, body);
       else await api('/api/p2p/ads', { ...body, side, asset, fiat });
       onSaved();
@@ -258,9 +293,50 @@ function AdForm({ me, ad, onClose, onSaved }: { me: Me; ad: MyAd | null; onClose
           </div>
         </>
       )}
-      <Field className="mt-3" label={<span>{L('Price', 'قیمت')} <span className="text-slate-500">{fiat} / {asset}</span></span>}>
-        <Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" />
-      </Field>
+      {floatOk && (
+        <Field className="mt-3" label={L('Price type', 'نوع قیمت')}>
+          <Seg
+            className="w-full"
+            value={priceKind}
+            onChange={setPriceKind}
+            options={[
+              { value: 'fixed', label: L('Fixed', 'ثابت') },
+              { value: 'floating', label: L('Floating', 'شناور') },
+            ]}
+          />
+        </Field>
+      )}
+      {floating ? (
+        <Field
+          className="mt-3"
+          label={
+            <>
+              <span>{L('Floating price, % of market rate', 'قیمت شناور، درصد از نرخ بازار')}</span>
+              {rate && (
+                <span>
+                  {L('Market', 'بازار')} <Num className="text-slate-200">{fmtPrice(rate.rate)}</Num> {fiat}
+                </span>
+              )}
+            </>
+          }
+        >
+          <Input inputMode="decimal" value={floatPct} onChange={(e) => setFloatPct(e.target.value)} placeholder="100" />
+          <div className="mt-1.5 text-xs text-slate-400">
+            {rate ? (
+              <>
+                {L('Your price now', 'قیمت شما اکنون')}: <Num className="font-bold text-slate-100">{floatPrice ? fmtPrice(floatPrice.replace(/,/g, '')) : '—'}</Num> {fiat} / {asset}.{' '}
+                {L('It follows the market rate automatically.', 'با نرخ بازار خودکار تغییر می‌کند.')}
+              </>
+            ) : (
+              L(`No market rate for ${fiat} yet. Use a fixed price for now.`, `هنوز نرخ بازار برای ${fiat} نیست. فعلاً قیمت ثابت بگذارید.`)
+            )}
+          </div>
+        </Field>
+      ) : (
+        <Field className="mt-3" label={<span>{L('Price', 'قیمت')} <span className="text-slate-500">{fiat} / {asset}</span></span>}>
+          <Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" />
+        </Field>
+      )}
       <Field
         className="mt-3"
         label={
@@ -331,7 +407,7 @@ function AdForm({ me, ad, onClose, onSaved }: { me: Me; ad: MyAd | null; onClose
         </Notice>
       )}
       <ErrorText>{error}</ErrorText>
-      <Btn className="mt-4 w-full py-3" busy={busy} disabled={!price || !amount || !minFiat || !maxFiat || !methodIds.length || !parseUnits(price, 8)} onClick={save}>
+      <Btn className="mt-4 w-full py-3" busy={busy} disabled={(floating ? !floatPrice : !price || !parseUnits(price, 8)) || !amount || !minFiat || !maxFiat || !methodIds.length} onClick={save}>
         {ad ? L('Save', 'ذخیره') : L('Publish ad', 'انتشار آگهی')}
       </Btn>
     </Modal>

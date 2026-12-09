@@ -145,6 +145,13 @@ export function useExchangeFunds() {
     return m;
   }, [balances]);
 
+  /** Part of `locked` held in P2P escrow (sell ads and open P2P orders). */
+  const p2pLocked = useMemo(() => {
+    const m: Record<string, bigint> = {};
+    for (const b of balances) if (b.kind === 'locked' && b.sub.startsWith('p2p_')) m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
+    return m;
+  }, [balances]);
+
   return {
     loaded,
     load,
@@ -154,6 +161,7 @@ export function useExchangeFunds() {
     balances,
     available,
     locked,
+    p2pLocked,
     wallets,
     bscInfo,
     withdrawals,

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BadgeCheck, ImagePlus, Lock, Send, ShieldAlert } from 'lucide-react';
 import { api, authedImage, compressImage, fmtAsset, fmtFiat, fmtPrice, timeLeft, useNow, when, type Message, type Order } from './lib';
-import { Avatar, Badge, Btn, Card, CopyBtn, Empty, ErrorText, Field, MethodTags, Modal, Notice, Num, TextArea, cx, useL } from './ui';
+import { Avatar, Badge, Btn, Card, CopyBtn, Empty, ErrorText, Field, MethodTags, Modal, Notice, Num, Presence, TextArea, cx, useL } from './ui';
 
 export function statusBadge(o: Pick<Order, 'status' | 'cancelReason' | 'resolution'>, L: (en: string, fa: string) => string) {
   switch (o.status) {
@@ -249,7 +249,7 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
         <div className="flex items-center gap-1.5 font-bold">
           {o.counterparty.nickname} {o.counterparty.merchant && <BadgeCheck className="h-4 w-4 text-amber-400" />}
         </div>
-        <div className="text-xs text-slate-400">{o.counterparty.online ? L('Online', 'آنلاین') : L('Offline', 'آفلاین')}</div>
+        <Presence online={o.counterparty.online} lastSeen={o.counterparty.lastSeen} className="text-xs" />
       </div>
     </div>
   );
@@ -322,7 +322,9 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
             </Card>
             {buyer ? (
               <Card className="p-5">
-                <h3 className="mb-2 font-bold">{L('Pay to this account', 'به این حساب پرداخت کنید')}</h3>
+                <h3 className="mb-2 font-bold">
+                  {o.status === 'completed' || o.status === 'cancelled' ? L('Payment method', 'روش پرداخت') : L('Pay to this account', 'به این حساب پرداخت کنید')}
+                </h3>
                 {o.payMethods.length > 1 && (
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {o.payMethods.map((m, i) => (
@@ -354,7 +356,12 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
                     <KV k={L('Reference', 'یادداشت پرداخت')} v={<span><Num>{o.id.slice(-5)}</Num><CopyBtn value={o.id.slice(-5)} /></span>} />
                   </>
                 ) : (
-                  <MethodTags methods={o.payMethods} />
+                  <>
+                    <MethodTags methods={o.payMethods} />
+                    {(o.status === 'completed' || o.status === 'cancelled') && (
+                      <p className="mt-2 text-xs text-slate-500">{L('Account details are hidden once an order is finished.', 'بعد از پایان سفارش، مشخصات حساب پنهان می‌شود.')}</p>
+                    )}
+                  </>
                 )}
               </Card>
             ) : (
@@ -544,7 +551,7 @@ function Feedback({ order, onDone }: { order: Order; onDone: () => void }) {
   );
 }
 
-export function OrdersList({ onOpen }: { onOpen: (id: string) => void }) {
+export function OrdersList({ onOpen, unread = {} }: { onOpen: (id: string) => void; unread?: Record<string, number> }) {
   const { L, fa } = useL();
   const [filter, setFilter] = useState<'open' | 'done'>('open');
   const [orders, setOrders] = useState<Order[] | null>(null);
@@ -576,6 +583,9 @@ export function OrdersList({ onOpen }: { onOpen: (id: string) => void }) {
               <div className="font-bold">
                 <span className={o.role === 'buyer' ? 'text-emerald-400' : 'text-rose-400'}>{o.role === 'buyer' ? L('Buy', 'خرید') : L('Sell', 'فروش')}</span> {o.asset}{' '}
                 <span className="text-sm font-normal text-slate-400">· {o.counterparty?.nickname}</span>
+                {unread[o.id] ? (
+                  <span className="ms-2 inline-grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1.5 align-middle text-[11px] font-bold text-white">{unread[o.id]}</span>
+                ) : null}
               </div>
               <div className="text-xs text-slate-500">
                 <Num>{o.id}</Num> · {when(o.createdAt, fa)}

@@ -158,8 +158,29 @@ export function Avatar({ name, online, size = 36 }: { name: string; online?: boo
   return (
     <div className="relative grid flex-none place-items-center rounded-full font-extrabold text-white" style={{ width: size, height: size, background: color, fontSize: size * 0.42 }}>
       {name.slice(0, 1).toUpperCase()}
-      {online && <span className="absolute -bottom-px -start-px h-2.5 w-2.5 rounded-full border-2 border-[#0d1424] bg-emerald-500" />}
+      {online !== undefined && (
+        <span className={cx('absolute -bottom-px -start-px h-2.5 w-2.5 rounded-full border-2 border-[#0d1424]', online ? 'bg-emerald-500' : 'bg-slate-500')} />
+      )}
     </div>
+  );
+}
+
+/** "Online" or "Last seen 12 min ago". */
+export function Presence({ online, lastSeen, className }: { online: boolean; lastSeen?: string | null; className?: string }) {
+  const { L } = useL();
+  if (online) return <span className={cx('text-emerald-400', className)}>{L('Online', 'آنلاین')}</span>;
+  if (!lastSeen) return <span className={cx('text-slate-500', className)}>{L('Offline', 'آفلاین')}</span>;
+  const min = Math.max(1, Math.round((Date.now() - new Date(lastSeen).getTime()) / 60_000));
+  const v =
+    min < 60
+      ? L(`${min} min ago`, `${min} دقیقه پیش`)
+      : min < 48 * 60
+        ? L(`${Math.round(min / 60)} h ago`, `${Math.round(min / 60)} ساعت پیش`)
+        : L(`${Math.round(min / 1440)} days ago`, `${Math.round(min / 1440)} روز پیش`);
+  return (
+    <span className={cx('text-slate-500', className)}>
+      {L('Offline', 'آفلاین')} · {L('seen', 'آخرین بازدید')} {v}
+    </span>
   );
 }
 

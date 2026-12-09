@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Wallet,
   ArrowLeftRight,
@@ -14,6 +14,26 @@ import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
 import { Avatar, shortAddr } from './account/AccountBits';
 import type { NavSection } from '../types/exchange';
+import { auth } from '../firebase';
+import { useAlerts } from '../p2p/alertsCore';
+
+/** Unread P2P alerts on the exchange too (only for people who use P2P; one small request a minute). */
+function useP2PUnread(fa: boolean) {
+  const [signedIn, setSignedIn] = useState(Boolean(auth.currentUser));
+  useEffect(() => auth.onAuthStateChanged((u) => setSignedIn(Boolean(u))), []);
+  const trader = typeof localStorage !== 'undefined' && localStorage.getItem('p2p_trader') === '1';
+  const { alerts } = useAlerts({ enabled: signedIn && trader, everyMs: 60_000, fa, openOrder: (id) => (window.location.href = `/p2p#/order/${id}`) });
+  return alerts?.unread || 0;
+}
+
+function UnreadDot({ n, className = '' }: { n: number; className?: string }) {
+  if (!n) return null;
+  return (
+    <span className={`absolute grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ${className}`}>
+      {n > 9 ? '9+' : n}
+    </span>
+  );
+}
 
 /** Where a page can put its own controls in the header on phones (Futures: wallet, network, scan). */
 export const HEADER_SLOT_ID = 'sepex-header-slot';
@@ -37,6 +57,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
   } = useAuthBridge();
   const labels = t(language);
   const futures = activeSection === 'futures';
+  const p2pUnread = useP2PUnread(language === 'fa');
 
   const navItems: Array<{
     id: NavSection;
@@ -115,8 +136,9 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
               );
             })}
             {/* P2P is its own app (/p2p), so it is a plain link */}
-            <a href="/p2p" className="py-1.5 whitespace-nowrap shrink-0 transition-colors border-b-2 text-slate-400 border-transparent hover:text-slate-100">
+            <a href="/p2p" className="relative py-1.5 whitespace-nowrap shrink-0 transition-colors border-b-2 text-slate-400 border-transparent hover:text-slate-100">
               {language === 'fa' ? 'پی‌تو‌پی' : 'P2P'}
+              <UnreadDot n={p2pUnread} className="-top-1.5 -end-3.5" />
             </a>
           </nav>
 
@@ -193,9 +215,10 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
         })}
         <a
           href="/p2p"
-          className="min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 py-1 text-[10px] leading-tight font-medium rounded-lg text-slate-400 hover:text-slate-200"
+          className="relative min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 py-1 text-[10px] leading-tight font-medium rounded-lg text-slate-400 hover:text-slate-200"
         >
           <Users className="w-4 h-4 shrink-0" />
+          <UnreadDot n={p2pUnread} className="top-0.5 start-1/2 ms-1.5" />
           <span className="truncate max-w-full">{language === 'fa' ? 'پی‌تو‌پی' : 'P2P'}</span>
         </a>
       </nav>
