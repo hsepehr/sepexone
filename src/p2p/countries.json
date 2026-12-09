@@ -1,0 +1,2772 @@
+{
+ "source": "Unicode CLDR via Babel 2.19.0",
+ "countries": [
+  {
+   "code": "AD",
+   "name": "Andorra",
+   "nameFa": "آندورا",
+   "flag": "🇦🇩",
+   "currency": "EUR"
+  },
+  {
+   "code": "AE",
+   "name": "United Arab Emirates",
+   "nameFa": "امارات متحدهٔ عربی",
+   "flag": "🇦🇪",
+   "currency": "AED"
+  },
+  {
+   "code": "AF",
+   "name": "Afghanistan",
+   "nameFa": "افغانستان",
+   "flag": "🇦🇫",
+   "currency": "AFN"
+  },
+  {
+   "code": "AG",
+   "name": "Antigua & Barbuda",
+   "nameFa": "آنتیگوا و باربودا",
+   "flag": "🇦🇬",
+   "currency": "XCD"
+  },
+  {
+   "code": "AI",
+   "name": "Anguilla",
+   "nameFa": "آنگویلا",
+   "flag": "🇦🇮",
+   "currency": "XCD"
+  },
+  {
+   "code": "AL",
+   "name": "Albania",
+   "nameFa": "آلبانی",
+   "flag": "🇦🇱",
+   "currency": "ALL"
+  },
+  {
+   "code": "AM",
+   "name": "Armenia",
+   "nameFa": "ارمنستان",
+   "flag": "🇦🇲",
+   "currency": "AMD"
+  },
+  {
+   "code": "AO",
+   "name": "Angola",
+   "nameFa": "آنگولا",
+   "flag": "🇦🇴",
+   "currency": "AOA"
+  },
+  {
+   "code": "AR",
+   "name": "Argentina",
+   "nameFa": "آرژانتین",
+   "flag": "🇦🇷",
+   "currency": "ARS"
+  },
+  {
+   "code": "AS",
+   "name": "American Samoa",
+   "nameFa": "ساموآی امریکا",
+   "flag": "🇦🇸",
+   "currency": "USD"
+  },
+  {
+   "code": "AT",
+   "name": "Austria",
+   "nameFa": "اتریش",
+   "flag": "🇦🇹",
+   "currency": "EUR"
+  },
+  {
+   "code": "AU",
+   "name": "Australia",
+   "nameFa": "استرالیا",
+   "flag": "🇦🇺",
+   "currency": "AUD"
+  },
+  {
+   "code": "AW",
+   "name": "Aruba",
+   "nameFa": "آروبا",
+   "flag": "🇦🇼",
+   "currency": "AWG"
+  },
+  {
+   "code": "AX",
+   "name": "Åland Islands",
+   "nameFa": "جزایر آلاند",
+   "flag": "🇦🇽",
+   "currency": "EUR"
+  },
+  {
+   "code": "AZ",
+   "name": "Azerbaijan",
+   "nameFa": "جمهوری آذربایجان",
+   "flag": "🇦🇿",
+   "currency": "AZN"
+  },
+  {
+   "code": "BA",
+   "name": "Bosnia & Herzegovina",
+   "nameFa": "بوسنی و هرزگوین",
+   "flag": "🇧🇦",
+   "currency": "BAM"
+  },
+  {
+   "code": "BB",
+   "name": "Barbados",
+   "nameFa": "باربادوس",
+   "flag": "🇧🇧",
+   "currency": "BBD"
+  },
+  {
+   "code": "BD",
+   "name": "Bangladesh",
+   "nameFa": "بنگلادش",
+   "flag": "🇧🇩",
+   "currency": "BDT"
+  },
+  {
+   "code": "BE",
+   "name": "Belgium",
+   "nameFa": "بلژیک",
+   "flag": "🇧🇪",
+   "currency": "EUR"
+  },
+  {
+   "code": "BF",
+   "name": "Burkina Faso",
+   "nameFa": "بورکینافاسو",
+   "flag": "🇧🇫",
+   "currency": "XOF"
+  },
+  {
+   "code": "BG",
+   "name": "Bulgaria",
+   "nameFa": "بلغارستان",
+   "flag": "🇧🇬",
+   "currency": "EUR"
+  },
+  {
+   "code": "BH",
+   "name": "Bahrain",
+   "nameFa": "بحرین",
+   "flag": "🇧🇭",
+   "currency": "BHD"
+  },
+  {
+   "code": "BI",
+   "name": "Burundi",
+   "nameFa": "بوروندی",
+   "flag": "🇧🇮",
+   "currency": "BIF"
+  },
+  {
+   "code": "BJ",
+   "name": "Benin",
+   "nameFa": "بنین",
+   "flag": "🇧🇯",
+   "currency": "XOF"
+  },
+  {
+   "code": "BL",
+   "name": "St. Barthélemy",
+   "nameFa": "سن بارتلمی",
+   "flag": "🇧🇱",
+   "currency": "EUR"
+  },
+  {
+   "code": "BM",
+   "name": "Bermuda",
+   "nameFa": "برمودا",
+   "flag": "🇧🇲",
+   "currency": "BMD"
+  },
+  {
+   "code": "BN",
+   "name": "Brunei",
+   "nameFa": "برونئی",
+   "flag": "🇧🇳",
+   "currency": "BND"
+  },
+  {
+   "code": "BO",
+   "name": "Bolivia",
+   "nameFa": "بولیوی",
+   "flag": "🇧🇴",
+   "currency": "BOB"
+  },
+  {
+   "code": "BQ",
+   "name": "Caribbean Netherlands",
+   "nameFa": "جزایر کارائیب هلند",
+   "flag": "🇧🇶",
+   "currency": "USD"
+  },
+  {
+   "code": "BR",
+   "name": "Brazil",
+   "nameFa": "برزیل",
+   "flag": "🇧🇷",
+   "currency": "BRL"
+  },
+  {
+   "code": "BS",
+   "name": "Bahamas",
+   "nameFa": "باهاما",
+   "flag": "🇧🇸",
+   "currency": "BSD"
+  },
+  {
+   "code": "BT",
+   "name": "Bhutan",
+   "nameFa": "بوتان",
+   "flag": "🇧🇹",
+   "currency": "INR"
+  },
+  {
+   "code": "BW",
+   "name": "Botswana",
+   "nameFa": "بوتسوانا",
+   "flag": "🇧🇼",
+   "currency": "BWP"
+  },
+  {
+   "code": "BY",
+   "name": "Belarus",
+   "nameFa": "بلاروس",
+   "flag": "🇧🇾",
+   "currency": "BYN"
+  },
+  {
+   "code": "BZ",
+   "name": "Belize",
+   "nameFa": "بلیز",
+   "flag": "🇧🇿",
+   "currency": "BZD"
+  },
+  {
+   "code": "CA",
+   "name": "Canada",
+   "nameFa": "کانادا",
+   "flag": "🇨🇦",
+   "currency": "CAD"
+  },
+  {
+   "code": "CC",
+   "name": "Cocos (Keeling) Islands",
+   "nameFa": "جزایر کوکوس",
+   "flag": "🇨🇨",
+   "currency": "AUD"
+  },
+  {
+   "code": "CD",
+   "name": "Congo - Kinshasa",
+   "nameFa": "کنگو - کینشاسا",
+   "flag": "🇨🇩",
+   "currency": "CDF"
+  },
+  {
+   "code": "CF",
+   "name": "Central African Republic",
+   "nameFa": "جمهوری افریقای مرکزی",
+   "flag": "🇨🇫",
+   "currency": "XAF"
+  },
+  {
+   "code": "CG",
+   "name": "Congo - Brazzaville",
+   "nameFa": "کنگو - برازویل",
+   "flag": "🇨🇬",
+   "currency": "XAF"
+  },
+  {
+   "code": "CH",
+   "name": "Switzerland",
+   "nameFa": "سوئیس",
+   "flag": "🇨🇭",
+   "currency": "CHF"
+  },
+  {
+   "code": "CI",
+   "name": "Côte d’Ivoire",
+   "nameFa": "ساحل عاج",
+   "flag": "🇨🇮",
+   "currency": "XOF"
+  },
+  {
+   "code": "CK",
+   "name": "Cook Islands",
+   "nameFa": "جزایر کوک",
+   "flag": "🇨🇰",
+   "currency": "NZD"
+  },
+  {
+   "code": "CL",
+   "name": "Chile",
+   "nameFa": "شیلی",
+   "flag": "🇨🇱",
+   "currency": "CLP"
+  },
+  {
+   "code": "CM",
+   "name": "Cameroon",
+   "nameFa": "کامرون",
+   "flag": "🇨🇲",
+   "currency": "XAF"
+  },
+  {
+   "code": "CN",
+   "name": "China",
+   "nameFa": "چین",
+   "flag": "🇨🇳",
+   "currency": "CNY"
+  },
+  {
+   "code": "CO",
+   "name": "Colombia",
+   "nameFa": "کلمبیا",
+   "flag": "🇨🇴",
+   "currency": "COP"
+  },
+  {
+   "code": "CR",
+   "name": "Costa Rica",
+   "nameFa": "کاستاریکا",
+   "flag": "🇨🇷",
+   "currency": "CRC"
+  },
+  {
+   "code": "CU",
+   "name": "Cuba",
+   "nameFa": "کوبا",
+   "flag": "🇨🇺",
+   "currency": "CUP"
+  },
+  {
+   "code": "CV",
+   "name": "Cape Verde",
+   "nameFa": "کیپ‌ورد",
+   "flag": "🇨🇻",
+   "currency": "CVE"
+  },
+  {
+   "code": "CW",
+   "name": "Curaçao",
+   "nameFa": "کوراسائو",
+   "flag": "🇨🇼",
+   "currency": "XCG"
+  },
+  {
+   "code": "CX",
+   "name": "Christmas Island",
+   "nameFa": "جزیرهٔ کریسمس",
+   "flag": "🇨🇽",
+   "currency": "AUD"
+  },
+  {
+   "code": "CY",
+   "name": "Cyprus",
+   "nameFa": "قبرس",
+   "flag": "🇨🇾",
+   "currency": "EUR"
+  },
+  {
+   "code": "CZ",
+   "name": "Czechia",
+   "nameFa": "چک",
+   "flag": "🇨🇿",
+   "currency": "CZK"
+  },
+  {
+   "code": "DE",
+   "name": "Germany",
+   "nameFa": "آلمان",
+   "flag": "🇩🇪",
+   "currency": "EUR"
+  },
+  {
+   "code": "DJ",
+   "name": "Djibouti",
+   "nameFa": "جیبوتی",
+   "flag": "🇩🇯",
+   "currency": "DJF"
+  },
+  {
+   "code": "DK",
+   "name": "Denmark",
+   "nameFa": "دانمارک",
+   "flag": "🇩🇰",
+   "currency": "DKK"
+  },
+  {
+   "code": "DM",
+   "name": "Dominica",
+   "nameFa": "دومینیکا",
+   "flag": "🇩🇲",
+   "currency": "XCD"
+  },
+  {
+   "code": "DO",
+   "name": "Dominican Republic",
+   "nameFa": "جمهوری دومینیکن",
+   "flag": "🇩🇴",
+   "currency": "DOP"
+  },
+  {
+   "code": "DZ",
+   "name": "Algeria",
+   "nameFa": "الجزایر",
+   "flag": "🇩🇿",
+   "currency": "DZD"
+  },
+  {
+   "code": "EC",
+   "name": "Ecuador",
+   "nameFa": "اکوادور",
+   "flag": "🇪🇨",
+   "currency": "USD"
+  },
+  {
+   "code": "EE",
+   "name": "Estonia",
+   "nameFa": "استونی",
+   "flag": "🇪🇪",
+   "currency": "EUR"
+  },
+  {
+   "code": "EG",
+   "name": "Egypt",
+   "nameFa": "مصر",
+   "flag": "🇪🇬",
+   "currency": "EGP"
+  },
+  {
+   "code": "EH",
+   "name": "Western Sahara",
+   "nameFa": "صحرای غربی",
+   "flag": "🇪🇭",
+   "currency": "MAD"
+  },
+  {
+   "code": "ER",
+   "name": "Eritrea",
+   "nameFa": "اریتره",
+   "flag": "🇪🇷",
+   "currency": "ERN"
+  },
+  {
+   "code": "ES",
+   "name": "Spain",
+   "nameFa": "اسپانیا",
+   "flag": "🇪🇸",
+   "currency": "EUR"
+  },
+  {
+   "code": "ET",
+   "name": "Ethiopia",
+   "nameFa": "اتیوپی",
+   "flag": "🇪🇹",
+   "currency": "ETB"
+  },
+  {
+   "code": "FI",
+   "name": "Finland",
+   "nameFa": "فنلاند",
+   "flag": "🇫🇮",
+   "currency": "EUR"
+  },
+  {
+   "code": "FJ",
+   "name": "Fiji",
+   "nameFa": "فیجی",
+   "flag": "🇫🇯",
+   "currency": "FJD"
+  },
+  {
+   "code": "FK",
+   "name": "Falkland Islands",
+   "nameFa": "جزایر فالکلند",
+   "flag": "🇫🇰",
+   "currency": "FKP"
+  },
+  {
+   "code": "FM",
+   "name": "Micronesia",
+   "nameFa": "میکرونزی",
+   "flag": "🇫🇲",
+   "currency": "USD"
+  },
+  {
+   "code": "FO",
+   "name": "Faroe Islands",
+   "nameFa": "جزایر فارو",
+   "flag": "🇫🇴",
+   "currency": "DKK"
+  },
+  {
+   "code": "FR",
+   "name": "France",
+   "nameFa": "فرانسه",
+   "flag": "🇫🇷",
+   "currency": "EUR"
+  },
+  {
+   "code": "GA",
+   "name": "Gabon",
+   "nameFa": "گابن",
+   "flag": "🇬🇦",
+   "currency": "XAF"
+  },
+  {
+   "code": "GB",
+   "name": "United Kingdom",
+   "nameFa": "بریتانیا",
+   "flag": "🇬🇧",
+   "currency": "GBP"
+  },
+  {
+   "code": "GD",
+   "name": "Grenada",
+   "nameFa": "گرنادا",
+   "flag": "🇬🇩",
+   "currency": "XCD"
+  },
+  {
+   "code": "GE",
+   "name": "Georgia",
+   "nameFa": "گرجستان",
+   "flag": "🇬🇪",
+   "currency": "GEL"
+  },
+  {
+   "code": "GF",
+   "name": "French Guiana",
+   "nameFa": "گویان فرانسه",
+   "flag": "🇬🇫",
+   "currency": "EUR"
+  },
+  {
+   "code": "GG",
+   "name": "Guernsey",
+   "nameFa": "گرنزی",
+   "flag": "🇬🇬",
+   "currency": "GBP"
+  },
+  {
+   "code": "GH",
+   "name": "Ghana",
+   "nameFa": "غنا",
+   "flag": "🇬🇭",
+   "currency": "GHS"
+  },
+  {
+   "code": "GI",
+   "name": "Gibraltar",
+   "nameFa": "جبل‌الطارق",
+   "flag": "🇬🇮",
+   "currency": "GIP"
+  },
+  {
+   "code": "GL",
+   "name": "Greenland",
+   "nameFa": "گرینلند",
+   "flag": "🇬🇱",
+   "currency": "DKK"
+  },
+  {
+   "code": "GM",
+   "name": "Gambia",
+   "nameFa": "گامبیا",
+   "flag": "🇬🇲",
+   "currency": "GMD"
+  },
+  {
+   "code": "GN",
+   "name": "Guinea",
+   "nameFa": "گینه",
+   "flag": "🇬🇳",
+   "currency": "GNF"
+  },
+  {
+   "code": "GP",
+   "name": "Guadeloupe",
+   "nameFa": "گوادلوپ",
+   "flag": "🇬🇵",
+   "currency": "EUR"
+  },
+  {
+   "code": "GQ",
+   "name": "Equatorial Guinea",
+   "nameFa": "گینهٔ استوایی",
+   "flag": "🇬🇶",
+   "currency": "XAF"
+  },
+  {
+   "code": "GR",
+   "name": "Greece",
+   "nameFa": "یونان",
+   "flag": "🇬🇷",
+   "currency": "EUR"
+  },
+  {
+   "code": "GS",
+   "name": "South Georgia & South Sandwich Islands",
+   "nameFa": "جورجیای جنوبی و جزایر ساندویچ جنوبی",
+   "flag": "🇬🇸",
+   "currency": "GBP"
+  },
+  {
+   "code": "GT",
+   "name": "Guatemala",
+   "nameFa": "گواتمالا",
+   "flag": "🇬🇹",
+   "currency": "GTQ"
+  },
+  {
+   "code": "GU",
+   "name": "Guam",
+   "nameFa": "گوام",
+   "flag": "🇬🇺",
+   "currency": "USD"
+  },
+  {
+   "code": "GW",
+   "name": "Guinea-Bissau",
+   "nameFa": "گینهٔ بیسائو",
+   "flag": "🇬🇼",
+   "currency": "XOF"
+  },
+  {
+   "code": "GY",
+   "name": "Guyana",
+   "nameFa": "گویان",
+   "flag": "🇬🇾",
+   "currency": "GYD"
+  },
+  {
+   "code": "HK",
+   "name": "Hong Kong SAR China",
+   "nameFa": "هنگ‌کنگ، منطقهٔ ویژهٔ اداری چین",
+   "flag": "🇭🇰",
+   "currency": "HKD"
+  },
+  {
+   "code": "HN",
+   "name": "Honduras",
+   "nameFa": "هندوراس",
+   "flag": "🇭🇳",
+   "currency": "HNL"
+  },
+  {
+   "code": "HR",
+   "name": "Croatia",
+   "nameFa": "کرواسی",
+   "flag": "🇭🇷",
+   "currency": "EUR"
+  },
+  {
+   "code": "HT",
+   "name": "Haiti",
+   "nameFa": "هائیتی",
+   "flag": "🇭🇹",
+   "currency": "HTG"
+  },
+  {
+   "code": "HU",
+   "name": "Hungary",
+   "nameFa": "مجارستان",
+   "flag": "🇭🇺",
+   "currency": "HUF"
+  },
+  {
+   "code": "ID",
+   "name": "Indonesia",
+   "nameFa": "اندونزی",
+   "flag": "🇮🇩",
+   "currency": "IDR"
+  },
+  {
+   "code": "IE",
+   "name": "Ireland",
+   "nameFa": "ایرلند",
+   "flag": "🇮🇪",
+   "currency": "EUR"
+  },
+  {
+   "code": "IL",
+   "name": "Israel",
+   "nameFa": "اسرائیل",
+   "flag": "🇮🇱",
+   "currency": "ILS"
+  },
+  {
+   "code": "IM",
+   "name": "Isle of Man",
+   "nameFa": "جزیرهٔ من",
+   "flag": "🇮🇲",
+   "currency": "GBP"
+  },
+  {
+   "code": "IN",
+   "name": "India",
+   "nameFa": "هند",
+   "flag": "🇮🇳",
+   "currency": "INR"
+  },
+  {
+   "code": "IO",
+   "name": "British Indian Ocean Territory",
+   "nameFa": "قلمرو بریتانیا در اقیانوس هند",
+   "flag": "🇮🇴",
+   "currency": "USD"
+  },
+  {
+   "code": "IQ",
+   "name": "Iraq",
+   "nameFa": "عراق",
+   "flag": "🇮🇶",
+   "currency": "IQD"
+  },
+  {
+   "code": "IR",
+   "name": "Iran",
+   "nameFa": "ایران",
+   "flag": "🇮🇷",
+   "currency": "IRR"
+  },
+  {
+   "code": "IS",
+   "name": "Iceland",
+   "nameFa": "ایسلند",
+   "flag": "🇮🇸",
+   "currency": "ISK"
+  },
+  {
+   "code": "IT",
+   "name": "Italy",
+   "nameFa": "ایتالیا",
+   "flag": "🇮🇹",
+   "currency": "EUR"
+  },
+  {
+   "code": "JE",
+   "name": "Jersey",
+   "nameFa": "جرزی",
+   "flag": "🇯🇪",
+   "currency": "GBP"
+  },
+  {
+   "code": "JM",
+   "name": "Jamaica",
+   "nameFa": "جامائیکا",
+   "flag": "🇯🇲",
+   "currency": "JMD"
+  },
+  {
+   "code": "JO",
+   "name": "Jordan",
+   "nameFa": "اردن",
+   "flag": "🇯🇴",
+   "currency": "JOD"
+  },
+  {
+   "code": "JP",
+   "name": "Japan",
+   "nameFa": "ژاپن",
+   "flag": "🇯🇵",
+   "currency": "JPY"
+  },
+  {
+   "code": "KE",
+   "name": "Kenya",
+   "nameFa": "کنیا",
+   "flag": "🇰🇪",
+   "currency": "KES"
+  },
+  {
+   "code": "KG",
+   "name": "Kyrgyzstan",
+   "nameFa": "قرقیزستان",
+   "flag": "🇰🇬",
+   "currency": "KGS"
+  },
+  {
+   "code": "KH",
+   "name": "Cambodia",
+   "nameFa": "کامبوج",
+   "flag": "🇰🇭",
+   "currency": "KHR"
+  },
+  {
+   "code": "KI",
+   "name": "Kiribati",
+   "nameFa": "کیریباتی",
+   "flag": "🇰🇮",
+   "currency": "AUD"
+  },
+  {
+   "code": "KM",
+   "name": "Comoros",
+   "nameFa": "کومور",
+   "flag": "🇰🇲",
+   "currency": "KMF"
+  },
+  {
+   "code": "KN",
+   "name": "St. Kitts & Nevis",
+   "nameFa": "سنت کیتس و نویس",
+   "flag": "🇰🇳",
+   "currency": "XCD"
+  },
+  {
+   "code": "KP",
+   "name": "North Korea",
+   "nameFa": "کرهٔ شمالی",
+   "flag": "🇰🇵",
+   "currency": "KPW"
+  },
+  {
+   "code": "KR",
+   "name": "South Korea",
+   "nameFa": "کرهٔ جنوبی",
+   "flag": "🇰🇷",
+   "currency": "KRW"
+  },
+  {
+   "code": "KW",
+   "name": "Kuwait",
+   "nameFa": "کویت",
+   "flag": "🇰🇼",
+   "currency": "KWD"
+  },
+  {
+   "code": "KY",
+   "name": "Cayman Islands",
+   "nameFa": "جزایر کِیمن",
+   "flag": "🇰🇾",
+   "currency": "KYD"
+  },
+  {
+   "code": "KZ",
+   "name": "Kazakhstan",
+   "nameFa": "قزاقستان",
+   "flag": "🇰🇿",
+   "currency": "KZT"
+  },
+  {
+   "code": "LA",
+   "name": "Laos",
+   "nameFa": "لائوس",
+   "flag": "🇱🇦",
+   "currency": "LAK"
+  },
+  {
+   "code": "LB",
+   "name": "Lebanon",
+   "nameFa": "لبنان",
+   "flag": "🇱🇧",
+   "currency": "LBP"
+  },
+  {
+   "code": "LC",
+   "name": "St. Lucia",
+   "nameFa": "سنت لوسیا",
+   "flag": "🇱🇨",
+   "currency": "XCD"
+  },
+  {
+   "code": "LI",
+   "name": "Liechtenstein",
+   "nameFa": "لیختن‌اشتاین",
+   "flag": "🇱🇮",
+   "currency": "CHF"
+  },
+  {
+   "code": "LK",
+   "name": "Sri Lanka",
+   "nameFa": "سری‌لانکا",
+   "flag": "🇱🇰",
+   "currency": "LKR"
+  },
+  {
+   "code": "LR",
+   "name": "Liberia",
+   "nameFa": "لیبریا",
+   "flag": "🇱🇷",
+   "currency": "LRD"
+  },
+  {
+   "code": "LS",
+   "name": "Lesotho",
+   "nameFa": "لسوتو",
+   "flag": "🇱🇸",
+   "currency": "ZAR"
+  },
+  {
+   "code": "LT",
+   "name": "Lithuania",
+   "nameFa": "لیتوانی",
+   "flag": "🇱🇹",
+   "currency": "EUR"
+  },
+  {
+   "code": "LU",
+   "name": "Luxembourg",
+   "nameFa": "لوکزامبورگ",
+   "flag": "🇱🇺",
+   "currency": "EUR"
+  },
+  {
+   "code": "LV",
+   "name": "Latvia",
+   "nameFa": "لتونی",
+   "flag": "🇱🇻",
+   "currency": "EUR"
+  },
+  {
+   "code": "LY",
+   "name": "Libya",
+   "nameFa": "لیبی",
+   "flag": "🇱🇾",
+   "currency": "LYD"
+  },
+  {
+   "code": "MA",
+   "name": "Morocco",
+   "nameFa": "مراکش",
+   "flag": "🇲🇦",
+   "currency": "MAD"
+  },
+  {
+   "code": "MC",
+   "name": "Monaco",
+   "nameFa": "موناکو",
+   "flag": "🇲🇨",
+   "currency": "EUR"
+  },
+  {
+   "code": "MD",
+   "name": "Moldova",
+   "nameFa": "مولداوی",
+   "flag": "🇲🇩",
+   "currency": "MDL"
+  },
+  {
+   "code": "ME",
+   "name": "Montenegro",
+   "nameFa": "مونته‌نگرو",
+   "flag": "🇲🇪",
+   "currency": "EUR"
+  },
+  {
+   "code": "MF",
+   "name": "St. Martin",
+   "nameFa": "سنت مارتین",
+   "flag": "🇲🇫",
+   "currency": "EUR"
+  },
+  {
+   "code": "MG",
+   "name": "Madagascar",
+   "nameFa": "ماداگاسکار",
+   "flag": "🇲🇬",
+   "currency": "MGA"
+  },
+  {
+   "code": "MH",
+   "name": "Marshall Islands",
+   "nameFa": "جزایر مارشال",
+   "flag": "🇲🇭",
+   "currency": "USD"
+  },
+  {
+   "code": "MK",
+   "name": "North Macedonia",
+   "nameFa": "مقدونیهٔ شمالی",
+   "flag": "🇲🇰",
+   "currency": "MKD"
+  },
+  {
+   "code": "ML",
+   "name": "Mali",
+   "nameFa": "مالی",
+   "flag": "🇲🇱",
+   "currency": "XOF"
+  },
+  {
+   "code": "MM",
+   "name": "Myanmar (Burma)",
+   "nameFa": "میانمار (برمه)",
+   "flag": "🇲🇲",
+   "currency": "MMK"
+  },
+  {
+   "code": "MN",
+   "name": "Mongolia",
+   "nameFa": "مغولستان",
+   "flag": "🇲🇳",
+   "currency": "MNT"
+  },
+  {
+   "code": "MO",
+   "name": "Macao SAR China",
+   "nameFa": "ماکائو، منطقهٔ ویژهٔ اداری چین",
+   "flag": "🇲🇴",
+   "currency": "MOP"
+  },
+  {
+   "code": "MP",
+   "name": "Northern Mariana Islands",
+   "nameFa": "جزایر ماریانای شمالی",
+   "flag": "🇲🇵",
+   "currency": "USD"
+  },
+  {
+   "code": "MQ",
+   "name": "Martinique",
+   "nameFa": "مارتینیک",
+   "flag": "🇲🇶",
+   "currency": "EUR"
+  },
+  {
+   "code": "MR",
+   "name": "Mauritania",
+   "nameFa": "موریتانی",
+   "flag": "🇲🇷",
+   "currency": "MRU"
+  },
+  {
+   "code": "MS",
+   "name": "Montserrat",
+   "nameFa": "مونت‌سرات",
+   "flag": "🇲🇸",
+   "currency": "XCD"
+  },
+  {
+   "code": "MT",
+   "name": "Malta",
+   "nameFa": "مالت",
+   "flag": "🇲🇹",
+   "currency": "EUR"
+  },
+  {
+   "code": "MU",
+   "name": "Mauritius",
+   "nameFa": "موریس",
+   "flag": "🇲🇺",
+   "currency": "MUR"
+  },
+  {
+   "code": "MV",
+   "name": "Maldives",
+   "nameFa": "مالدیو",
+   "flag": "🇲🇻",
+   "currency": "MVR"
+  },
+  {
+   "code": "MW",
+   "name": "Malawi",
+   "nameFa": "مالاوی",
+   "flag": "🇲🇼",
+   "currency": "MWK"
+  },
+  {
+   "code": "MX",
+   "name": "Mexico",
+   "nameFa": "مکزیک",
+   "flag": "🇲🇽",
+   "currency": "MXN"
+  },
+  {
+   "code": "MY",
+   "name": "Malaysia",
+   "nameFa": "مالزی",
+   "flag": "🇲🇾",
+   "currency": "MYR"
+  },
+  {
+   "code": "MZ",
+   "name": "Mozambique",
+   "nameFa": "موزامبیک",
+   "flag": "🇲🇿",
+   "currency": "MZN"
+  },
+  {
+   "code": "NA",
+   "name": "Namibia",
+   "nameFa": "نامیبیا",
+   "flag": "🇳🇦",
+   "currency": "ZAR"
+  },
+  {
+   "code": "NC",
+   "name": "New Caledonia",
+   "nameFa": "کالدونیای جدید",
+   "flag": "🇳🇨",
+   "currency": "XPF"
+  },
+  {
+   "code": "NE",
+   "name": "Niger",
+   "nameFa": "نیجر",
+   "flag": "🇳🇪",
+   "currency": "XOF"
+  },
+  {
+   "code": "NF",
+   "name": "Norfolk Island",
+   "nameFa": "جزیرهٔ نورفولک",
+   "flag": "🇳🇫",
+   "currency": "AUD"
+  },
+  {
+   "code": "NG",
+   "name": "Nigeria",
+   "nameFa": "نیجریه",
+   "flag": "🇳🇬",
+   "currency": "NGN"
+  },
+  {
+   "code": "NI",
+   "name": "Nicaragua",
+   "nameFa": "نیکاراگوئه",
+   "flag": "🇳🇮",
+   "currency": "NIO"
+  },
+  {
+   "code": "NL",
+   "name": "Netherlands",
+   "nameFa": "هلند",
+   "flag": "🇳🇱",
+   "currency": "EUR"
+  },
+  {
+   "code": "NO",
+   "name": "Norway",
+   "nameFa": "نروژ",
+   "flag": "🇳🇴",
+   "currency": "NOK"
+  },
+  {
+   "code": "NP",
+   "name": "Nepal",
+   "nameFa": "نپال",
+   "flag": "🇳🇵",
+   "currency": "NPR"
+  },
+  {
+   "code": "NR",
+   "name": "Nauru",
+   "nameFa": "نائورو",
+   "flag": "🇳🇷",
+   "currency": "AUD"
+  },
+  {
+   "code": "NU",
+   "name": "Niue",
+   "nameFa": "نیوئه",
+   "flag": "🇳🇺",
+   "currency": "NZD"
+  },
+  {
+   "code": "NZ",
+   "name": "New Zealand",
+   "nameFa": "نیوزیلند",
+   "flag": "🇳🇿",
+   "currency": "NZD"
+  },
+  {
+   "code": "OM",
+   "name": "Oman",
+   "nameFa": "عمان",
+   "flag": "🇴🇲",
+   "currency": "OMR"
+  },
+  {
+   "code": "PA",
+   "name": "Panama",
+   "nameFa": "پاناما",
+   "flag": "🇵🇦",
+   "currency": "PAB"
+  },
+  {
+   "code": "PE",
+   "name": "Peru",
+   "nameFa": "پرو",
+   "flag": "🇵🇪",
+   "currency": "PEN"
+  },
+  {
+   "code": "PF",
+   "name": "French Polynesia",
+   "nameFa": "پلی‌نزی فرانسه",
+   "flag": "🇵🇫",
+   "currency": "XPF"
+  },
+  {
+   "code": "PG",
+   "name": "Papua New Guinea",
+   "nameFa": "پاپوا گینهٔ نو",
+   "flag": "🇵🇬",
+   "currency": "PGK"
+  },
+  {
+   "code": "PH",
+   "name": "Philippines",
+   "nameFa": "فیلیپین",
+   "flag": "🇵🇭",
+   "currency": "PHP"
+  },
+  {
+   "code": "PK",
+   "name": "Pakistan",
+   "nameFa": "پاکستان",
+   "flag": "🇵🇰",
+   "currency": "PKR"
+  },
+  {
+   "code": "PL",
+   "name": "Poland",
+   "nameFa": "لهستان",
+   "flag": "🇵🇱",
+   "currency": "PLN"
+  },
+  {
+   "code": "PM",
+   "name": "St. Pierre & Miquelon",
+   "nameFa": "سن پیر و میکلن",
+   "flag": "🇵🇲",
+   "currency": "EUR"
+  },
+  {
+   "code": "PN",
+   "name": "Pitcairn Islands",
+   "nameFa": "جزایر پیت‌کرن",
+   "flag": "🇵🇳",
+   "currency": "NZD"
+  },
+  {
+   "code": "PR",
+   "name": "Puerto Rico",
+   "nameFa": "پورتوریکو",
+   "flag": "🇵🇷",
+   "currency": "USD"
+  },
+  {
+   "code": "PS",
+   "name": "Palestinian Territories",
+   "nameFa": "سرزمین‌های فلسطینی",
+   "flag": "🇵🇸",
+   "currency": "ILS"
+  },
+  {
+   "code": "PT",
+   "name": "Portugal",
+   "nameFa": "پرتغال",
+   "flag": "🇵🇹",
+   "currency": "EUR"
+  },
+  {
+   "code": "PW",
+   "name": "Palau",
+   "nameFa": "پالائو",
+   "flag": "🇵🇼",
+   "currency": "USD"
+  },
+  {
+   "code": "PY",
+   "name": "Paraguay",
+   "nameFa": "پاراگوئه",
+   "flag": "🇵🇾",
+   "currency": "PYG"
+  },
+  {
+   "code": "QA",
+   "name": "Qatar",
+   "nameFa": "قطر",
+   "flag": "🇶🇦",
+   "currency": "QAR"
+  },
+  {
+   "code": "RE",
+   "name": "Réunion",
+   "nameFa": "رئونیون",
+   "flag": "🇷🇪",
+   "currency": "EUR"
+  },
+  {
+   "code": "RO",
+   "name": "Romania",
+   "nameFa": "رومانی",
+   "flag": "🇷🇴",
+   "currency": "RON"
+  },
+  {
+   "code": "RS",
+   "name": "Serbia",
+   "nameFa": "صربستان",
+   "flag": "🇷🇸",
+   "currency": "RSD"
+  },
+  {
+   "code": "RU",
+   "name": "Russia",
+   "nameFa": "روسیه",
+   "flag": "🇷🇺",
+   "currency": "RUB"
+  },
+  {
+   "code": "RW",
+   "name": "Rwanda",
+   "nameFa": "رواندا",
+   "flag": "🇷🇼",
+   "currency": "RWF"
+  },
+  {
+   "code": "SA",
+   "name": "Saudi Arabia",
+   "nameFa": "عربستان سعودی",
+   "flag": "🇸🇦",
+   "currency": "SAR"
+  },
+  {
+   "code": "SB",
+   "name": "Solomon Islands",
+   "nameFa": "جزایر سلیمان",
+   "flag": "🇸🇧",
+   "currency": "SBD"
+  },
+  {
+   "code": "SC",
+   "name": "Seychelles",
+   "nameFa": "سیشل",
+   "flag": "🇸🇨",
+   "currency": "SCR"
+  },
+  {
+   "code": "SD",
+   "name": "Sudan",
+   "nameFa": "سودان",
+   "flag": "🇸🇩",
+   "currency": "SDG"
+  },
+  {
+   "code": "SE",
+   "name": "Sweden",
+   "nameFa": "سوئد",
+   "flag": "🇸🇪",
+   "currency": "SEK"
+  },
+  {
+   "code": "SG",
+   "name": "Singapore",
+   "nameFa": "سنگاپور",
+   "flag": "🇸🇬",
+   "currency": "SGD"
+  },
+  {
+   "code": "SH",
+   "name": "St. Helena, Ascension & Tristan da Cunha",
+   "nameFa": "سنت هلن",
+   "flag": "🇸🇭",
+   "currency": "SHP"
+  },
+  {
+   "code": "SI",
+   "name": "Slovenia",
+   "nameFa": "اسلوونی",
+   "flag": "🇸🇮",
+   "currency": "EUR"
+  },
+  {
+   "code": "SJ",
+   "name": "Svalbard & Jan Mayen",
+   "nameFa": "سوالبارد و یان ماین",
+   "flag": "🇸🇯",
+   "currency": "NOK"
+  },
+  {
+   "code": "SK",
+   "name": "Slovakia",
+   "nameFa": "اسلواکی",
+   "flag": "🇸🇰",
+   "currency": "EUR"
+  },
+  {
+   "code": "SL",
+   "name": "Sierra Leone",
+   "nameFa": "سیرالئون",
+   "flag": "🇸🇱",
+   "currency": "SLE"
+  },
+  {
+   "code": "SM",
+   "name": "San Marino",
+   "nameFa": "سان‌مارینو",
+   "flag": "🇸🇲",
+   "currency": "EUR"
+  },
+  {
+   "code": "SN",
+   "name": "Senegal",
+   "nameFa": "سنگال",
+   "flag": "🇸🇳",
+   "currency": "XOF"
+  },
+  {
+   "code": "SO",
+   "name": "Somalia",
+   "nameFa": "سومالی",
+   "flag": "🇸🇴",
+   "currency": "SOS"
+  },
+  {
+   "code": "SR",
+   "name": "Suriname",
+   "nameFa": "سورینام",
+   "flag": "🇸🇷",
+   "currency": "SRD"
+  },
+  {
+   "code": "SS",
+   "name": "South Sudan",
+   "nameFa": "سودان جنوبی",
+   "flag": "🇸🇸",
+   "currency": "SSP"
+  },
+  {
+   "code": "ST",
+   "name": "São Tomé & Príncipe",
+   "nameFa": "سائوتومه و پرینسیپ",
+   "flag": "🇸🇹",
+   "currency": "STN"
+  },
+  {
+   "code": "SV",
+   "name": "El Salvador",
+   "nameFa": "السالوادور",
+   "flag": "🇸🇻",
+   "currency": "USD"
+  },
+  {
+   "code": "SX",
+   "name": "Sint Maarten",
+   "nameFa": "سنت مارتن",
+   "flag": "🇸🇽",
+   "currency": "XCG"
+  },
+  {
+   "code": "SY",
+   "name": "Syria",
+   "nameFa": "سوریه",
+   "flag": "🇸🇾",
+   "currency": "SYP"
+  },
+  {
+   "code": "SZ",
+   "name": "Eswatini",
+   "nameFa": "اسواتینی",
+   "flag": "🇸🇿",
+   "currency": "SZL"
+  },
+  {
+   "code": "TC",
+   "name": "Turks & Caicos Islands",
+   "nameFa": "جزایر تورکس و کایکوس",
+   "flag": "🇹🇨",
+   "currency": "USD"
+  },
+  {
+   "code": "TD",
+   "name": "Chad",
+   "nameFa": "چاد",
+   "flag": "🇹🇩",
+   "currency": "XAF"
+  },
+  {
+   "code": "TF",
+   "name": "French Southern and Antarctic Lands",
+   "nameFa": "سرزمین‌های جنوبی فرانسه",
+   "flag": "🇹🇫",
+   "currency": "EUR"
+  },
+  {
+   "code": "TG",
+   "name": "Togo",
+   "nameFa": "توگو",
+   "flag": "🇹🇬",
+   "currency": "XOF"
+  },
+  {
+   "code": "TH",
+   "name": "Thailand",
+   "nameFa": "تایلند",
+   "flag": "🇹🇭",
+   "currency": "THB"
+  },
+  {
+   "code": "TJ",
+   "name": "Tajikistan",
+   "nameFa": "تاجیکستان",
+   "flag": "🇹🇯",
+   "currency": "TJS"
+  },
+  {
+   "code": "TK",
+   "name": "Tokelau",
+   "nameFa": "توکلائو",
+   "flag": "🇹🇰",
+   "currency": "NZD"
+  },
+  {
+   "code": "TL",
+   "name": "Timor-Leste",
+   "nameFa": "تیمور-لسته",
+   "flag": "🇹🇱",
+   "currency": "USD"
+  },
+  {
+   "code": "TM",
+   "name": "Turkmenistan",
+   "nameFa": "ترکمنستان",
+   "flag": "🇹🇲",
+   "currency": "TMT"
+  },
+  {
+   "code": "TN",
+   "name": "Tunisia",
+   "nameFa": "تونس",
+   "flag": "🇹🇳",
+   "currency": "TND"
+  },
+  {
+   "code": "TO",
+   "name": "Tonga",
+   "nameFa": "تونگا",
+   "flag": "🇹🇴",
+   "currency": "TOP"
+  },
+  {
+   "code": "TR",
+   "name": "Türkiye",
+   "nameFa": "ترکیه",
+   "flag": "🇹🇷",
+   "currency": "TRY"
+  },
+  {
+   "code": "TT",
+   "name": "Trinidad & Tobago",
+   "nameFa": "ترینیداد و توباگو",
+   "flag": "🇹🇹",
+   "currency": "TTD"
+  },
+  {
+   "code": "TV",
+   "name": "Tuvalu",
+   "nameFa": "تووالو",
+   "flag": "🇹🇻",
+   "currency": "AUD"
+  },
+  {
+   "code": "TW",
+   "name": "Taiwan",
+   "nameFa": "تایوان",
+   "flag": "🇹🇼",
+   "currency": "TWD"
+  },
+  {
+   "code": "TZ",
+   "name": "Tanzania",
+   "nameFa": "تانزانیا",
+   "flag": "🇹🇿",
+   "currency": "TZS"
+  },
+  {
+   "code": "UA",
+   "name": "Ukraine",
+   "nameFa": "اوکراین",
+   "flag": "🇺🇦",
+   "currency": "UAH"
+  },
+  {
+   "code": "UG",
+   "name": "Uganda",
+   "nameFa": "اوگاندا",
+   "flag": "🇺🇬",
+   "currency": "UGX"
+  },
+  {
+   "code": "US",
+   "name": "United States",
+   "nameFa": "ایالات متحده",
+   "flag": "🇺🇸",
+   "currency": "USD"
+  },
+  {
+   "code": "UY",
+   "name": "Uruguay",
+   "nameFa": "اروگوئه",
+   "flag": "🇺🇾",
+   "currency": "UYU"
+  },
+  {
+   "code": "UZ",
+   "name": "Uzbekistan",
+   "nameFa": "ازبکستان",
+   "flag": "🇺🇿",
+   "currency": "UZS"
+  },
+  {
+   "code": "VA",
+   "name": "Vatican City",
+   "nameFa": "واتیکان",
+   "flag": "🇻🇦",
+   "currency": "EUR"
+  },
+  {
+   "code": "VC",
+   "name": "St. Vincent & Grenadines",
+   "nameFa": "سنت وینسنت و گرنادین",
+   "flag": "🇻🇨",
+   "currency": "XCD"
+  },
+  {
+   "code": "VE",
+   "name": "Venezuela",
+   "nameFa": "ونزوئلا",
+   "flag": "🇻🇪",
+   "currency": "VES"
+  },
+  {
+   "code": "VG",
+   "name": "British Virgin Islands",
+   "nameFa": "جزایر ویرجین بریتانیا",
+   "flag": "🇻🇬",
+   "currency": "USD"
+  },
+  {
+   "code": "VI",
+   "name": "U.S. Virgin Islands",
+   "nameFa": "جزایر ویرجین ایالات متحده",
+   "flag": "🇻🇮",
+   "currency": "USD"
+  },
+  {
+   "code": "VN",
+   "name": "Vietnam",
+   "nameFa": "ویتنام",
+   "flag": "🇻🇳",
+   "currency": "VND"
+  },
+  {
+   "code": "VU",
+   "name": "Vanuatu",
+   "nameFa": "وانواتو",
+   "flag": "🇻🇺",
+   "currency": "VUV"
+  },
+  {
+   "code": "WF",
+   "name": "Wallis & Futuna",
+   "nameFa": "والیس و فوتونا",
+   "flag": "🇼🇫",
+   "currency": "XPF"
+  },
+  {
+   "code": "WS",
+   "name": "Samoa",
+   "nameFa": "ساموآ",
+   "flag": "🇼🇸",
+   "currency": "WST"
+  },
+  {
+   "code": "XK",
+   "name": "Kosovo",
+   "nameFa": "کوزوو",
+   "flag": "🇽🇰",
+   "currency": "EUR"
+  },
+  {
+   "code": "YE",
+   "name": "Yemen",
+   "nameFa": "یمن",
+   "flag": "🇾🇪",
+   "currency": "YER"
+  },
+  {
+   "code": "YT",
+   "name": "Mayotte",
+   "nameFa": "مایوت",
+   "flag": "🇾🇹",
+   "currency": "EUR"
+  },
+  {
+   "code": "ZA",
+   "name": "South Africa",
+   "nameFa": "افریقای جنوبی",
+   "flag": "🇿🇦",
+   "currency": "ZAR"
+  },
+  {
+   "code": "ZM",
+   "name": "Zambia",
+   "nameFa": "زامبیا",
+   "flag": "🇿🇲",
+   "currency": "ZMW"
+  },
+  {
+   "code": "ZW",
+   "name": "Zimbabwe",
+   "nameFa": "زیمبابوه",
+   "flag": "🇿🇼",
+   "currency": "USD"
+  }
+ ],
+ "currencies": [
+  {
+   "code": "AED",
+   "name": "United Arab Emirates Dirham",
+   "nameFa": "درهم امارات متحدهٔ عربی",
+   "symbol": "AED",
+   "decimals": 2
+  },
+  {
+   "code": "AFN",
+   "name": "Afghan Afghani",
+   "nameFa": "افغانی افغانستان",
+   "symbol": "AFN",
+   "decimals": 0
+  },
+  {
+   "code": "ALL",
+   "name": "Albanian Lek",
+   "nameFa": "لک آلبانی",
+   "symbol": "ALL",
+   "decimals": 0
+  },
+  {
+   "code": "AMD",
+   "name": "Armenian Dram",
+   "nameFa": "درام ارمنستان",
+   "symbol": "AMD",
+   "decimals": 2
+  },
+  {
+   "code": "AOA",
+   "name": "Angolan Kwanza",
+   "nameFa": "کوانزای آنگولا",
+   "symbol": "AOA",
+   "decimals": 2
+  },
+  {
+   "code": "ARS",
+   "name": "Argentine Peso",
+   "nameFa": "پزوی آرژانتین",
+   "symbol": "ARS",
+   "decimals": 2
+  },
+  {
+   "code": "AUD",
+   "name": "Australian Dollar",
+   "nameFa": "دلار استرالیا",
+   "symbol": "A$",
+   "decimals": 2
+  },
+  {
+   "code": "AWG",
+   "name": "Aruban Florin",
+   "nameFa": "فلورین آروبا",
+   "symbol": "AWG",
+   "decimals": 2
+  },
+  {
+   "code": "AZN",
+   "name": "Azerbaijani Manat",
+   "nameFa": "منات جمهوری آذربایجان",
+   "symbol": "AZN",
+   "decimals": 2
+  },
+  {
+   "code": "BAM",
+   "name": "Bosnia-Herzegovina Convertible Mark",
+   "nameFa": "مارک تبدیل‌پذیر بوسنی و هرزگوین",
+   "symbol": "BAM",
+   "decimals": 2
+  },
+  {
+   "code": "BBD",
+   "name": "Barbadian Dollar",
+   "nameFa": "دلار باربادوس",
+   "symbol": "BBD",
+   "decimals": 2
+  },
+  {
+   "code": "BDT",
+   "name": "Bangladeshi Taka",
+   "nameFa": "تاکای بنگلادش",
+   "symbol": "BDT",
+   "decimals": 2
+  },
+  {
+   "code": "BHD",
+   "name": "Bahraini Dinar",
+   "nameFa": "دینار بحرین",
+   "symbol": "BHD",
+   "decimals": 3
+  },
+  {
+   "code": "BIF",
+   "name": "Burundian Franc",
+   "nameFa": "فرانک بوروندی",
+   "symbol": "BIF",
+   "decimals": 0
+  },
+  {
+   "code": "BMD",
+   "name": "Bermudan Dollar",
+   "nameFa": "دلار برمودا",
+   "symbol": "BMD",
+   "decimals": 2
+  },
+  {
+   "code": "BND",
+   "name": "Brunei Dollar",
+   "nameFa": "دلار برونئی",
+   "symbol": "BND",
+   "decimals": 2
+  },
+  {
+   "code": "BOB",
+   "name": "Bolivian Boliviano",
+   "nameFa": "بولیویانوی بولیوی",
+   "symbol": "BOB",
+   "decimals": 2
+  },
+  {
+   "code": "BRL",
+   "name": "Brazilian Real",
+   "nameFa": "رئال برزیل",
+   "symbol": "R$",
+   "decimals": 2
+  },
+  {
+   "code": "BSD",
+   "name": "Bahamian Dollar",
+   "nameFa": "دلار باهاما",
+   "symbol": "BSD",
+   "decimals": 2
+  },
+  {
+   "code": "BWP",
+   "name": "Botswanan Pula",
+   "nameFa": "پولای بوتسوانا",
+   "symbol": "BWP",
+   "decimals": 2
+  },
+  {
+   "code": "BYN",
+   "name": "Belarusian Ruble",
+   "nameFa": "روبل بلاروس",
+   "symbol": "BYN",
+   "decimals": 2
+  },
+  {
+   "code": "BZD",
+   "name": "Belize Dollar",
+   "nameFa": "دلار بلیز",
+   "symbol": "BZD",
+   "decimals": 2
+  },
+  {
+   "code": "CAD",
+   "name": "Canadian Dollar",
+   "nameFa": "دلار کانادا",
+   "symbol": "CA$",
+   "decimals": 2
+  },
+  {
+   "code": "CDF",
+   "name": "Congolese Franc",
+   "nameFa": "فرانک کنگو",
+   "symbol": "CDF",
+   "decimals": 2
+  },
+  {
+   "code": "CHF",
+   "name": "Swiss Franc",
+   "nameFa": "فرانک سوئیس",
+   "symbol": "CHF",
+   "decimals": 2
+  },
+  {
+   "code": "CLP",
+   "name": "Chilean Peso",
+   "nameFa": "پزوی شیلی",
+   "symbol": "CLP",
+   "decimals": 0
+  },
+  {
+   "code": "CNY",
+   "name": "Chinese Yuan",
+   "nameFa": "یوآن چین",
+   "symbol": "CN¥",
+   "decimals": 2
+  },
+  {
+   "code": "COP",
+   "name": "Colombian Peso",
+   "nameFa": "پزوی کلمبیا",
+   "symbol": "COP",
+   "decimals": 0
+  },
+  {
+   "code": "CRC",
+   "name": "Costa Rican Colón",
+   "nameFa": "کولون کاستاریکا",
+   "symbol": "CRC",
+   "decimals": 2
+  },
+  {
+   "code": "CUP",
+   "name": "Cuban Peso",
+   "nameFa": "پزوی کوبا",
+   "symbol": "CUP",
+   "decimals": 2
+  },
+  {
+   "code": "CVE",
+   "name": "Cape Verdean Escudo",
+   "nameFa": "اسکودوی کیپ‌ورد",
+   "symbol": "CVE",
+   "decimals": 2
+  },
+  {
+   "code": "CZK",
+   "name": "Czech Koruna",
+   "nameFa": "کورونای جمهوری چک",
+   "symbol": "CZK",
+   "decimals": 2
+  },
+  {
+   "code": "DJF",
+   "name": "Djiboutian Franc",
+   "nameFa": "فرانک جیبوتی",
+   "symbol": "DJF",
+   "decimals": 0
+  },
+  {
+   "code": "DKK",
+   "name": "Danish Krone",
+   "nameFa": "کرون دانمارک",
+   "symbol": "DKK",
+   "decimals": 2
+  },
+  {
+   "code": "DOP",
+   "name": "Dominican Peso",
+   "nameFa": "پزوی جمهوری دومینیکن",
+   "symbol": "DOP",
+   "decimals": 2
+  },
+  {
+   "code": "DZD",
+   "name": "Algerian Dinar",
+   "nameFa": "دینار الجزایر",
+   "symbol": "DZD",
+   "decimals": 2
+  },
+  {
+   "code": "EGP",
+   "name": "Egyptian Pound",
+   "nameFa": "پوند مصر",
+   "symbol": "EGP",
+   "decimals": 2
+  },
+  {
+   "code": "ERN",
+   "name": "Eritrean Nakfa",
+   "nameFa": "ناکفای اریتره",
+   "symbol": "ERN",
+   "decimals": 2
+  },
+  {
+   "code": "ETB",
+   "name": "Ethiopian Birr",
+   "nameFa": "بیر اتیوپی",
+   "symbol": "ETB",
+   "decimals": 2
+  },
+  {
+   "code": "EUR",
+   "name": "Euro",
+   "nameFa": "یورو",
+   "symbol": "€",
+   "decimals": 2
+  },
+  {
+   "code": "FJD",
+   "name": "Fijian Dollar",
+   "nameFa": "دلار فیجی",
+   "symbol": "FJD",
+   "decimals": 2
+  },
+  {
+   "code": "FKP",
+   "name": "Falkland Islands Pound",
+   "nameFa": "پوند جزایر فالکلند",
+   "symbol": "FKP",
+   "decimals": 2
+  },
+  {
+   "code": "GBP",
+   "name": "British Pound",
+   "nameFa": "پوند بریتانیا",
+   "symbol": "£",
+   "decimals": 2
+  },
+  {
+   "code": "GEL",
+   "name": "Georgian Lari",
+   "nameFa": "لاری گرجستان",
+   "symbol": "GEL",
+   "decimals": 2
+  },
+  {
+   "code": "GHS",
+   "name": "Ghanaian Cedi",
+   "nameFa": "سدی غنا",
+   "symbol": "GHS",
+   "decimals": 2
+  },
+  {
+   "code": "GIP",
+   "name": "Gibraltar Pound",
+   "nameFa": "پوند جبل‌الطارق",
+   "symbol": "GIP",
+   "decimals": 2
+  },
+  {
+   "code": "GMD",
+   "name": "Gambian Dalasi",
+   "nameFa": "دالاسی گامبیا",
+   "symbol": "GMD",
+   "decimals": 2
+  },
+  {
+   "code": "GNF",
+   "name": "Guinean Franc",
+   "nameFa": "فرانک گینه",
+   "symbol": "GNF",
+   "decimals": 0
+  },
+  {
+   "code": "GTQ",
+   "name": "Guatemalan Quetzal",
+   "nameFa": "کتزال گواتمالا",
+   "symbol": "GTQ",
+   "decimals": 2
+  },
+  {
+   "code": "GYD",
+   "name": "Guyanaese Dollar",
+   "nameFa": "دلار گویانا",
+   "symbol": "GYD",
+   "decimals": 2
+  },
+  {
+   "code": "HKD",
+   "name": "Hong Kong Dollar",
+   "nameFa": "دلار هنگ‌کنگ",
+   "symbol": "HK$",
+   "decimals": 2
+  },
+  {
+   "code": "HNL",
+   "name": "Honduran Lempira",
+   "nameFa": "لمپیرای هندوراس",
+   "symbol": "HNL",
+   "decimals": 2
+  },
+  {
+   "code": "HTG",
+   "name": "Haitian Gourde",
+   "nameFa": "گورد هائیتی",
+   "symbol": "HTG",
+   "decimals": 2
+  },
+  {
+   "code": "HUF",
+   "name": "Hungarian Forint",
+   "nameFa": "فورینت مجارستان",
+   "symbol": "HUF",
+   "decimals": 0
+  },
+  {
+   "code": "IDR",
+   "name": "Indonesian Rupiah",
+   "nameFa": "روپیهٔ اندونزی",
+   "symbol": "IDR",
+   "decimals": 0
+  },
+  {
+   "code": "ILS",
+   "name": "Israeli New Shekel",
+   "nameFa": "شِکِل جدید اسرائیل",
+   "symbol": "₪",
+   "decimals": 2
+  },
+  {
+   "code": "INR",
+   "name": "Indian Rupee",
+   "nameFa": "روپیهٔ هند",
+   "symbol": "₹",
+   "decimals": 2
+  },
+  {
+   "code": "IQD",
+   "name": "Iraqi Dinar",
+   "nameFa": "دینار عراق",
+   "symbol": "IQD",
+   "decimals": 0
+  },
+  {
+   "code": "IRR",
+   "name": "Iranian Rial",
+   "nameFa": "ریال ایران",
+   "symbol": "IRR",
+   "decimals": 0
+  },
+  {
+   "code": "ISK",
+   "name": "Icelandic Króna",
+   "nameFa": "کرونای ایسلند",
+   "symbol": "ISK",
+   "decimals": 0
+  },
+  {
+   "code": "JMD",
+   "name": "Jamaican Dollar",
+   "nameFa": "دلار جامائیکا",
+   "symbol": "JMD",
+   "decimals": 2
+  },
+  {
+   "code": "JOD",
+   "name": "Jordanian Dinar",
+   "nameFa": "دینار اردن",
+   "symbol": "JOD",
+   "decimals": 3
+  },
+  {
+   "code": "JPY",
+   "name": "Japanese Yen",
+   "nameFa": "ین ژاپن",
+   "symbol": "¥",
+   "decimals": 0
+  },
+  {
+   "code": "KES",
+   "name": "Kenyan Shilling",
+   "nameFa": "شیلینگ کنیا",
+   "symbol": "KES",
+   "decimals": 2
+  },
+  {
+   "code": "KGS",
+   "name": "Kyrgyz Som",
+   "nameFa": "سوم قرقیزستان",
+   "symbol": "KGS",
+   "decimals": 2
+  },
+  {
+   "code": "KHR",
+   "name": "Cambodian Riel",
+   "nameFa": "ری‌یل کامبوج",
+   "symbol": "KHR",
+   "decimals": 2
+  },
+  {
+   "code": "KMF",
+   "name": "Comorian Franc",
+   "nameFa": "فرانک کومورو",
+   "symbol": "KMF",
+   "decimals": 0
+  },
+  {
+   "code": "KPW",
+   "name": "North Korean Won",
+   "nameFa": "وون کرهٔ شمالی",
+   "symbol": "KPW",
+   "decimals": 0
+  },
+  {
+   "code": "KRW",
+   "name": "South Korean Won",
+   "nameFa": "وون کرهٔ جنوبی",
+   "symbol": "₩",
+   "decimals": 0
+  },
+  {
+   "code": "KWD",
+   "name": "Kuwaiti Dinar",
+   "nameFa": "دینار کویت",
+   "symbol": "KWD",
+   "decimals": 3
+  },
+  {
+   "code": "KYD",
+   "name": "Cayman Islands Dollar",
+   "nameFa": "دلار جزایر کِیمن",
+   "symbol": "KYD",
+   "decimals": 2
+  },
+  {
+   "code": "KZT",
+   "name": "Kazakhstani Tenge",
+   "nameFa": "تنگهٔ قزاقستان",
+   "symbol": "KZT",
+   "decimals": 2
+  },
+  {
+   "code": "LAK",
+   "name": "Laotian Kip",
+   "nameFa": "کیپ لائوس",
+   "symbol": "LAK",
+   "decimals": 0
+  },
+  {
+   "code": "LBP",
+   "name": "Lebanese Pound",
+   "nameFa": "لیرهٔ لبنان",
+   "symbol": "LBP",
+   "decimals": 0
+  },
+  {
+   "code": "LKR",
+   "name": "Sri Lankan Rupee",
+   "nameFa": "روپیهٔ سری‌لانکا",
+   "symbol": "LKR",
+   "decimals": 2
+  },
+  {
+   "code": "LRD",
+   "name": "Liberian Dollar",
+   "nameFa": "دلار لیبریا",
+   "symbol": "LRD",
+   "decimals": 2
+  },
+  {
+   "code": "LYD",
+   "name": "Libyan Dinar",
+   "nameFa": "دینار لیبی",
+   "symbol": "LYD",
+   "decimals": 3
+  },
+  {
+   "code": "MAD",
+   "name": "Moroccan Dirham",
+   "nameFa": "درهم مراکش",
+   "symbol": "MAD",
+   "decimals": 2
+  },
+  {
+   "code": "MDL",
+   "name": "Moldovan Leu",
+   "nameFa": "لئوی مولداوی",
+   "symbol": "MDL",
+   "decimals": 2
+  },
+  {
+   "code": "MGA",
+   "name": "Malagasy Ariary",
+   "nameFa": "آریاری مالاگاسی",
+   "symbol": "MGA",
+   "decimals": 0
+  },
+  {
+   "code": "MKD",
+   "name": "Macedonian Denar",
+   "nameFa": "دینار مقدونیه",
+   "symbol": "MKD",
+   "decimals": 2
+  },
+  {
+   "code": "MMK",
+   "name": "Myanmar Kyat",
+   "nameFa": "کیات میانمار",
+   "symbol": "MMK",
+   "decimals": 0
+  },
+  {
+   "code": "MNT",
+   "name": "Mongolian Tugrik",
+   "nameFa": "توگریک مغولستان",
+   "symbol": "MNT",
+   "decimals": 2
+  },
+  {
+   "code": "MOP",
+   "name": "Macanese Pataca",
+   "nameFa": "پاتاکای ماکائو",
+   "symbol": "MOP",
+   "decimals": 2
+  },
+  {
+   "code": "MRU",
+   "name": "Mauritanian Ouguiya",
+   "nameFa": "اوگوئیای موریتانی",
+   "symbol": "MRU",
+   "decimals": 2
+  },
+  {
+   "code": "MUR",
+   "name": "Mauritian Rupee",
+   "nameFa": "روپیهٔ موریس",
+   "symbol": "MUR",
+   "decimals": 2
+  },
+  {
+   "code": "MVR",
+   "name": "Maldivian Rufiyaa",
+   "nameFa": "روپیهٔ مالدیو",
+   "symbol": "MVR",
+   "decimals": 2
+  },
+  {
+   "code": "MWK",
+   "name": "Malawian Kwacha",
+   "nameFa": "کواچای مالاوی",
+   "symbol": "MWK",
+   "decimals": 2
+  },
+  {
+   "code": "MXN",
+   "name": "Mexican Peso",
+   "nameFa": "پزوی مکزیک",
+   "symbol": "MX$",
+   "decimals": 2
+  },
+  {
+   "code": "MYR",
+   "name": "Malaysian Ringgit",
+   "nameFa": "رینگیت مالزی",
+   "symbol": "MYR",
+   "decimals": 2
+  },
+  {
+   "code": "MZN",
+   "name": "Mozambican Metical",
+   "nameFa": "متیکال موزامبیک",
+   "symbol": "MZN",
+   "decimals": 2
+  },
+  {
+   "code": "NGN",
+   "name": "Nigerian Naira",
+   "nameFa": "نایرای نیجریه",
+   "symbol": "NGN",
+   "decimals": 2
+  },
+  {
+   "code": "NIO",
+   "name": "Nicaraguan Córdoba",
+   "nameFa": "کوردوبای نیکاراگوئه",
+   "symbol": "NIO",
+   "decimals": 2
+  },
+  {
+   "code": "NOK",
+   "name": "Norwegian Krone",
+   "nameFa": "کرون نروژ",
+   "symbol": "NOK",
+   "decimals": 2
+  },
+  {
+   "code": "NPR",
+   "name": "Nepalese Rupee",
+   "nameFa": "روپیهٔ نپال",
+   "symbol": "NPR",
+   "decimals": 2
+  },
+  {
+   "code": "NZD",
+   "name": "New Zealand Dollar",
+   "nameFa": "دلار زلاند نو",
+   "symbol": "NZ$",
+   "decimals": 2
+  },
+  {
+   "code": "OMR",
+   "name": "Omani Rial",
+   "nameFa": "ریال عمان",
+   "symbol": "OMR",
+   "decimals": 3
+  },
+  {
+   "code": "PAB",
+   "name": "Panamanian Balboa",
+   "nameFa": "بالبوای پاناما",
+   "symbol": "PAB",
+   "decimals": 2
+  },
+  {
+   "code": "PEN",
+   "name": "Peruvian Sol",
+   "nameFa": "سول پرو",
+   "symbol": "PEN",
+   "decimals": 2
+  },
+  {
+   "code": "PGK",
+   "name": "Papua New Guinean Kina",
+   "nameFa": "کینای پاپوا گینهٔ نو",
+   "symbol": "PGK",
+   "decimals": 2
+  },
+  {
+   "code": "PHP",
+   "name": "Philippine Peso",
+   "nameFa": "پزوی فیلیپین",
+   "symbol": "₱",
+   "decimals": 2
+  },
+  {
+   "code": "PKR",
+   "name": "Pakistani Rupee",
+   "nameFa": "روپیهٔ پاکستان",
+   "symbol": "PKR",
+   "decimals": 2
+  },
+  {
+   "code": "PLN",
+   "name": "Polish Zloty",
+   "nameFa": "زلوتی لهستان",
+   "symbol": "PLN",
+   "decimals": 2
+  },
+  {
+   "code": "PYG",
+   "name": "Paraguayan Guarani",
+   "nameFa": "گوارانی پاراگوئه",
+   "symbol": "PYG",
+   "decimals": 0
+  },
+  {
+   "code": "QAR",
+   "name": "Qatari Riyal",
+   "nameFa": "ریال قطر",
+   "symbol": "QAR",
+   "decimals": 2
+  },
+  {
+   "code": "RON",
+   "name": "Romanian Leu",
+   "nameFa": "لئوی رومانی",
+   "symbol": "RON",
+   "decimals": 2
+  },
+  {
+   "code": "RSD",
+   "name": "Serbian Dinar",
+   "nameFa": "دینار صربستان",
+   "symbol": "RSD",
+   "decimals": 2
+  },
+  {
+   "code": "RUB",
+   "name": "Russian Ruble",
+   "nameFa": "روبل روسیه",
+   "symbol": "RUB",
+   "decimals": 2
+  },
+  {
+   "code": "RWF",
+   "name": "Rwandan Franc",
+   "nameFa": "فرانک رواندا",
+   "symbol": "RWF",
+   "decimals": 0
+  },
+  {
+   "code": "SAR",
+   "name": "Saudi Riyal",
+   "nameFa": "ریال سعودی",
+   "symbol": "SAR",
+   "decimals": 2
+  },
+  {
+   "code": "SBD",
+   "name": "Solomon Islands Dollar",
+   "nameFa": "دلار جزایر سلیمان",
+   "symbol": "SBD",
+   "decimals": 2
+  },
+  {
+   "code": "SCR",
+   "name": "Seychellois Rupee",
+   "nameFa": "روپیهٔ سیشل",
+   "symbol": "SCR",
+   "decimals": 2
+  },
+  {
+   "code": "SDG",
+   "name": "Sudanese Pound",
+   "nameFa": "پوند سودان",
+   "symbol": "SDG",
+   "decimals": 2
+  },
+  {
+   "code": "SEK",
+   "name": "Swedish Krona",
+   "nameFa": "کرون سوئد",
+   "symbol": "SEK",
+   "decimals": 2
+  },
+  {
+   "code": "SGD",
+   "name": "Singapore Dollar",
+   "nameFa": "دلار سنگاپور",
+   "symbol": "SGD",
+   "decimals": 2
+  },
+  {
+   "code": "SHP",
+   "name": "St. Helena Pound",
+   "nameFa": "پوند سنت هلن",
+   "symbol": "SHP",
+   "decimals": 2
+  },
+  {
+   "code": "SLE",
+   "name": "Sierra Leonean Leone",
+   "nameFa": "لئون سیرالئون",
+   "symbol": "SLE",
+   "decimals": 2
+  },
+  {
+   "code": "SOS",
+   "name": "Somali Shilling",
+   "nameFa": "شیلینگ سومالی",
+   "symbol": "SOS",
+   "decimals": 0
+  },
+  {
+   "code": "SRD",
+   "name": "Surinamese Dollar",
+   "nameFa": "دلار سورینام",
+   "symbol": "SRD",
+   "decimals": 2
+  },
+  {
+   "code": "SSP",
+   "name": "South Sudanese Pound",
+   "nameFa": "پوند سودان جنوبی",
+   "symbol": "SSP",
+   "decimals": 2
+  },
+  {
+   "code": "STN",
+   "name": "São Tomé & Príncipe Dobra",
+   "nameFa": "دوبرای سائوتومه و پرنسیپ",
+   "symbol": "STN",
+   "decimals": 2
+  },
+  {
+   "code": "SYP",
+   "name": "Syrian Pound",
+   "nameFa": "لیرهٔ سوریه",
+   "symbol": "SYP",
+   "decimals": 0
+  },
+  {
+   "code": "SZL",
+   "name": "Swazi Lilangeni",
+   "nameFa": "لیلانگنی سوازیلند",
+   "symbol": "SZL",
+   "decimals": 2
+  },
+  {
+   "code": "THB",
+   "name": "Thai Baht",
+   "nameFa": "بات تایلند",
+   "symbol": "THB",
+   "decimals": 2
+  },
+  {
+   "code": "TJS",
+   "name": "Tajikistani Somoni",
+   "nameFa": "سامانی تاجیکستان",
+   "symbol": "TJS",
+   "decimals": 2
+  },
+  {
+   "code": "TMT",
+   "name": "Turkmenistani Manat",
+   "nameFa": "منات ترکمنستان",
+   "symbol": "TMT",
+   "decimals": 2
+  },
+  {
+   "code": "TND",
+   "name": "Tunisian Dinar",
+   "nameFa": "دینار تونس",
+   "symbol": "TND",
+   "decimals": 3
+  },
+  {
+   "code": "TOP",
+   "name": "Tongan Paʻanga",
+   "nameFa": "پاآنگای تونگا",
+   "symbol": "TOP",
+   "decimals": 2
+  },
+  {
+   "code": "TRY",
+   "name": "Turkish Lira",
+   "nameFa": "لیرهٔ ترکیه",
+   "symbol": "TRY",
+   "decimals": 2
+  },
+  {
+   "code": "TTD",
+   "name": "Trinidad & Tobago Dollar",
+   "nameFa": "دلار ترینیداد و توباگو",
+   "symbol": "TTD",
+   "decimals": 2
+  },
+  {
+   "code": "TWD",
+   "name": "New Taiwan Dollar",
+   "nameFa": "دلار جدید تایوان",
+   "symbol": "NT$",
+   "decimals": 2
+  },
+  {
+   "code": "TZS",
+   "name": "Tanzanian Shilling",
+   "nameFa": "شیلینگ تانزانیا",
+   "symbol": "TZS",
+   "decimals": 2
+  },
+  {
+   "code": "UAH",
+   "name": "Ukrainian Hryvnia",
+   "nameFa": "هریونیای اوکراین",
+   "symbol": "UAH",
+   "decimals": 2
+  },
+  {
+   "code": "UGX",
+   "name": "Ugandan Shilling",
+   "nameFa": "شیلینگ اوگاندا",
+   "symbol": "UGX",
+   "decimals": 0
+  },
+  {
+   "code": "USD",
+   "name": "US Dollar",
+   "nameFa": "دلار آمریکا",
+   "symbol": "$",
+   "decimals": 2
+  },
+  {
+   "code": "UYU",
+   "name": "Uruguayan Peso",
+   "nameFa": "پزوی اوروگوئه",
+   "symbol": "UYU",
+   "decimals": 2
+  },
+  {
+   "code": "UZS",
+   "name": "Uzbekistani Som",
+   "nameFa": "سوم ازبکستان",
+   "symbol": "UZS",
+   "decimals": 2
+  },
+  {
+   "code": "VES",
+   "name": "Venezuelan Bolívar",
+   "nameFa": "بولیوار ونزوئلا",
+   "symbol": "VES",
+   "decimals": 2
+  },
+  {
+   "code": "VND",
+   "name": "Vietnamese Dong",
+   "nameFa": "دانگ ویتنام",
+   "symbol": "₫",
+   "decimals": 0
+  },
+  {
+   "code": "VUV",
+   "name": "Vanuatu Vatu",
+   "nameFa": "واتوی وانوواتو",
+   "symbol": "VUV",
+   "decimals": 0
+  },
+  {
+   "code": "WST",
+   "name": "Samoan Tala",
+   "nameFa": "تالای ساموا",
+   "symbol": "WST",
+   "decimals": 2
+  },
+  {
+   "code": "XAF",
+   "name": "Central African CFA Franc",
+   "nameFa": "فرانک CFA مرکز افریقا",
+   "symbol": "FCFA",
+   "decimals": 0
+  },
+  {
+   "code": "XCD",
+   "name": "East Caribbean Dollar",
+   "nameFa": "دلار شرق کارائیب",
+   "symbol": "EC$",
+   "decimals": 2
+  },
+  {
+   "code": "XCG",
+   "name": "Caribbean guilder",
+   "nameFa": "گیلدر کارائیب",
+   "symbol": "Cg.",
+   "decimals": 2
+  },
+  {
+   "code": "XOF",
+   "name": "West African CFA Franc",
+   "nameFa": "فرانک CFA غرب افریقا",
+   "symbol": "F CFA",
+   "decimals": 0
+  },
+  {
+   "code": "XPF",
+   "name": "CFP Franc",
+   "nameFa": "فرانک اقیانوسیه",
+   "symbol": "CFPF",
+   "decimals": 0
+  },
+  {
+   "code": "YER",
+   "name": "Yemeni Rial",
+   "nameFa": "ریال یمن",
+   "symbol": "YER",
+   "decimals": 0
+  },
+  {
+   "code": "ZAR",
+   "name": "South African Rand",
+   "nameFa": "راند افریقای جنوبی",
+   "symbol": "ZAR",
+   "decimals": 2
+  },
+  {
+   "code": "ZMW",
+   "name": "Zambian Kwacha",
+   "nameFa": "کواچای زامبیا",
+   "symbol": "ZMW",
+   "decimals": 2
+  }
+ ]
+}
