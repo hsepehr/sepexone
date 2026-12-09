@@ -8,6 +8,7 @@ import {
   Briefcase,
   SlidersHorizontal,
   BarChart3,
+  Users,
 } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
@@ -113,6 +114,10 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
                 </button>
               );
             })}
+            {/* P2P is its own app (/p2p), so it is a plain link */}
+            <a href="/p2p" className="py-1.5 whitespace-nowrap shrink-0 transition-colors border-b-2 text-slate-400 border-transparent hover:text-slate-100">
+              {language === 'fa' ? 'پی‌تو‌پی' : 'P2P'}
+            </a>
           </nav>
 
           {/* Zone 3: page controls (Futures puts its wallet / network / scan buttons here on phones),
@@ -166,7 +171,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
         aria-label="Mobile Navigation"
         data-mobile-nav
         className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-slate-800 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid ${
-          navItems.length >= 7 ? 'grid-cols-7' : navItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'
+          navItems.length + 1 >= 8 ? 'grid-cols-8' : navItems.length + 1 === 7 ? 'grid-cols-7' : navItems.length + 1 === 6 ? 'grid-cols-6' : 'grid-cols-5'
         } gap-0.5`}
       >
         {navItems.map((item) => {
@@ -186,6 +191,13 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
             </button>
           );
         })}
+        <a
+          href="/p2p"
+          className="min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 py-1 text-[10px] leading-tight font-medium rounded-lg text-slate-400 hover:text-slate-200"
+        >
+          <Users className="w-4 h-4 shrink-0" />
+          <span className="truncate max-w-full">{language === 'fa' ? 'پی‌تو‌پی' : 'P2P'}</span>
+        </a>
       </nav>
     </>
   );
