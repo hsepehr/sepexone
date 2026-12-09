@@ -92,7 +92,7 @@ const T = {
     sending: 'سواپ را در کیف پول تأیید کنید...',
     sent: 'تراکنش ارسال شد. انتقال بین شبکه‌ها در حال انجام است؛ وضعیت را پایین ببینید.',
     history: 'سواپ‌های بین‌شبکه‌ای اخیر',
-    footer: 'غیرحضانتی · مسیر و پل توسط 0x',
+    footer: 'غیرحضانتی · کلیدها نزد شماست',
     minutes: (m: number) => (m < 1 ? 'کمتر از ۱ دقیقه' : `حدود ${m} دقیقه`),
     st: {
       origin_tx_pending: 'در انتظار تأیید شبکه مبدا',
@@ -135,7 +135,7 @@ const T = {
     sending: 'Confirm the swap in your wallet...',
     sent: 'Transaction sent. The bridge is moving your funds; follow the status below.',
     history: 'Recent cross-chain swaps',
-    footer: 'Non-custodial · Routes and bridges by 0x',
+    footer: 'Non-custodial · Your keys, your tokens',
     minutes: (m: number) => (m < 1 ? 'under 1 min' : `about ${m} min`),
     st: {
       origin_tx_pending: 'Waiting for origin confirmation',
@@ -464,7 +464,7 @@ export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage
         buyDecimals: buyAsset.decimals,
         originTxHash: hash,
         quoteId: fresh.quoteId,
-        bridge: fresh.bridges.join(' + ') || '0x',
+        bridge: fresh.bridges.join(' + ') || '—',
         status: 'origin_tx_pending',
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -733,7 +733,7 @@ export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-400">
                   <span dir="ltr" className="truncate">
-                    {t.bridge}: {x.bridges.join(' + ') || '0x'}
+                    {t.bridge}: {x.bridges.join(' + ') || '—'}
                   </span>
                   <span className="flex items-center gap-1 shrink-0">
                     <Clock className="w-3.5 h-3.5" />
@@ -753,7 +753,7 @@ export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage
                 <Row label={t.eta} value={eta(q.estimatedTimeSeconds)} />
                 <Row
                   label={t.route}
-                  value={`${chainMeta(fromChain).short} ${sellAsset.symbol} → ${q.bridges.join(' + ') || '0x'} → ${chainMeta(toChain).short} ${buyAsset.symbol}`}
+                  value={`${chainMeta(fromChain).short} ${sellAsset.symbol} → ${q.bridges.join(' + ') || '—'} → ${chainMeta(toChain).short} ${buyAsset.symbol}`}
                 />
               </div>
             )}

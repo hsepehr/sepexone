@@ -18,6 +18,7 @@ import type { CheckDeps } from './checks.ts';
 import { addProjectMarket, liquidityView, moveLiquidity, setAllocation, setExit, setupLiquidity, switchProjectMarket } from './liquidity.ts';
 import { setUsdPriceFn } from '../spot/oracle.ts';
 import { approveListing, submitListing } from './listings.ts';
+import { listProjectOverviews } from './overview.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -211,6 +212,27 @@ describe('project liquidity', () => {
       ],
     );
     await healthy();
+  });
+
+  test('pools overview: reserve held on the exchange with USD value, market cap from supply', async () => {
+    const rows = await listProjectOverviews(pool, {
+      usd: async (a) => (a.code === 'USDT' ? 1 : a.code === 'ANTS' ? 0.0001 : null),
+      supply: async () => 1_000_000_000,
+      change: async () => 2.5,
+    });
+    const o = rows.find((x) => x.listingId === listingId);
+    assert.ok(o);
+    assert.deepEqual(
+      o.reserve.map((r) => [r.asset, r.amount, r.usd]),
+      [
+        ['ANTS', '1000000', 100],
+        ['USDT', '200', 200],
+      ],
+    );
+    assert.equal(o.reserveUsd, 300);
+    assert.equal(o.priceUsd, 0.0001);
+    assert.equal(o.marketCapUsd, 100_000);
+    assert.equal(o.change24h, 2.5);
   });
 
   test('the bot quotes the market from the project account, not the exchange bot account', async () => {

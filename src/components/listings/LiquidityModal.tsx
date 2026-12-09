@@ -122,11 +122,6 @@ export function LiquidityModal({ fa, listingId, owner, onClose }: { fa: boolean;
               {owner ? (fa ? 'مدیریت نقدینگی پروژه' : 'Manage project liquidity') : fa ? 'شفافیت نقدینگی' : 'Liquidity transparency'}
               {info && <span className="text-slate-400 font-normal">· {info.market}</span>}
             </h2>
-            <p className="text-xs text-slate-400 mt-1 leading-5">
-              {fa
-                ? 'این حساب جدا فقط مال همین پروژه است. ربات بازارساز با همین پول در اسپات می‌خرد و می‌فروشد تا کاربران همیشه بتوانند بفروشند.'
-                : "This separate account belongs to this project only. The market-maker bot buys and sells on Spot with it, so users can always sell."}
-            </p>
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-white cursor-pointer">
             <X className="w-5 h-5" />
@@ -392,14 +387,6 @@ export function LiquidityModal({ fa, listingId, owner, onClose }: { fa: boolean;
               )}
             </div>
 
-            <p className="text-[11px] leading-5 text-slate-500">
-              {fa
-                ? 'اعداد مستقیم از دفتر حساب صرافی خوانده می‌شوند. قیمت مرجع از استخر STON.fi پروژه می‌آید.'
-                : "Figures come straight from the exchange ledger. The reference price comes from the project's STON.fi pool."}{' '}
-              <a href={`https://app.ston.fi/pools/${info.poolAddress}`} target="_blank" rel="noreferrer" className="text-sky-300 hover:text-sky-200">
-                STON.fi
-              </a>
-            </p>
           </>
         )}
       </div>

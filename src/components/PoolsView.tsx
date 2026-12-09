@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRightLeft, ExternalLink, Globe, Layers, Plus, Rocket, Send, ShieldCheck, Wallet, X } from 'lucide-react';
+import { ArrowRightLeft, ExternalLink, Globe, Layers, Plus, Rocket, Send, Wallet, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
 import { t } from '../i18n/translations';
 import type { CustomPool } from '../types/exchange';
-import { checkText, fmtUsd, shortAddr } from './listings/labels';
-import { LiquidityModal, phaseText } from './listings/LiquidityModal';
+import { fmtUsd, shortAddr } from './listings/labels';
+import { LiquidityModal } from './listings/LiquidityModal';
 import { ProjectApplyModal } from './listings/ProjectApplyModal';
 
 /** An approved project (GET /api/listings). */
@@ -37,14 +37,16 @@ interface MyApplication extends ListedProject {
   createdAt: string;
 }
 
-interface StonPoolRow {
-  address: string;
-  token0_address: string;
-  token1_address: string;
-  lp_total_supply_usd?: string;
-  apy_7d?: string;
-  lp_fee?: string;
-  volume_24h_usd?: string;
+/** GET /api/listings/overview: market figures and what the project holds on the exchange. */
+interface ProjectOverview {
+  listingId: string;
+  priceUsd: number | null;
+  change24h: number | null;
+  volume24hUsd: number | null;
+  totalSupply: number | null;
+  marketCapUsd: number | null;
+  reserve: { asset: string; amount: string; usd: number | null }[];
+  reserveUsd: number | null;
 }
 
 export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => void } = {}) {
@@ -59,6 +61,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
   // projects that keep their liquidity on the exchange (listing id -> phase)
   const [liquidity, setLiquidity] = useState<Record<string, 'active' | 'sell_only' | 'exited'>>({});
   const [liqModal, setLiqModal] = useState<{ id: string; owner: boolean } | null>(null);
+  const [overview, setOverview] = useState<Record<string, ProjectOverview>>({});
 
   const loadProjects = useCallback(() => {
     fetch('/api/listings')
@@ -70,6 +73,10 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
       .then((d: { accounts?: { listingId: string; phase: 'active' | 'sell_only' | 'exited' }[] }) =>
         setLiquidity(Object.fromEntries((d.accounts || []).map((a) => [a.listingId, a.phase]))),
       )
+      .catch(() => {});
+    fetch('/api/listings/overview')
+      .then((r) => (r.ok ? r.json() : { projects: [] }))
+      .then((d: { projects?: ProjectOverview[] }) => setOverview(Object.fromEntries((d.projects || []).map((x) => [x.listingId, x]))))
       .catch(() => {});
     fetch('/api/listings/settings')
       .then((r) => (r.ok ? r.json() : null))
@@ -103,31 +110,14 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
     loadMine();
   };
 
-  const curatedCount = projects.length + customPools.length;
-
-  const [tab, setTab] = useState<'curated' | 'stonfi'>('curated');
-  const [stonPools, setStonPools] = useState<StonPoolRow[]>([]);
-  const [loadingSton, setLoadingSton] = useState(false);
-
   const [lpModalPool, setLpModalPool] = useState<{
     address: string;
     label: string;
   } | null>(null);
   const [lpStatus, setLpStatus] = useState('');
 
-  useEffect(() => {
-    setLoadingSton(true);
-    fetch('/api/swap/stonfi/pools')
-      .then((r) => r.json())
-      .then((d: { pools?: StonPoolRow[] }) => {
-        setStonPools(d.pools || []);
-      })
-      .catch(() => {})
-      .finally(() => setLoadingSton(false));
-  }, []);
-
   // Sending bare TON to a pool contract does NOT add liquidity (funds bounce or are lost).
-  // Until a proper STON.fi SDK provide-liquidity flow is built, send users to STON.fi's own UI.
+  // Until an in-app provide-liquidity flow is built, open the pool's own page.
   const handleProvideLiquidity = (e: React.FormEvent) => {
     e.preventDefault();
     if (!lpModalPool) return;
@@ -138,8 +128,8 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
     );
     setLpStatus(
       language === 'fa'
-        ? 'افزودن نقدینگی در صفحه رسمی STON.fi باز شد.'
-        : 'Opened the official STON.fi page to add liquidity safely.',
+        ? 'صفحه افزودن نقدینگی در برگه جدید باز شد.'
+        : 'The add-liquidity page opened in a new tab.',
     );
   };
 
@@ -161,30 +151,10 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
           <Rocket className="w-4 h-4" />
           {fa ? 'ثبت پروژه / لیست توکن' : 'Register your project'}
         </button>
-        <div className="flex items-center gap-1 p-1 bg-[#111827] border border-slate-800 rounded-lg">
-          <button
-            type="button"
-            onClick={() => setTab('curated')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-              tab === 'curated' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            {labels.tabCurated} ({curatedCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('stonfi')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-              tab === 'stonfi' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            {labels.tabStonfi}
-          </button>
-        </div>
         </div>
       </div>
 
-      {tab === 'curated' && mine.length > 0 && (
+      {mine.length > 0 && (
         <MyApplications
           fa={fa}
           items={mine}
@@ -194,30 +164,28 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
         />
       )}
 
-      {tab === 'curated' && projects.length > 0 && (
+      {projects.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {projects.map((p) => (
             <ProjectCard
               key={p.id}
               p={p}
               fa={fa}
-              liquidityPhase={liquidity[p.id]}
-              onLiquidity={() => setLiqModal({ id: p.id, owner: false })}
+              overview={overview[p.id]}
               onTrade={onNavigate ? () => onNavigate('spot') : undefined}
             />
           ))}
         </div>
       )}
 
-      {tab === 'curated' ? (
-        customPools.length === 0 ? (
+      {customPools.length === 0 ? (
           projects.length > 0 ? null : (
           <div className="bg-[#111827] border border-slate-800 rounded-xl p-8 text-center space-y-3">
             <Layers className="w-8 h-8 text-slate-500 mx-auto" />
             <p className="text-sm text-slate-300">
               {fa
-                ? 'هنوز پروژه‌ای لیست نشده است. اگر توکن TON دارید و استخر آن در STON.fi ساخته شده، پروژه‌تان را ثبت کنید.'
-                : 'No projects listed yet. If you have a TON token with a STON.fi pool, register your project.'}
+                ? 'هنوز پروژه‌ای لیست نشده است.'
+                : 'No projects listed yet.'}
             </p>
             <button
               type="button"
@@ -280,71 +248,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
               </div>
             ))}
           </div>
-        )
-      ) : (
-        <div className="bg-[#111827] border border-slate-800 rounded-xl overflow-hidden">
-          {loadingSton ? (
-            <div className="p-8 text-center text-xs text-slate-400">Loading STON.fi live pools...</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 text-slate-400">
-                    <th className="py-3 px-4 text-start font-medium">Pool Contract</th>
-                    <th className="py-3 px-4 text-end font-medium">{labels.tvl}</th>
-                    <th className="py-3 px-4 text-end font-medium">24h Volume</th>
-                    <th className="py-3 px-4 text-end font-medium">7d APY</th>
-                    <th className="py-3 px-4 text-end font-medium">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70 font-mono-num">
-                  {stonPools.map((p) => (
-                    <tr key={p.address} className="hover:bg-slate-900/40">
-                      <td className="py-3 px-4 text-slate-200">
-                        <a
-                          href={`https://app.ston.fi/pools/${p.address}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 hover:text-sky-400"
-                        >
-                          <span>
-                            {p.address.slice(0, 8)}...{p.address.slice(-6)}
-                          </span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </td>
-                      <td className="py-3 px-4 text-end text-white">
-                        ${Math.round(Number(p.lp_total_supply_usd || 0)).toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4 text-end text-slate-300">
-                        ${Math.round(Number(p.volume_24h_usd || 0)).toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4 text-end text-emerald-400">
-                        {p.apy_7d ? `${(Number(p.apy_7d) * 100).toFixed(2)}%` : '--'}
-                      </td>
-                      <td className="py-3 px-4 text-end">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLpStatus('');
-                            setLpModalPool({
-                              address: p.address,
-                              label: `STON Pool ${p.address.slice(0, 6)}`,
-                            });
-                          }}
-                          className="px-3 py-1.5 bg-sky-600/20 text-sky-300 border border-sky-500/40 rounded hover:bg-sky-600/30 cursor-pointer"
-                        >
-                          {labels.addLiquidity}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+        )}
 
       {applyOpen && (
         <ProjectApplyModal
@@ -434,20 +338,39 @@ function TokenIcon({ url, symbol }: { url: string | null; symbol: string }) {
   );
 }
 
+const compact = (n: number | null | undefined, usd = false) => {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '—';
+  const v = Math.abs(n);
+  const [d, suf] = v >= 1e12 ? [1e12, 'T'] : v >= 1e9 ? [1e9, 'B'] : v >= 1e6 ? [1e6, 'M'] : v >= 1e4 ? [1e3, 'K'] : [1, ''];
+  const body = suf ? (n / d).toLocaleString('en-US', { maximumFractionDigits: 2 }) + suf : usd ? fmtUsd(n).slice(1) : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return (usd ? '$' : '') + body;
+};
+const amountText = (s: string) => Number(s).toLocaleString('en-US', { maximumFractionDigits: 4 });
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-[11px] text-slate-400">{label}</div>
+      <div dir="ltr" className={`font-mono-num text-[13px] font-semibold truncate text-start rtl:text-end ${tone || 'text-white'}`}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
 function ProjectCard({
   p,
   fa,
-  liquidityPhase,
-  onLiquidity,
+  overview,
   onTrade,
 }: {
   p: ListedProject;
   fa: boolean;
-  liquidityPhase?: 'active' | 'sell_only' | 'exited';
-  onLiquidity: () => void;
+  overview?: ProjectOverview;
   onTrade?: () => void;
 }) {
   const open = p.marketStatus === 'active';
+  const ch = overview?.change24h ?? null;
   return (
     <div className="bg-[#111827] border border-slate-800 rounded-xl p-5 flex flex-col gap-4">
       <div className="flex items-start gap-3">
@@ -469,88 +392,83 @@ function ProjectCard({
         </div>
       </div>
 
-      {p.description && <p className="text-xs leading-6 text-slate-300 line-clamp-3">{p.description}</p>}
+      {overview?.priceUsd != null && (
+        <div className="flex items-baseline gap-2" dir="ltr">
+          <span className="font-mono-num text-2xl font-semibold text-white">{fmtUsd(overview.priceUsd)}</span>
+          {ch !== null && (
+            <span className={`font-mono-num text-xs font-semibold ${ch >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {ch >= 0 ? '+' : ''}
+              {ch.toFixed(2)}%
+            </span>
+          )}
+        </div>
+      )}
 
-      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800 text-xs">
-        <div>
-          <div className="text-slate-400">{fa ? 'نقدینگی STON.fi' : 'STON.fi liquidity'}</div>
-          <div className="font-mono-num text-white font-semibold">{fmtUsd(p.liquidityUsd)}</div>
-        </div>
-        <div>
-          <div className="text-slate-400">{fa ? 'قرارداد' : 'Contract'}</div>
-          <a
-            href={`https://tonviewer.com/${p.tokenAddress}`}
-            target="_blank"
-            rel="noreferrer"
-            dir="ltr"
-            className="font-mono-num text-sky-300 hover:text-sky-200 inline-flex items-center gap-1"
-          >
-            {shortAddr(p.tokenAddress)} <ExternalLink className="w-3 h-3" />
-          </a>
-        </div>
+      {p.description && <p className="text-xs leading-6 text-slate-300 line-clamp-4 whitespace-pre-line">{p.description}</p>}
+
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3 pt-3 border-t border-slate-800">
+        <Stat label={fa ? 'ارزش بازار' : 'Market cap'} value={compact(overview?.marketCapUsd, true)} />
+        <Stat label={fa ? 'حجم ۲۴ ساعته' : '24h volume'} value={compact(overview?.volume24hUsd, true)} />
+        <Stat label={fa ? 'عرضه کل' : 'Total supply'} value={overview?.totalSupply != null ? `${compact(overview.totalSupply)} ${p.symbol}` : '—'} />
+        <Stat label={fa ? 'نقدینگی' : 'Liquidity'} value={compact(overview?.reserveUsd, true)} tone="text-emerald-300" />
       </div>
 
-      {p.warnings.length > 0 && (
-        <ul className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] leading-5 text-amber-100 list-disc ps-5">
-          {p.warnings.map((w) => (
-            <li key={w}>{checkText(w, fa)}</li>
+      {overview && overview.reserve.length > 0 && (
+        <div className="pt-3 border-t border-slate-800 space-y-2">
+          <div className="text-[11px] text-slate-400">{fa ? 'ذخیره نقدینگی' : 'Liquidity reserve'}</div>
+          {overview.reserve.map((r) => (
+            <div key={r.asset} className="flex items-center justify-between gap-3 text-xs">
+              <span className="font-semibold text-slate-100">{r.asset}</span>
+              <span dir="ltr" className="font-mono-num">
+                <span className="text-slate-400">{amountText(r.amount)}</span>{' '}
+                <span className="font-semibold text-white">{fmtUsd(r.usd)}</span>
+              </span>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
-        <a href={`https://app.ston.fi/pools/${p.poolAddress}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-white">
-          <Layers className="w-3.5 h-3.5" /> STON.fi
+      <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-800 text-xs">
+        <span className="text-slate-400">{fa ? 'قرارداد' : 'Contract'}</span>
+        <a
+          href={`https://tonscan.org/jetton/${p.tokenAddress}`}
+          target="_blank"
+          rel="noreferrer"
+          dir="ltr"
+          className="font-mono-num text-sky-300 hover:text-sky-200 inline-flex items-center gap-1"
+        >
+          {shortAddr(p.tokenAddress)} <ExternalLink className="w-3 h-3" />
         </a>
-        {p.website && (
-          <a href={p.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-white">
-            <Globe className="w-3.5 h-3.5" /> {fa ? 'سایت' : 'Website'}
-          </a>
-        )}
-        {p.telegram && (
-          <a href={p.telegram} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-white">
-            <Send className="w-3.5 h-3.5" /> Telegram
-          </a>
-        )}
-        {p.twitter && (
-          <a href={p.twitter} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-white">
-            <X className="w-3.5 h-3.5" /> X
-          </a>
-        )}
       </div>
 
-      {liquidityPhase && (
-        <button
-          type="button"
-          onClick={onLiquidity}
-          className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs cursor-pointer ${
-            liquidityPhase === 'active'
-              ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200 hover:bg-emerald-500/10'
-              : 'border-amber-500/30 bg-amber-500/10 text-amber-100 hover:bg-amber-500/15'
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4" />
-            {fa ? 'نقدینگی در صرافی · شفافیت' : 'Liquidity on the exchange · transparency'}
-          </span>
-          <span className="text-[11px] opacity-80">{phaseText(liquidityPhase, fa)}</span>
-        </button>
+      {(p.website || p.telegram || p.twitter) && (
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+          {p.website && (
+            <a href={p.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-white">
+              <Globe className="w-3.5 h-3.5" /> {fa ? 'سایت' : 'Website'}
+            </a>
+          )}
+          {p.telegram && (
+            <a href={p.telegram} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-white">
+              <Send className="w-3.5 h-3.5" /> Telegram
+            </a>
+          )}
+          {p.twitter && (
+            <a href={p.twitter} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-white">
+              <X className="w-3.5 h-3.5" /> X
+            </a>
+          )}
+        </div>
       )}
-
-      <p className="text-[11px] leading-5 text-slate-500">
-        {fa
-          ? 'پروژه مستقل است و SepexOne آن را تضمین نمی‌کند. قبل از خرید خودتان بررسی کنید (DYOR).'
-          : 'Independent project, not guaranteed by SepexOne. Do your own research (DYOR).'}
-      </p>
 
       {open && onTrade && (
         <button
           type="button"
           onClick={onTrade}
-          className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
+          className="mt-auto w-full flex items-center justify-center gap-1.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
         >
           <ArrowRightLeft className="w-4 h-4" />
-          {fa ? `معامله ${p.symbol} در اسپات` : `Trade ${p.symbol} on Spot`}
+          {fa ? `معامله ${p.symbol}` : `Trade ${p.symbol}`}
         </button>
       )}
     </div>
