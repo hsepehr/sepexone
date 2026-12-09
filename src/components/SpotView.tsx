@@ -172,6 +172,10 @@ export function SpotView() {
   const [type, setType] = useState<'limit' | 'market'>('limit');
   const [price, setPrice] = useState('');
   const [qty, setQty] = useState('');
+  /** the quote-side figure the user typed (Total, e.g. 10 USDT) */
+  const [quoteIn, setQuoteIn] = useState('');
+  /** which field the user typed last; the other one is worked out from the price */
+  const [anchor, setAnchor] = useState<'base' | 'quote'>('base');
   const [preview, setPreview] = useState<{ data: Preview | null; error: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -253,6 +257,8 @@ export function SpotView() {
   useEffect(() => {
     setPrice('');
     setQty('');
+    setQuoteIn('');
+    setAnchor('base');
     setPreview(null);
     setMsg(null);
   }, [symbol]);
@@ -267,8 +273,35 @@ export function SpotView() {
   const baseBal = m ? balances[m.base] || 0n : 0n;
   const quoteBal = m ? balances[m.quote] || 0n : 0n;
   const priceUnits = m ? parseUnits(price, pdOf(m)) : null;
-  const qtyUnits = m ? parseUnits(qty, m.baseDecimals) : null;
-  const total = m && priceUnits && qtyUnits ? (priceUnits * qtyUnits) / 10n ** BigInt(pbdOf(m)) : null;
+  // Price used to link the two amount fields: the limit price, or for a market order the live price.
+  const livePrice = livePx && m && livePx.symbol === m.symbol && livePx.price ? livePx.price : (m?.price ?? null);
+  const refPrice: bigint | null =
+    type === 'limit' ? priceUnits : livePrice && BigInt(livePrice) > 0n ? BigInt(livePrice) : null;
+  const quoteUnitsIn = m ? parseUnits(quoteIn, m.quoteDecimals) : null;
+  /** base worked out from the quote amount, rounded down to the market's step */
+  const baseFromQuote = (() => {
+    if (!m || !refPrice || refPrice <= 0n || quoteUnitsIn === null) return null;
+    let b = (quoteUnitsIn * 10n ** BigInt(pbdOf(m))) / refPrice;
+    const step = BigInt(m.qtyStep);
+    if (step > 0n) b -= b % step;
+    return b;
+  })();
+  const qtyUnits = m ? (anchor === 'base' ? parseUnits(qty, m.baseDecimals) : baseFromQuote) : null;
+  const total = m && refPrice && qtyUnits !== null ? (refPrice * qtyUnits) / 10n ** BigInt(pbdOf(m)) : null;
+  /** what each field shows: the one typed as is, the other worked out */
+  const qtyShown = anchor === 'base' ? qty : m && baseFromQuote !== null && quoteIn ? toInput(baseFromQuote, m.baseDecimals) : '';
+  const quoteShown = anchor === 'quote' ? quoteIn : m && total !== null && qty ? toInput(total, m.quoteDecimals) : '';
+  /** a market buy typed in quote is sent as the exact amount to spend */
+  const sendQuote = type === 'market' && side === 'buy' && anchor === 'quote';
+  const qtyParam = m && qtyUnits !== null && qtyUnits > 0n ? toInput(qtyUnits, m.baseDecimals) : '';
+  const onBase = (v: string) => {
+    setAnchor('base');
+    setQty(v);
+  };
+  const onQuote = (v: string) => {
+    setAnchor('quote');
+    setQuoteIn(v);
+  };
 
   const reasonText = (r: string | null) =>
     r === 'band'
@@ -285,12 +318,14 @@ export function SpotView() {
 
   // Live estimate: what this order would get right now (server dry run, nothing is executed).
   useEffect(() => {
-    if (!m || !qty || (type === 'limit' && !price)) {
+    const amt = sendQuote ? quoteIn.trim() : qtyParam;
+    if (!m || !amt || (type === 'limit' && !price)) {
       setPreview(null);
       return;
     }
     const id = setTimeout(async () => {
-      const q = new URLSearchParams({ symbol: m.symbol, side, type, quantity: qty.trim() });
+      const q = new URLSearchParams({ symbol: m.symbol, side, type });
+      q.set(sendQuote ? 'quoteAmount' : 'quantity', amt);
       if (type === 'limit') q.set('price', price.trim());
       try {
         const r = await fetch(`/api/spot/preview?${q}`);
@@ -301,21 +336,24 @@ export function SpotView() {
       }
     }, 350);
     return () => clearTimeout(id);
-  }, [m?.symbol, side, type, qty, price, m]);
+  }, [m?.symbol, side, type, qtyParam, quoteIn, sendQuote, price, m]);
 
   const setPercent = (pct: number) => {
     if (!m) return;
+    if (side === 'buy' && type === 'market') {
+      // market buys spend an exact share of the quote balance (the fee is taken in the base token)
+      onQuote(toInput((quoteBal * BigInt(pct)) / 100n, m.quoteDecimals));
+      return;
+    }
     const step = BigInt(m.qtyStep);
     let base: bigint;
     if (side === 'sell') base = (baseBal * BigInt(pct)) / 100n;
     else {
-      // market buys: size against the current price with a 12% margin for the price band and fee
-      const ref = type === 'limit' ? priceUnits : m.price ? (BigInt(m.price) * 112n) / 100n : null;
-      if (!ref) return;
-      base = (((quoteBal * BigInt(pct)) / 100n) * 10n ** BigInt(pbdOf(m))) / ref;
+      if (!priceUnits) return;
+      base = (((quoteBal * BigInt(pct)) / 100n) * 10n ** BigInt(pbdOf(m))) / priceUnits;
     }
     base -= base % step;
-    setQty(toInput(base, m.baseDecimals));
+    onBase(toInput(base, m.baseDecimals));
   };
 
   const submit = async () => {
@@ -328,10 +366,14 @@ export function SpotView() {
     setMsg(null);
     try {
       const body: Record<string, string> = { symbol: m.symbol, side, type, clientOrderId: crypto.randomUUID().replace(/-/g, '') };
-      if (type === 'limit') {
-        body.price = price.trim();
-        body.quantity = qty.trim();
-      } else body.quantity = qty.trim();
+      if (type === 'limit') body.price = price.trim();
+      if (sendQuote) {
+        if (!quoteIn.trim()) throw new Error(L('مقدار را وارد کنید', 'Enter an amount'));
+        body.quoteAmount = quoteIn.trim();
+      } else {
+        if (!qtyParam) throw new Error(L('مقدار را وارد کنید', 'Enter an amount'));
+        body.quantity = qtyParam;
+      }
       const r = await authedPost<{ order: Order; trades: unknown[] }>('/api/spot/orders', body);
       if (!r.ok) throw new Error(r.data.error || 'Order failed');
       const o = r.data.order;
@@ -352,6 +394,7 @@ export function SpotView() {
                 : L('سفارش در دفتر ثبت شد', 'Order placed on the book'),
       });
       setQty('');
+      setQuoteIn('');
       setPreview(null);
       void loadMine();
       void loadMarketData();
@@ -479,10 +522,41 @@ export function SpotView() {
         ))}
       </div>
 
-      {type === 'limit' && (
+      {type === 'limit' ? (
         <Field label={`${L('قیمت', 'Price')} (${m?.quote})`} value={price} onChange={setPrice} />
+      ) : (
+        <Field
+          label={`${L('قیمت بازار', 'Market price')} (${m?.quote})`}
+          value={m && livePrice ? toInput(BigInt(livePrice), pdOf(m)) : ''}
+          readOnly
+        />
       )}
-      <Field label={`${L('مقدار', 'Amount')} (${m?.base})`} value={qty} onChange={setQty} />
+      {/* Both amounts can be typed; the other fills in from the price (like Swap). A market buy
+          typed in quote spends exactly that amount; elsewhere the figure filled in is an estimate. */}
+      {(type === 'market' && side === 'buy'
+        ? (['quote', 'base'] as const)
+        : (['base', 'quote'] as const)
+      ).map((f) =>
+        f === 'base' ? (
+          <Field
+            key="base"
+            label={L('مقدار', 'Amount')}
+            value={qtyShown}
+            onChange={onBase}
+            unit={m?.base}
+            derived={anchor !== 'base' && type === 'market'}
+          />
+        ) : (
+          <Field
+            key="quote"
+            label={L('جمع کل', 'Total')}
+            value={quoteShown}
+            onChange={onQuote}
+            unit={m?.quote}
+            derived={anchor !== 'quote' && type === 'market'}
+          />
+        ),
+      )}
 
       <div className="grid grid-cols-4 gap-1">
         {[25, 50, 75, 100].map((p) => (
@@ -501,12 +575,6 @@ export function SpotView() {
               : `${m ? formatUnits(baseBal, m.baseDecimals, qtyDp) : '-'} ${m?.base}`}
           </span>
         </div>
-        {type === 'limit' && (
-          <div className="flex justify-between">
-            <span>{L('جمع', 'Total')}</span>
-            <span>{total !== null && m ? `${formatUnits(total, m.quoteDecimals, 4)} ${m.quote}` : '-'}</span>
-          </div>
-        )}
         {m && preview?.data && BigInt(preview.data.base) > 0n && (
           <div className="space-y-1 rounded-lg bg-slate-900/70 p-2 text-slate-300">
             <div className="flex justify-between">
@@ -813,18 +881,43 @@ function Stat({ k, v, tone }: { k: string; v: string; tone?: 'up' | 'down' }) {
   );
 }
 
-function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+function Field({
+  label,
+  value,
+  onChange,
+  readOnly,
+  unit,
+  derived,
+}: {
+  label: string;
+  value: string;
+  onChange?: (v: string) => void;
+  readOnly?: boolean;
+  unit?: string;
+  /** the figure was worked out from the other field (an estimate): shown with ≈ */
+  derived?: boolean;
+}) {
   return (
     <label className="block">
       <span className="mb-1 block text-xs text-slate-400">{label}</span>
-      <input
+      <div
         dir="ltr"
-        inputMode="decimal"
-        value={value}
-        onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ''))}
-        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-sky-500"
-        placeholder="0"
-      />
+        className={`flex items-center rounded-lg border px-3 ${
+          readOnly ? 'border-slate-800 bg-slate-900/50' : 'border-slate-700 bg-slate-900 focus-within:border-sky-500'
+        }`}
+      >
+        {derived && value && <span className="mr-1 text-sm text-slate-500">≈</span>}
+        <input
+          dir="ltr"
+          inputMode="decimal"
+          value={value}
+          readOnly={readOnly}
+          onChange={(e) => onChange?.(e.target.value.replace(/[^0-9.]/g, ''))}
+          className={`min-w-0 flex-1 bg-transparent py-2 text-sm outline-none ${readOnly ? 'text-slate-400' : 'text-white'}`}
+          placeholder="0"
+        />
+        {unit && <span className="ml-2 text-xs font-medium text-slate-500">{unit}</span>}
+      </div>
     </label>
   );
 }
