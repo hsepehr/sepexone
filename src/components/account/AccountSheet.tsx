@@ -4,6 +4,7 @@ import { useTonConnectUI } from '@tonconnect/ui-react';
 import { useConnect, useDisconnect } from 'wagmi';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { openEvmWalletModal } from '../../providers/Web3Provider';
+import { isTelegramMiniApp } from '../../lib/telegram';
 import { Avatar, EvmIcon, GoogleIcon, pick, shortAddr, TelegramIcon, TonIcon } from './AccountBits';
 
 /** Shared sign-in / wallet actions, used by the account sheet and the profile page. */
@@ -63,6 +64,15 @@ export function useAccountActions() {
 
   const connectEvm = async () => {
     setError('');
+    if (isTelegramMiniApp()) {
+      setError(
+        pick(
+          language,
+          'داخل تلگرام والت‌ها امضا نمی‌کنند؛ سایت در مرورگر گوشی باز شد. والت را آنجا وصل کنید.',
+          'Wallets cannot sign inside Telegram, so the site opened in your phone’s browser. Connect the wallet there.',
+        ),
+      );
+    }
     if (openEvmWalletModal()) return;
     const injected = connectors.find((c) => c.type === 'injected') || connectors[0];
     const hasProvider = Boolean((window as unknown as { ethereum?: unknown }).ethereum);
