@@ -39,7 +39,23 @@
         }
       } catch (e) {}
     </script>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script>
+      // Load Telegram's Mini App script only inside Telegram. It defines window.Telegram, and the
+      // wallet libraries (Reown AppKit, WalletConnect) take any window.Telegram to mean "we are in
+      // Telegram": on Android they then double-encode the connection link, so MetaMask / Trust open
+      // but never connect, and they open every wallet link in a new tab, which phone browsers block
+      // for signature requests.
+      (function () {
+        var inTelegram = false;
+        try {
+          inTelegram =
+            /tgWebApp(Data|Version|Platform)=/.test(location.hash + location.search) ||
+            !!window.TelegramWebviewProxy ||
+            !!sessionStorage.getItem('__telegram__initParams');
+        } catch (e) {}
+        if (inTelegram) document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
+      })();
+    </script>
   </head>
   <body class="bg-[#0B0F19] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
     <div id="root"></div>

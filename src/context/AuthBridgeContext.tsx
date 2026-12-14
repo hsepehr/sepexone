@@ -91,11 +91,34 @@ async function telegramWidgetLogin(language: string): Promise<Record<string, unk
   const data = await new Promise<Record<string, unknown> | false>((resolve) =>
     api.auth({ bot_id: cfg.botId as number, request_access: 'write', lang: language }, resolve),
   );
+  hideTelegramGlobal();
   return data || 'Telegram login was cancelled.';
+}
+
+/**
+ * The login widget leaves window.Telegram behind, and the wallet libraries then believe the page runs
+ * inside Telegram (see index.html): wallet links break for the rest of the visit. Outside the Telegram
+ * app, keep the widget's object to ourselves once the login is over and put it back for the next one.
+ */
+let hiddenTelegram: unknown;
+function hideTelegramGlobal() {
+  const w = window as unknown as { Telegram?: { WebApp?: unknown }; TelegramWebviewProxy?: unknown };
+  if (!w.Telegram || w.Telegram.WebApp || w.TelegramWebviewProxy) return;
+  hiddenTelegram = w.Telegram;
+  try {
+    delete w.Telegram;
+  } catch {
+    w.Telegram = undefined;
+  }
+}
+function restoreTelegramGlobal() {
+  const w = window as unknown as { Telegram?: unknown };
+  if (hiddenTelegram && !w.Telegram) w.Telegram = hiddenTelegram;
 }
 
 let telegramWidgetScript: Promise<TelegramLoginApi> | null = null;
 function loadTelegramLoginApi(): Promise<TelegramLoginApi> {
+  restoreTelegramGlobal();
   const existing = (window as unknown as { Telegram?: { Login?: TelegramLoginApi } }).Telegram?.Login;
   if (existing) return Promise.resolve(existing);
   if (!telegramWidgetScript) {
