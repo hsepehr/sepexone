@@ -17,7 +17,6 @@ import {
   type AppKitNetwork,
 } from '@reown/appkit/networks';
 import { watchConnection } from 'wagmi/actions';
-import { isTelegramMiniApp, openInExternalBrowser } from '../lib/telegram';
 
 const queryClient = new QueryClient();
 
@@ -83,11 +82,6 @@ const { config: wagmiConfig, appKit } = buildWallets();
 
 /** Opens the Reown wallet picker when it is configured; returns false if it is not available. */
 export function openEvmWalletModal(): boolean {
-  // WalletConnect cannot get signatures through the Telegram Mini App; connect in the browser instead.
-  if (isTelegramMiniApp()) {
-    openInExternalBrowser('profile');
-    return true;
-  }
   if (!appKit) return false;
   void appKit.open();
   return true;
@@ -108,7 +102,10 @@ type WcSessionProvider = {
  */
 function useWalletDeepLinkForRequests() {
   useEffect(() => {
-    if (!appKit || !isPhone()) return;
+    // Inside Telegram, opening the wallet the moment a request is sent pauses the page before the request
+    // is out, so the wallet opens with nothing to sign. Keep Telegram as it was: the person switches.
+    const inTelegram = Boolean((window as unknown as { Telegram?: unknown }).Telegram);
+    if (!appKit || !isPhone() || inTelegram) return;
     const remember = async () => {
       try {
         if (localStorage.getItem(DEEPLINK_KEY)) return;

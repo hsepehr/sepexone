@@ -1,33 +1,30 @@
-import React from 'react';
-import { ExternalLink } from 'lucide-react';
+import React, { useState } from 'react';
+import { ExternalLink, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { openInExternalBrowser } from '../lib/telegram';
 
-/** Shown inside the Telegram Mini App for pages that need the phone's browser. */
-export function TelegramBrowserNotice({ section, onContinue }: { section: string; onContinue?: () => void }) {
+/** A slim bar inside the Telegram Mini App: the page works here, the browser is offered as a fallback. */
+export function TelegramBrowserNotice({ section }: { section: string }) {
   const { language } = useAuthBridge();
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
   const fa = language === 'fa';
   return (
-    <div className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-4 px-6 text-center" dir={fa ? 'rtl' : 'ltr'}>
-      <h2 className="text-lg font-semibold text-white">{fa ? 'فیوچرز را در مرورگر باز کنید' : 'Open Futures in your browser'}</h2>
-      <p className="text-sm leading-6 text-slate-400">
-        {fa
-          ? 'داخل تلگرام، چارت و حساب فیوچرز لود نمی‌شوند و MetaMask یا Trust Wallet درخواست امضا را دریافت نمی‌کنند. در مرورگر گوشی (Chrome یا Safari) همه‌چیز کار می‌کند.'
-          : 'Inside Telegram the futures chart and account do not load, and MetaMask or Trust Wallet do not receive signature requests. In your phone’s browser (Chrome or Safari) everything works.'}
-      </p>
+    <div className="flex items-center gap-2 border-b border-slate-800 bg-slate-900/80 px-3 py-2 text-xs text-slate-300" dir={fa ? 'rtl' : 'ltr'}>
+      <span className="flex-1">
+        {fa ? 'اگر چارت یا امضای والت داخل تلگرام کار نکرد، در مرورگر باز کنید.' : 'If the chart or wallet signing does not work in Telegram, open it in your browser.'}
+      </span>
       <button
         type="button"
         onClick={() => openInExternalBrowser(section)}
-        className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 font-semibold text-slate-950"
       >
-        <ExternalLink className="h-4 w-4" />
-        {fa ? 'باز کردن در مرورگر' : 'Open in browser'}
+        <ExternalLink className="h-3.5 w-3.5" />
+        {fa ? 'مرورگر' : 'Browser'}
       </button>
-      {onContinue && (
-        <button type="button" onClick={onContinue} className="text-xs text-slate-500 underline underline-offset-4">
-          {fa ? 'با این حال اینجا ادامه بده' : 'Continue here anyway'}
-        </button>
-      )}
+      <button type="button" aria-label="close" onClick={() => setHidden(true)} className="shrink-0 p-1 text-slate-500">
+        <X className="h-3.5 w-3.5" />
+      </button>
     </div>
   );
 }

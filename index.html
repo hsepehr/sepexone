@@ -39,21 +39,24 @@
         }
       } catch (e) {}
     </script>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <script>
-      // Load Telegram's Mini App script only inside Telegram. It defines window.Telegram, and the
-      // wallet libraries (Reown AppKit, WalletConnect) take any window.Telegram to mean "we are in
-      // Telegram": on Android they then double-encode the connection link, so MetaMask / Trust open
-      // but never connect, and they open every wallet link in a new tab, which phone browsers block
-      // for signature requests.
+      // telegram-web-app.js defines window.Telegram on every page, and the wallet libraries (Reown
+      // AppKit, WalletConnect) take any window.Telegram to mean "inside Telegram": in a normal phone
+      // browser they then double-encode the wallet link on Android and open wallet links in a new tab,
+      // so MetaMask / Trust never connect. Remove it only where we are sure this is a normal browser;
+      // inside Telegram (Mini App or its in-app browser, any webview) it stays as it always was.
       (function () {
-        var inTelegram = false;
         try {
-          inTelegram =
-            /tgWebApp(Data|Version|Platform)=/.test(location.hash + location.search) ||
-            !!window.TelegramWebviewProxy ||
-            !!sessionStorage.getItem('__telegram__initParams');
+          var tg = window.Telegram;
+          if (!tg) return;
+          if ((tg.WebApp && tg.WebApp.initData) || window.TelegramWebviewProxy || window.TelegramWebviewProxyProto) return;
+          var ua = navigator.userAgent || '';
+          if (/Telegram/i.test(ua)) return;
+          var webview = /Android/i.test(ua) ? /; wv\)/.test(ua) : /iPhone|iPad|iPod/i.test(ua) ? !/Safari\//.test(ua) : false;
+          if (webview) return;
+          delete window.Telegram;
         } catch (e) {}
-        if (inTelegram) document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
       })();
     </script>
   </head>

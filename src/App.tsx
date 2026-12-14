@@ -33,7 +33,6 @@ const OrderlyFutures = lazy(() => import('./components/futures/OrderlyFutures'))
 
 function ExchangeShell() {
   const [activeSection, setActiveSection] = useState<NavSection>(initialSection);
-  const [futuresInTelegram, setFuturesInTelegram] = useState(false);
 
   return (
     <div className="min-h-screen overflow-x-clip bg-[#0B0F19] text-slate-100 flex flex-col">
@@ -42,10 +41,8 @@ function ExchangeShell() {
       <main className="flex-1">
         {activeSection === 'swap' && <SwapView />}
         {activeSection === 'spot' && <SpotView />}
-        {activeSection === 'futures' && isTelegramMiniApp() && !futuresInTelegram && (
-          <TelegramBrowserNotice section="futures" onContinue={() => setFuturesInTelegram(true)} />
-        )}
-        {activeSection === 'futures' && (!isTelegramMiniApp() || futuresInTelegram) && (
+        {activeSection === 'futures' && isTelegramMiniApp() && <TelegramBrowserNotice section="futures" />}
+        {activeSection === 'futures' && (
           <Suspense fallback={<FuturesLoading />}>
             <OrderlyFutures />
           </Suspense>
