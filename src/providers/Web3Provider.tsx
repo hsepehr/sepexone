@@ -215,7 +215,43 @@ function useTelegramWalletRequests() {
   }, []);
 }
 
+/**
+ * While Trust / MetaMask is in front, Telegram freezes the Mini App. Its WalletConnect socket can come
+ * back "open" but dead, so the wallet's approval (Connect, or a signature) waits on the relay and the
+ * wallet keeps showing "Connecting…". When Telegram shows the page again, reopen the socket at once so
+ * the waiting approval arrives, instead of waiting for WalletConnect's own heartbeat to notice.
+ */
+type WcRelayer = { restartTransport?: () => Promise<void> };
+function useTelegramRelayRestart() {
+  useEffect(() => {
+    if (!appKit || !(window as unknown as { Telegram?: unknown }).Telegram) return;
+    let last = 0;
+    const restart = async () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 3000) return;
+      last = Date.now();
+      try {
+        const connector = wagmiConfig.connectors.find((c) => c.id === 'walletConnect');
+        const provider = (await connector?.getProvider()) as { client?: { core?: { relayer?: WcRelayer } } } | undefined;
+        const relayer = provider?.client?.core?.relayer;
+        if (!relayer?.restartTransport) return;
+        if (isDebug()) console.info('[sepex] page visible again: reopening the wallet relay');
+        await relayer.restartTransport();
+      } catch (err) {
+        if (isDebug()) console.warn('[sepex] relay restart failed', err);
+      }
+    };
+    const onVisible = () => void restart();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, []);
+}
+
 export function Web3Provider({ children }: { children: React.ReactNode }) {
+  useTelegramRelayRestart();
   useWalletDeepLinkForRequests();
   useTelegramWalletRequests();
 
