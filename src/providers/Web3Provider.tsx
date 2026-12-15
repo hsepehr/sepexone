@@ -250,8 +250,46 @@ function useTelegramRelayRestart() {
   }, []);
 }
 
+/**
+ * Trust approves the connection (it then lists Sepex One among its connected sites), and WalletConnect
+ * on the page stores the session, but inside Telegram Reown has often moved on to a fresh pairing by
+ * then, so nothing on the page picks the stored session up and the wallet stays "not connected".
+ * When a session arrives and the page is still not connected, reload: on load Reown restores the
+ * newest stored session and the wallet shows as connected.
+ */
+function useTelegramAdoptSession() {
+  useEffect(() => {
+    if (!appKit || !(window as unknown as { Telegram?: unknown }).Telegram) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const connector = wagmiConfig.connectors.find((c) => c.id === 'walletConnect');
+        const provider = (await connector?.getProvider()) as
+          | { client?: { on?: (event: string, cb: (e: { session?: { topic?: string } }) => void) => void } }
+          | undefined;
+        if (cancelled || !provider?.client?.on || watchedProviders.has(provider.client)) return;
+        watchedProviders.add(provider.client);
+        provider.client.on('session_connect', ({ session }) => {
+          if (isDebug()) console.info('[sepex] wallet session arrived', session?.topic);
+          setTimeout(() => {
+            if (wagmiConfig.state.status === 'connected') return;
+            if (isDebug()) console.info('[sepex] page not connected yet: reloading to pick up the session');
+            window.location.reload();
+          }, 2000);
+        });
+      } catch {
+        /* provider unavailable */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+}
+
 export function Web3Provider({ children }: { children: React.ReactNode }) {
   useTelegramRelayRestart();
+  useTelegramAdoptSession();
   useWalletDeepLinkForRequests();
   useTelegramWalletRequests();
 
