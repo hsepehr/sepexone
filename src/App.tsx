@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AdminPanelView } from './components/AdminPanelView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PoolsView } from './components/PoolsView';
@@ -9,7 +9,7 @@ import { SwapView } from './components/SwapView';
 import { TopBar } from './components/TopBar';
 import { AccountSheet } from './components/account/AccountSheet';
 import { ProfileView } from './components/ProfileView';
-import { AuthBridgeProvider } from './context/AuthBridgeContext';
+import { AuthBridgeProvider, useAuthBridge } from './context/AuthBridgeContext';
 import { Web3Provider } from './providers/Web3Provider';
 import { FuturesLoading } from './components/futures/FuturesLoading';
 import type { NavSection } from './types/exchange';
@@ -17,22 +17,60 @@ import { TelegramBrowserNotice } from './components/TelegramBrowserNotice';
 import { isTelegramMiniApp } from './lib/telegram';
 
 const SECTIONS: NavSection[] = ['swap', 'spot', 'futures', 'pools', 'staking', 'portfolio', 'profile', 'admin'];
+/** Set while someone is signed in, so a reload can open Wallet before sign-in is restored. */
+const MEMBER_HINT_KEY = 'sepex_member';
+function memberHint(): boolean {
+  try {
+    return localStorage.getItem(MEMBER_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /** ?section=futures opens that page (used when the Telegram Mini App sends people to the browser). */
-function initialSection(): NavSection {
+function sectionFromUrl(): NavSection | null {
   try {
     const s = new URLSearchParams(window.location.search).get('section') as NavSection | null;
     if (s && SECTIONS.includes(s)) return s;
   } catch {
     /* no URL */
   }
-  return 'swap';
+  return null;
 }
+
+/** Home page: Wallet for signed-in people (balances first), Swap for visitors. */
+const homeFor = (member: boolean): NavSection => (member ? 'portfolio' : 'swap');
 
 // The Orderly SDK is large, so it loads only when the Futures tab is opened.
 const OrderlyFutures = lazy(() => import('./components/futures/OrderlyFutures'));
 
 function ExchangeShell() {
-  const [activeSection, setActiveSection] = useState<NavSection>(initialSection);
+  const { authReady, accountKind } = useAuthBridge();
+  const member = accountKind === 'member';
+  const [activeSection, setActive] = useState<NavSection>(() => sectionFromUrl() || homeFor(memberHint()));
+  // Until the person picks a page, the start page follows sign-in: signing in opens Wallet,
+  // signing out (or a stale hint) goes back to Swap.
+  const pickedRef = useRef(Boolean(sectionFromUrl()));
+  const setActiveSection = (s: NavSection) => {
+    pickedRef.current = true;
+    setActive(s);
+  };
+
+  useEffect(() => {
+    if (!authReady) return;
+    try {
+      if (member) localStorage.setItem(MEMBER_HINT_KEY, '1');
+      else localStorage.removeItem(MEMBER_HINT_KEY);
+    } catch {
+      /* storage blocked */
+    }
+    if (member) {
+      // a fresh sign-in from the start page lands on Wallet
+      if (!pickedRef.current) setActive('portfolio');
+    } else if (!pickedRef.current) {
+      setActive('swap');
+    }
+  }, [authReady, member]);
 
   return (
     <div className="min-h-screen overflow-x-clip bg-[#0B0F19] text-slate-100 flex flex-col">

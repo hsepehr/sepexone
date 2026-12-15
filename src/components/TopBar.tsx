@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Wallet,
   ArrowLeftRight,
@@ -9,6 +9,12 @@ import {
   SlidersHorizontal,
   BarChart3,
   Users,
+  ChevronDown,
+  Target,
+  Sprout,
+  Pickaxe,
+  Gift,
+  X,
 } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
@@ -38,6 +44,16 @@ function UnreadDot({ n, className = '' }: { n: number; className?: string }) {
 /** Where a page can put its own controls in the header on phones (Futures: wallet, network, scan). */
 export const HEADER_SLOT_ID = 'sepex-header-slot';
 
+type MenuGroup = 'trade' | 'earn';
+interface MenuItem {
+  /** a page of the exchange, or a coming-soon entry */
+  id: NavSection | 'predict' | 'mining' | 'referral';
+  label: string;
+  hint: string;
+  icon: React.ComponentType<{ className?: string }>;
+  soon?: boolean;
+}
+
 interface TopBarProps {
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
@@ -59,43 +75,64 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
   const futures = activeSection === 'futures';
   const p2pUnread = useP2PUnread(language === 'fa');
 
-  const navItems: Array<{
-    id: NavSection;
-    label: string;
-    mobileLabel: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { id: 'swap', label: labels.nav.swap, mobileLabel: labels.nav.swap, icon: ArrowLeftRight },
-    { id: 'spot', label: labels.nav.spot, mobileLabel: labels.nav.spot, icon: BarChart3 },
-    { id: 'futures', label: labels.nav.futures, mobileLabel: labels.nav.futures, icon: CandlestickChart },
-    {
-      id: 'pools',
-      label: labels.nav.pools,
-      mobileLabel: language === 'fa' ? 'استخر' : 'Pools',
-      icon: Droplets,
-    },
-    {
-      id: 'staking',
-      label: labels.nav.staking,
-      mobileLabel: language === 'fa' ? 'استیک' : 'Stake',
-      icon: Coins,
-    },
-    {
-      id: 'portfolio',
-      label: labels.nav.portfolio,
-      mobileLabel: language === 'fa' ? 'دارایی' : 'Wallet',
-      icon: Briefcase,
-    },
-  ];
+  const L = (fa: string, en: string) => (language === 'fa' ? fa : en);
+  const [openMenu, setOpenMenu] = useState<MenuGroup | null>(null);
+  const desktopNavRef = useRef<HTMLElement>(null);
 
-  if (isAdmin) {
-    navItems.push({
-      id: 'admin',
-      label: labels.nav.admin,
-      mobileLabel: language === 'fa' ? 'مدیریت' : 'Admin',
-      icon: SlidersHorizontal,
-    });
-  }
+  // close the open menu on a page change, Escape, or a click outside the desktop nav
+  useEffect(() => setOpenMenu(null), [activeSection]);
+  useEffect(() => {
+    if (!openMenu) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenMenu(null);
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (desktopNavRef.current?.contains(target)) return;
+      if ((target as Element).closest?.('[data-nav-sheet],[data-mobile-nav]')) return;
+      setOpenMenu(null);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onDown);
+    };
+  }, [openMenu]);
+
+  const groups: Record<MenuGroup, { label: string; icon: React.ComponentType<{ className?: string }>; items: MenuItem[] }> = {
+    trade: {
+      label: L('ترید', 'Trade'),
+      icon: CandlestickChart,
+      items: [
+        { id: 'swap', label: labels.nav.swap, hint: L('تبادل سریع توکن‌ها', 'Instant token swap'), icon: ArrowLeftRight },
+        { id: 'spot', label: labels.nav.spot, hint: L('معامله با دفتر سفارش', 'Order book trading'), icon: BarChart3 },
+        { id: 'futures', label: labels.nav.futures, hint: L('معاملات اهرمی دائمی', 'Perpetual contracts'), icon: CandlestickChart },
+        { id: 'predict', label: L('پیش‌بینی', 'Predict'), hint: L('بازار پیش‌بینی', 'Prediction markets'), icon: Target, soon: true },
+      ],
+    },
+    earn: {
+      label: L('درآمد', 'Earn'),
+      icon: Sprout,
+      items: [
+        { id: 'pools', label: L('استخر', 'Pool'), hint: L('تأمین نقدینگی و کارمزد', 'Provide liquidity, earn fees'), icon: Droplets },
+        { id: 'staking', label: labels.nav.staking, hint: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), icon: Coins },
+        { id: 'mining', label: L('ماینینگ', 'Mining'), hint: L('ماینینگ روزانه', 'Daily mining'), icon: Pickaxe, soon: true },
+        { id: 'referral', label: L('رفرال', 'Referral'), hint: L('دعوت دوستان و پاداش', 'Invite friends, earn rewards'), icon: Gift, soon: true },
+      ],
+    },
+  };
+  const groupOf = (s: NavSection): MenuGroup | null =>
+    (Object.keys(groups) as MenuGroup[]).find((g) => groups[g].items.some((i) => i.id === s)) || null;
+  const activeGroup = groupOf(activeSection);
+  const soonLabel = L('به‌زودی', 'Soon');
+
+  const pickItem = (item: MenuItem) => {
+    if (item.soon) return;
+    setOpenMenu(null);
+    onSelectSection(item.id as NavSection);
+  };
+  const homeSection: NavSection = accountKind === 'member' ? 'portfolio' : 'swap';
+  const walletLabel = L('کیف پول', 'Wallet');
+  const p2pLabel = L('پی‌تو‌پی', 'P2P');
 
   const guestWallet = tonAddress ? shortAddr(tonAddress, 4, 4) : evmAddress ? shortAddr(evmAddress, 6, 4) : '';
   return (
@@ -105,7 +142,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
-            onClick={() => onSelectSection('swap')}
+            onClick={() => onSelectSection(homeSection)}
             aria-label={labels.brand}
             className="flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -116,30 +153,42 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
             </span>
           </button>
 
-          {/* Zone 2: Single-line Text Navigation Links (Desktop) */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-            {navItems.map((item) => {
-              const active = activeSection === item.id;
+          {/* Zone 2: Wallet | Trade ▾ | Earn ▾ | P2P (Desktop) */}
+          <nav ref={desktopNavRef} className="hidden md:flex items-center gap-6 text-sm font-medium">
+            <DeskLink active={activeSection === 'portfolio'} onClick={() => onSelectSection('portfolio')}>
+              {walletLabel}
+            </DeskLink>
+            {(Object.keys(groups) as MenuGroup[]).map((g) => {
+              const group = groups[g];
+              const open = openMenu === g;
+              const current = activeGroup === g ? group.items.find((i) => i.id === activeSection) : undefined;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectSection(item.id)}
-                  className={`py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
-                    active
-                      ? 'text-emerald-400 border-emerald-400'
-                      : 'text-slate-400 border-transparent hover:text-slate-100'
-                  }`}
-                >
-                  {item.label}
-                </button>
+                <div key={g} className="relative">
+                  <DeskLink active={activeGroup === g} open={open} onClick={() => setOpenMenu(open ? null : g)} aria-expanded={open} aria-haspopup="menu">
+                    {group.label}
+                    {current && <span className="text-slate-500 font-normal">· {current.label}</span>}
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+                  </DeskLink>
+                  {open && (
+                    <div role="menu" className="absolute top-full mt-3 start-0 w-72 rounded-2xl border border-slate-800 bg-[#111827] p-2 shadow-2xl shadow-black/50">
+                      {group.items.map((item) => (
+                        <MenuRow key={item.id} item={item} active={item.id === activeSection} soonLabel={soonLabel} onPick={() => pickItem(item)} />
+                      ))}
+                    </div>
+                  )}
+                </div>
               );
             })}
             {/* P2P is its own app (/p2p), so it is a plain link */}
             <a href="/p2p" className="relative py-1.5 whitespace-nowrap shrink-0 transition-colors border-b-2 text-slate-400 border-transparent hover:text-slate-100">
-              {language === 'fa' ? 'پی‌تو‌پی' : 'P2P'}
+              {p2pLabel}
               <UnreadDot n={p2pUnread} className="-top-1.5 -end-3.5" />
             </a>
+            {isAdmin && (
+              <DeskLink active={activeSection === 'admin'} onClick={() => onSelectSection('admin')}>
+                {labels.nav.admin}
+              </DeskLink>
+            )}
           </nav>
 
           {/* Zone 3: page controls (Futures puts its wallet / network / scan buttons here on phones),
@@ -188,40 +237,161 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
         </div>
       </header>
 
+      {/* Mobile: the Trade / Earn menu floats above the bottom bar */}
+      {openMenu && (
+        <div className="md:hidden fixed inset-0 z-[39] bg-black/50 backdrop-blur-[2px]" onClick={() => setOpenMenu(null)}>
+          <div
+            data-nav-sheet
+            role="menu"
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] rounded-3xl border border-slate-800 bg-[#111827] p-3 shadow-2xl shadow-black/60"
+          >
+            <div className="flex items-center justify-between px-1 pb-2">
+              <span className="text-sm font-semibold text-white">{groups[openMenu].label}</span>
+              <button type="button" onClick={() => setOpenMenu(null)} aria-label={L('بستن', 'Close')} className="grid place-items-center w-8 h-8 rounded-full text-slate-400 hover:text-white hover:bg-slate-800">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {groups[openMenu].items.map((item) => {
+                const Icon = item.icon;
+                const active = item.id === activeSection;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    disabled={item.soon}
+                    onClick={() => pickItem(item)}
+                    className={`relative flex flex-col items-start gap-2 rounded-2xl border p-3 text-start transition-colors ${
+                      active
+                        ? 'border-emerald-500/60 bg-emerald-500/10'
+                        : item.soon
+                          ? 'border-slate-800 bg-slate-900/40 opacity-60'
+                          : 'border-slate-800 bg-slate-900 hover:border-slate-600'
+                    }`}
+                  >
+                    <span className={`grid place-items-center w-9 h-9 rounded-xl ${active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>
+                      <Icon className="w-[18px] h-[18px]" />
+                    </span>
+                    <span className="text-sm font-semibold text-white">{item.label}</span>
+                    <span className="text-[11px] leading-snug text-slate-400">{item.hint}</span>
+                    {item.soon && (
+                      <span className="absolute top-2.5 end-2.5 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">{soonLabel}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Fixed Mobile Bottom Navigation (sibling outside <header> so backdrop-filter never traps fixed positioning) */}
       <nav
         aria-label="Mobile Navigation"
         data-mobile-nav
         className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-slate-800 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid ${
-          navItems.length + 1 >= 8 ? 'grid-cols-8' : navItems.length + 1 === 7 ? 'grid-cols-7' : navItems.length + 1 === 6 ? 'grid-cols-6' : 'grid-cols-5'
+          isAdmin ? 'grid-cols-5' : 'grid-cols-4'
         } gap-0.5`}
       >
-        {navItems.map((item) => {
-          const active = activeSection === item.id;
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelectSection(item.id)}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 py-1 text-[10px] leading-tight font-medium rounded-lg transition-colors cursor-pointer ${
-                active ? 'text-emerald-400 bg-emerald-500/10' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate max-w-full">{item.mobileLabel}</span>
-            </button>
-          );
-        })}
+        <MobileTab icon={Briefcase} label={walletLabel} active={activeSection === 'portfolio' && !openMenu} onClick={() => { setOpenMenu(null); onSelectSection('portfolio'); }} />
+        {(Object.keys(groups) as MenuGroup[]).map((g) => (
+          <MobileTab
+            key={g}
+            icon={groups[g].icon}
+            label={groups[g].label}
+            active={openMenu ? openMenu === g : activeGroup === g}
+            caret
+            onClick={() => setOpenMenu(openMenu === g ? null : g)}
+          />
+        ))}
         <a
           href="/p2p"
-          className="relative min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 py-1 text-[10px] leading-tight font-medium rounded-lg text-slate-400 hover:text-slate-200"
+          className="relative min-h-[48px] flex flex-col items-center justify-center gap-1 px-1 py-1 text-[11px] leading-tight font-medium rounded-lg text-slate-400 hover:text-slate-200"
         >
-          <Users className="w-4 h-4 shrink-0" />
+          <Users className="w-5 h-5 shrink-0" />
           <UnreadDot n={p2pUnread} className="top-0.5 start-1/2 ms-1.5" />
-          <span className="truncate max-w-full">{language === 'fa' ? 'پی‌تو‌پی' : 'P2P'}</span>
+          <span className="truncate max-w-full">{p2pLabel}</span>
         </a>
+        {isAdmin && (
+          <MobileTab icon={SlidersHorizontal} label={L('مدیریت', 'Admin')} active={activeSection === 'admin' && !openMenu} onClick={() => { setOpenMenu(null); onSelectSection('admin'); }} />
+        )}
       </nav>
     </>
+  );
+}
+
+function DeskLink({
+  active,
+  open,
+  children,
+  ...rest
+}: { active: boolean; open?: boolean; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={`flex items-center gap-1.5 py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
+        active ? 'text-emerald-400 border-emerald-400' : open ? 'text-slate-100 border-transparent' : 'text-slate-400 border-transparent hover:text-slate-100'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function MenuRow({ item, active, soonLabel, onPick }: { item: MenuItem; active: boolean; soonLabel: string; onPick: () => void }) {
+  const Icon = item.icon;
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={item.soon}
+      onClick={onPick}
+      className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-colors ${
+        active ? 'bg-emerald-500/10' : item.soon ? 'opacity-55 cursor-default' : 'hover:bg-slate-800/70 cursor-pointer'
+      }`}
+    >
+      <span className={`grid place-items-center w-9 h-9 shrink-0 rounded-xl ${active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>
+        <Icon className="w-[18px] h-[18px]" />
+      </span>
+      <span className="flex-1 min-w-0">
+        <span className={`block text-sm font-semibold ${active ? 'text-emerald-300' : 'text-white'}`}>{item.label}</span>
+        <span className="block text-xs font-normal text-slate-400 truncate">{item.hint}</span>
+      </span>
+      {item.soon && <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">{soonLabel}</span>}
+    </button>
+  );
+}
+
+function MobileTab({
+  icon: Icon,
+  label,
+  active,
+  caret,
+  onClick,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  active: boolean;
+  caret?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-haspopup={caret ? 'menu' : undefined}
+      className={`min-h-[48px] flex flex-col items-center justify-center gap-1 px-1 py-1 text-[11px] leading-tight font-medium rounded-lg transition-colors cursor-pointer ${
+        active ? 'text-emerald-400 bg-emerald-500/10' : 'text-slate-400 hover:text-slate-200'
+      }`}
+    >
+      <Icon className="w-5 h-5 shrink-0" />
+      <span className="flex items-center gap-0.5 truncate max-w-full">
+        {label}
+        {caret && <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />}
+      </span>
+    </button>
   );
 }

@@ -412,6 +412,14 @@ export function SpotView() {
     void loadMarketData();
   };
 
+  // every hook runs before this early return (React needs the same hooks on each render)
+  const chartMarket = useMemo(
+    () => (m ? { symbol: m.symbol, base: m.base, quote: m.quote, feed: m.chart ?? null } : null),
+    // the markets list refreshes every few seconds: rebuild only when the pair or its source changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [m?.symbol, JSON.stringify(m?.chart ?? null)],
+  );
+
   if (loadError && !markets.length) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-10 text-center text-sm text-slate-400">
@@ -491,12 +499,6 @@ export function SpotView() {
     </>
   );
 
-  const chartMarket = useMemo(
-    () => (m ? { symbol: m.symbol, base: m.base, quote: m.quote, feed: m.chart ?? null } : null),
-    // the markets list refreshes every few seconds: rebuild only when the pair or its source changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [m?.symbol, JSON.stringify(m?.chart ?? null)],
-  );
   const chartEl = chartMarket && <TradingViewChart market={chartMarket} priceDp={priceDp} livePrice={nowPriceNum} fa={fa} />;
 
   const formEl = (compact: boolean) => (
