@@ -21,6 +21,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { useAccount } from 'wagmi';
+import { isTelegramMiniApp, openInExternalBrowser } from '../lib/telegram';
 import { useTonAddress } from '@tonconnect/ui-react';
 import {
   auth,
@@ -686,9 +687,23 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     if (evmChanged || tonChanged) void syncWalletsToProfile();
   }, [profile, syncWalletsToProfile, tonConnectAddress, user, wagmiAddress]);
 
+  // Google refuses sign-in inside app webviews such as Telegram's (the popup ends on a white page), so
+  // there the browser takes over: Telegram sign-in itself works in the Mini App.
+  const googleInTelegramMessage = useCallback(
+    () =>
+      language === 'fa'
+        ? 'گوگل داخل تلگرام اجازه ورود نمی‌دهد. سایت در مرورگر گوشی باز شد، آنجا با گوگل وارد شوید. داخل تلگرام با «ادامه با تلگرام» وارد شوید.'
+        : 'Google does not allow sign-in inside Telegram. The site opened in your phone’s browser; sign in with Google there. Inside Telegram, use Continue with Telegram.',
+    [language],
+  );
+
   const signInWithGoogle = useCallback(async () => {
+    if (isTelegramMiniApp()) {
+      openInExternalBrowser('profile');
+      throw new Error(googleInTelegramMessage());
+    }
     await signInWithPopup(auth, googleProvider);
-  }, []);
+  }, [googleInTelegramMessage]);
 
   const verifyTelegramSession = useCallback(async () => {
     if (!telegramInitData) {
@@ -808,6 +823,10 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
   /** Adds Google to a Telegram account, so both sign-ins open the same account. */
   const linkGoogle = useCallback(async () => {
     if (!auth.currentUser) return { ok: false, message: 'Sign in first.' };
+    if (isTelegramMiniApp()) {
+      openInExternalBrowser('profile');
+      return { ok: false, message: googleInTelegramMessage() };
+    }
     try {
       await linkWithPopup(auth.currentUser, googleProvider);
       await auth.currentUser.reload();
@@ -827,7 +846,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
       if (msg.includes('popup-closed') || msg.includes('cancelled-popup')) return { ok: false, message: '' };
       return { ok: false, message: msg };
     }
-  }, [language]);
+  }, [language, googleInTelegramMessage]);
 
   const signOutUser = useCallback(async () => {
     clearStoredOrderlySession();
