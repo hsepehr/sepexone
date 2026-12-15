@@ -95,9 +95,21 @@ function buildWallets(): { config: Config; appKit: AppKitLike | null } {
  * uri=wc%253A… , opened, and could not read the pairing (the log showed exactly that). Undo the extra
  * encoding before the link leaves the page. A link encoded once is left as it is.
  */
+/**
+ * Inside Telegram, the same test Reown uses. Telegram injects TelegramWebviewProxy itself, while
+ * window.Telegram only exists once telegram-web-app.js has loaded from telegram.org, which can fail
+ * where Telegram is blocked. Then Reown still acted as "inside Telegram" (double-encoded links) while
+ * every fix here stayed off.
+ */
+function inTelegramWebView(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as { Telegram?: unknown; TelegramWebviewProxy?: unknown; TelegramWebviewProxyProto?: unknown };
+  return Boolean(w.Telegram || w.TelegramWebviewProxy || w.TelegramWebviewProxyProto);
+}
+
 function fixDoubleEncodedWalletLinks() {
   if (typeof window === 'undefined') return;
-  if (!(window as unknown as { Telegram?: unknown }).Telegram || !/Android/i.test(navigator.userAgent)) return;
+  if (!inTelegramWebView() || !/Android/i.test(navigator.userAgent)) return;
   const open = window.open.bind(window);
   window.open = ((url?: string | URL, target?: string, features?: string) => {
     let next = url;
@@ -152,7 +164,7 @@ function useWalletDeepLinkForRequests() {
   useEffect(() => {
     // Inside Telegram, opening the wallet the moment a request is sent pauses the page before the request
     // is out, so the wallet opens with nothing to sign. Keep Telegram as it was: the person switches.
-    const inTelegram = Boolean((window as unknown as { Telegram?: unknown }).Telegram);
+    const inTelegram = inTelegramWebView();
     if (!appKit || !isPhone() || inTelegram) return;
     const remember = async () => {
       try {
@@ -183,7 +195,7 @@ function useWalletDeepLinkForRequests() {
 const watchedProviders = new WeakSet<object>();
 function useTelegramWalletRequests() {
   useEffect(() => {
-    const inTelegram = Boolean((window as unknown as { Telegram?: unknown }).Telegram);
+    const inTelegram = inTelegramWebView();
     if (!appKit || !isPhone() || !inTelegram) return;
     let walletHref = '';
     const setup = async () => {
@@ -241,7 +253,7 @@ function useTelegramWalletRequests() {
 type WcRelayer = { restartTransport?: () => Promise<void> };
 function useTelegramRelayRestart() {
   useEffect(() => {
-    if (!appKit || !(window as unknown as { Telegram?: unknown }).Telegram) return;
+    if (!appKit || !inTelegramWebView()) return;
     let last = 0;
     const restart = async () => {
       if (document.visibilityState !== 'visible' || Date.now() - last < 3000) return;
@@ -279,7 +291,7 @@ function useTelegramRelayRestart() {
  */
 function useTelegramAdoptSession() {
   useEffect(() => {
-    if (!appKit || !(window as unknown as { Telegram?: unknown }).Telegram) return;
+    if (!appKit || !inTelegramWebView()) return;
     let cancelled = false;
     (async () => {
       try {
@@ -324,7 +336,7 @@ type WcUniversalProvider = {
 const PENDING_PAIRING_MS = 10_000;
 function useTelegramSinglePairing() {
   useEffect(() => {
-    if (!appKit || !(window as unknown as { Telegram?: unknown }).Telegram) return;
+    if (!appKit || !inTelegramWebView()) return;
     let cancelled = false;
     (async () => {
       try {
