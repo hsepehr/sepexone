@@ -228,6 +228,10 @@ function useTelegramRelayRestart() {
     let last = 0;
     const restart = async () => {
       if (document.visibilityState !== 'visible' || Date.now() - last < 3000) return;
+      // Only for a connected wallet (signature requests). While a connection is still being approved,
+      // a restart makes Reown drop that pairing and open the wallet again with a new one (the log
+      // showed exactly that), so the first Connect in Trust was lost.
+      if (wagmiConfig.state.status !== 'connected') return;
       last = Date.now();
       try {
         const connector = wagmiConfig.connectors.find((c) => c.id === 'walletConnect');
