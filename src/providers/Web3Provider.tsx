@@ -291,7 +291,65 @@ function useTelegramAdoptSession() {
   }, []);
 }
 
+/**
+ * In Telegram the first Connect was lost every time: the log showed two wallet links made 3 seconds
+ * apart for one tap. WalletConnect deletes the earlier, still-waiting pairing whenever a new connection
+ * is started, so Trust approved the first link but the page no longer listened for it, and only the
+ * second "Open" worked. Keep one pairing per connection attempt: a second start while the first is
+ * still waiting reuses the first link instead of replacing it. In debug mode, log who asked, so the
+ * second caller can be identified.
+ */
+type WcUniversalProvider = {
+  connect: (params: unknown) => Promise<unknown>;
+  on?: (event: string, cb: (uri: string) => void) => void;
+  events?: { emit: (event: string, value: unknown) => void };
+};
+const PENDING_PAIRING_MS = 120_000;
+function useTelegramSinglePairing() {
+  useEffect(() => {
+    if (!appKit || !(window as unknown as { Telegram?: unknown }).Telegram) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const connector = wagmiConfig.connectors.find((c) => c.id === 'walletConnect');
+        const provider = (await connector?.getProvider()) as WcUniversalProvider | undefined;
+        if (cancelled || !provider?.connect || watchedProviders.has(provider.connect)) return;
+        const original = provider.connect;
+        let pending: { promise: Promise<unknown>; uri: string; started: number } | null = null;
+        provider.on?.('display_uri', (uri) => {
+          if (pending && !pending.uri) pending.uri = uri;
+        });
+        const wrapped = function (this: unknown, params: unknown) {
+          if (pending && Date.now() - pending.started < PENDING_PAIRING_MS) {
+            if (isDebug()) console.info('[sepex] wallet connect asked again: keeping the first link', new Error().stack);
+            const { uri } = pending;
+            if (uri) setTimeout(() => provider.events?.emit('display_uri', uri), 0);
+            return pending.promise;
+          }
+          if (isDebug()) console.info('[sepex] wallet connect started', new Error().stack);
+          const promise = original.call(this ?? provider, params);
+          const entry = { promise, uri: '', started: Date.now() };
+          pending = entry;
+          const clear = () => {
+            if (pending === entry) pending = null;
+          };
+          promise.then(clear, clear);
+          return promise;
+        };
+        provider.connect = wrapped;
+        watchedProviders.add(provider.connect);
+      } catch {
+        /* provider unavailable */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+}
+
 export function Web3Provider({ children }: { children: React.ReactNode }) {
+  useTelegramSinglePairing();
   useTelegramRelayRestart();
   useTelegramAdoptSession();
   useWalletDeepLinkForRequests();
