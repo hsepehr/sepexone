@@ -91,7 +91,8 @@ const DEEPLINK_KEY = 'WALLETCONNECT_DEEPLINK_CHOICE';
 const isPhone = () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 type WcSessionProvider = {
-  session?: { peer?: { metadata?: { name?: string; redirect?: { native?: string; universal?: string } } } };
+  session?: { topic?: string; peer?: { metadata?: { name?: string; redirect?: { native?: string; universal?: string } } } };
+  client?: { on?: (event: string, cb: (e: { topic?: string; id?: number }) => void) => void };
 };
 
 /**
@@ -125,8 +126,67 @@ function useWalletDeepLinkForRequests() {
   }, []);
 }
 
+/**
+ * Inside Telegram the page is paused as soon as the wallet app comes to the front. WalletConnect opens
+ * the wallet at the same moment it sends a request, so in Telegram the request was often cut off and
+ * Trust / MetaMask opened with nothing to sign. Here WalletConnect does not open the wallet itself;
+ * we open it only after the relay has accepted the request ("session_request_sent"), so the wallet
+ * finds it waiting. The wallet's answer is kept by the relay until Telegram resumes the page.
+ */
+const watchedProviders = new WeakSet<object>();
+function useTelegramWalletRequests() {
+  useEffect(() => {
+    const inTelegram = Boolean((window as unknown as { Telegram?: unknown }).Telegram);
+    if (!appKit || !isPhone() || !inTelegram) return;
+    let walletHref = '';
+    const setup = async () => {
+      try {
+        const connection = wagmiConfig.state.current ? wagmiConfig.state.connections.get(wagmiConfig.state.current) : undefined;
+        if (!connection || connection.connector.id !== 'walletConnect') return;
+        const provider = (await connection.connector.getProvider()) as WcSessionProvider | undefined;
+        if (!provider) return;
+        // the wallet picked in the Reown list, else the connected wallet's own app link
+        let saved: { href?: string } | null = null;
+        try {
+          saved = JSON.parse(localStorage.getItem(DEEPLINK_KEY) || 'null');
+        } catch {
+          saved = null;
+        }
+        const peer = provider.session?.peer?.metadata;
+        walletHref = saved?.href || peer?.redirect?.native || peer?.redirect?.universal || walletHref;
+        // stop WalletConnect from opening the wallet before the request is out
+        localStorage.removeItem(DEEPLINK_KEY);
+        if (watchedProviders.has(provider) || !provider.client?.on) return;
+        watchedProviders.add(provider);
+        provider.client.on('session_request_sent', ({ topic, id }) => {
+          if (!walletHref || !topic || id === undefined || topic !== provider.session?.topic) return;
+          if (walletHref.startsWith('https://t.me')) return;
+          const base = walletHref.endsWith('/') ? walletHref.slice(0, -1) : walletHref;
+          window.open(`${base}/wc?requestId=${id}&sessionTopic=${topic}`, '_blank', 'noreferrer noopener');
+        });
+      } catch {
+        /* storage or provider unavailable */
+      }
+    };
+    void setup();
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const stop = watchConnection(wagmiConfig, {
+      onChange: () => {
+        void setup();
+        // Reown saves its deep link a moment after the connection; take it over once that is done
+        timers.push(setTimeout(() => void setup(), 1500));
+      },
+    });
+    return () => {
+      stop();
+      timers.forEach(clearTimeout);
+    };
+  }, []);
+}
+
 export function Web3Provider({ children }: { children: React.ReactNode }) {
   useWalletDeepLinkForRequests();
+  useTelegramWalletRequests();
 
   const manifestUrl = useMemo(() => {
     if (typeof window === 'undefined') return '/tonconnect-manifest.json';
