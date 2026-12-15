@@ -20,6 +20,14 @@ import { watchConnection } from 'wagmi/actions';
 
 const queryClient = new QueryClient();
 
+function isDebug(): boolean {
+  try {
+    return localStorage.getItem('sepex_debug') === '1';
+  } catch {
+    return false;
+  }
+}
+
 const reownProjectId = (import.meta.env.VITE_REOWN_PROJECT_ID || '').trim();
 export const hasReownProjectId = Boolean(reownProjectId && reownProjectId.length >= 16);
 
@@ -48,6 +56,8 @@ function buildWallets(): { config: Config; appKit: { open: () => Promise<unknown
           url: origin,
           icons: [`${origin}/sepex-icon.svg`],
         },
+        // with the on-page console on (see index.html), Reown logs every step of the connection
+        debug: isDebug(),
         features: {
           analytics: false,
           email: false,
@@ -159,6 +169,7 @@ function useTelegramWalletRequests() {
         if (watchedProviders.has(provider) || !provider.client?.on) return;
         watchedProviders.add(provider);
         provider.client.on('session_request_sent', ({ topic, id }) => {
+          if (isDebug()) console.info('[sepex] request sent', { id, topic, walletHref });
           if (!walletHref || !topic || id === undefined || topic !== provider.session?.topic) return;
           if (walletHref.startsWith('https://t.me')) return;
           const base = walletHref.endsWith('/') ? walletHref.slice(0, -1) : walletHref;

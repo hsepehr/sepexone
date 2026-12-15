@@ -70,6 +70,31 @@
           if (q === '1' || start === 'debug') localStorage.setItem('sepex_debug', '1');
           if (q === '0') localStorage.removeItem('sepex_debug');
           if (localStorage.getItem('sepex_debug') !== '1') return;
+          // name the address of every failed request (AbortError alone says nothing)
+          var origFetch = window.fetch;
+          window.fetch = function (input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url) || String(input);
+            return origFetch.apply(this, arguments).catch(function (err) {
+              console.error('[sepex] fetch failed', url.slice(0, 160), err && err.name, err && err.message);
+              throw err;
+            });
+          };
+          var origOpen = window.open;
+          window.open = function (u, t) {
+            console.info('[sepex] open', String(u).slice(0, 160), t);
+            return origOpen.apply(this, arguments);
+          };
+          var OrigWS = window.WebSocket;
+          window.WebSocket = function (u, p) {
+            var ws = p === undefined ? new OrigWS(u) : new OrigWS(u, p);
+            var host = String(u).split('?')[0];
+            ws.addEventListener('open', function () { console.info('[sepex] ws open', host); });
+            ws.addEventListener('close', function (e) { console.warn('[sepex] ws closed', host, e.code); });
+            ws.addEventListener('error', function () { console.error('[sepex] ws error', host); });
+            return ws;
+          };
+          window.WebSocket.prototype = OrigWS.prototype;
+          ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].forEach(function (k) { window.WebSocket[k] = OrigWS[k]; });
           var el = document.createElement('script');
           el.src = 'https://cdn.jsdelivr.net/npm/eruda@3/eruda.min.js';
           el.onload = function () {
