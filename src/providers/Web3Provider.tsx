@@ -88,6 +88,26 @@ function buildWallets(): { config: Config; appKit: { open: () => Promise<unknown
   };
 }
 
+/**
+ * Reown encodes the wc: link twice when it thinks it runs in Telegram on Android ("Telegram decodes it
+ * once"). Telegram's current Android app passes the link on unchanged, so Trust / MetaMask received
+ * uri=wc%253A… , opened, and could not read the pairing (the log showed exactly that). Undo the extra
+ * encoding before the link leaves the page. A link encoded once is left as it is.
+ */
+function fixDoubleEncodedWalletLinks() {
+  if (typeof window === 'undefined') return;
+  if (!(window as unknown as { Telegram?: unknown }).Telegram || !/Android/i.test(navigator.userAgent)) return;
+  const open = window.open.bind(window);
+  window.open = ((url?: string | URL, target?: string, features?: string) => {
+    let next = url;
+    if (typeof url === 'string' && /[?&]uri=wc%253A/i.test(url)) {
+      next = url.replace(/([?&]uri=)([^&#]+)/i, (_m, key: string, value: string) => key + decodeURIComponent(value));
+    }
+    return open(next, target, features);
+  }) as typeof window.open;
+}
+fixDoubleEncodedWalletLinks();
+
 const { config: wagmiConfig, appKit } = buildWallets();
 
 /** Opens the Reown wallet picker when it is configured; returns false if it is not available. */
