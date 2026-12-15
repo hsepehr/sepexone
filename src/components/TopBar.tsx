@@ -18,6 +18,22 @@ import {
 } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
+
+/** Five quick taps on the logo turn the on-page console (Eruda, see index.html) on or off. */
+let debugTaps: number[] = [];
+function countDebugTap() {
+  const now = Date.now();
+  debugTaps = [...debugTaps.filter((x) => now - x < 3000), now];
+  if (debugTaps.length < 5) return;
+  debugTaps = [];
+  try {
+    if (localStorage.getItem('sepex_debug') === '1') localStorage.removeItem('sepex_debug');
+    else localStorage.setItem('sepex_debug', '1');
+  } catch {
+    return;
+  }
+  window.location.reload();
+}
 import { Avatar, shortAddr } from './account/AccountBits';
 import type { NavSection } from '../types/exchange';
 import { auth } from '../firebase';
@@ -142,7 +158,10 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
-            onClick={() => onSelectSection(homeSection)}
+            onClick={() => {
+              onSelectSection(homeSection);
+              countDebugTap();
+            }}
             aria-label={labels.brand}
             className="flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
           >

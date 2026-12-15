@@ -59,6 +59,26 @@
         } catch (e) {}
       })();
     </script>
+    <script>
+      // Opt-in on-page console (Eruda) to read logs inside the Telegram Mini App, where no DevTools exist.
+      // On: ?debug=1, Telegram start parameter "debug", or tap the logo 5 times. Off: ?debug=0 or 5 taps again.
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search).get('debug');
+          var tg = window.Telegram && window.Telegram.WebApp;
+          var start = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+          if (q === '1' || start === 'debug') localStorage.setItem('sepex_debug', '1');
+          if (q === '0') localStorage.removeItem('sepex_debug');
+          if (localStorage.getItem('sepex_debug') !== '1') return;
+          var el = document.createElement('script');
+          el.src = 'https://cdn.jsdelivr.net/npm/eruda@3/eruda.min.js';
+          el.onload = function () {
+            window.eruda && window.eruda.init();
+          };
+          document.head.appendChild(el);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#0B0F19] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
     <div id="root"></div>
