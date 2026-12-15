@@ -40,7 +40,8 @@ export const hasReownProjectId = Boolean(reownProjectId && reownProjectId.length
  * disconnected and Orderly asked to connect again. The first taps also hit the injected fallback
  * ("No EVM wallet found") while the Reown modal was still loading.
  */
-function buildWallets(): { config: Config; appKit: { open: () => Promise<unknown> | void } | null } {
+type AppKitLike = { open: () => Promise<unknown> | void; getUniversalProvider?: () => Promise<unknown> };
+function buildWallets(): { config: Config; appKit: AppKitLike | null } {
   if (hasReownProjectId) {
     try {
       const networks: [AppKitNetwork, ...AppKitNetwork[]] = [akArbitrum, akBase, akOptimism, akMainnet, akBsc, akPolygon, akAvalanche];
@@ -115,6 +116,22 @@ export function openEvmWalletModal(): boolean {
   if (!appKit) return false;
   void appKit.open();
   return true;
+}
+
+/**
+ * The WalletConnect provider itself. Its wagmi connector is added only after Reown has finished
+ * starting, so looking it up among the wagmi connectors when the page mounts found nothing and the
+ * Telegram fixes below silently never switched on. Ask Reown for it instead: it waits until ready.
+ */
+async function getWalletConnectProvider(): Promise<unknown> {
+  try {
+    const fromAppKit = await appKit?.getUniversalProvider?.();
+    if (fromAppKit) return fromAppKit;
+  } catch {
+    /* fall back to the wagmi connector */
+  }
+  const connector = wagmiConfig.connectors.find((c) => c.id === 'walletConnect');
+  return connector?.getProvider();
 }
 
 const DEEPLINK_KEY = 'WALLETCONNECT_DEEPLINK_CHOICE';
@@ -234,8 +251,7 @@ function useTelegramRelayRestart() {
       if (wagmiConfig.state.status !== 'connected') return;
       last = Date.now();
       try {
-        const connector = wagmiConfig.connectors.find((c) => c.id === 'walletConnect');
-        const provider = (await connector?.getProvider()) as { client?: { core?: { relayer?: WcRelayer } } } | undefined;
+        const provider = (await getWalletConnectProvider()) as { client?: { core?: { relayer?: WcRelayer } } } | undefined;
         const relayer = provider?.client?.core?.relayer;
         if (!relayer?.restartTransport) return;
         if (isDebug()) console.info('[sepex] page visible again: reopening the wallet relay');
@@ -267,8 +283,7 @@ function useTelegramAdoptSession() {
     let cancelled = false;
     (async () => {
       try {
-        const connector = wagmiConfig.connectors.find((c) => c.id === 'walletConnect');
-        const provider = (await connector?.getProvider()) as
+        const provider = (await getWalletConnectProvider()) as
           | { client?: { on?: (event: string, cb: (e: { session?: { topic?: string } }) => void) => void } }
           | undefined;
         if (cancelled || !provider?.client?.on || watchedProviders.has(provider.client)) return;
@@ -304,15 +319,16 @@ type WcUniversalProvider = {
   on?: (event: string, cb: (uri: string) => void) => void;
   events?: { emit: (event: string, value: unknown) => void };
 };
-const PENDING_PAIRING_MS = 120_000;
+// The duplicate start comes 2-3 s after the first. A later start is the person pressing "Open" again,
+// which Reown answers with a fresh link that it opens itself, so let that one through.
+const PENDING_PAIRING_MS = 10_000;
 function useTelegramSinglePairing() {
   useEffect(() => {
     if (!appKit || !(window as unknown as { Telegram?: unknown }).Telegram) return;
     let cancelled = false;
     (async () => {
       try {
-        const connector = wagmiConfig.connectors.find((c) => c.id === 'walletConnect');
-        const provider = (await connector?.getProvider()) as WcUniversalProvider | undefined;
+        const provider = (await getWalletConnectProvider()) as WcUniversalProvider | undefined;
         if (cancelled || !provider?.connect || watchedProviders.has(provider.connect)) return;
         const original = provider.connect;
         let pending: { promise: Promise<unknown>; uri: string; started: number } | null = null;
@@ -338,6 +354,7 @@ function useTelegramSinglePairing() {
         };
         provider.connect = wrapped;
         watchedProviders.add(provider.connect);
+        if (isDebug()) console.info('[sepex] wallet link guard ready');
       } catch {
         /* provider unavailable */
       }
