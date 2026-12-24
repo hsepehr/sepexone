@@ -22,6 +22,16 @@ interface ReturnUser {
   account: string;
   name: string | null;
 }
+interface RecentReturn {
+  returnId: string;
+  account: string | null;
+  telegramId: string;
+  asset: string;
+  amount: string;
+  status: 'pending' | 'accepted' | 'refunded';
+  reason: string | null;
+  createdAt: string;
+}
 interface NewKey {
   id: string;
   apiKey: string;
@@ -34,13 +44,18 @@ const btn = 'rounded-md px-3 py-1.5 text-xs font-semibold text-white disabled:op
 /** Admin: the only users who see "transfer to <project>" in their wallet. */
 function ReturnUsers({ projectId, L }: { projectId: string; L: (f: string, e: string) => string }) {
   const [list, setList] = useState<{ allowed: ReturnUser[]; candidates: ReturnUser[] } | null>(null);
+  const [recent, setRecent] = useState<RecentReturn[]>([]);
   const [account, setAccount] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void authedGet<{ allowed: ReturnUser[]; candidates: ReturnUser[] }>(`/api/admin/partners/return-users?id=${encodeURIComponent(projectId)}`)
-      .then((r) => (r.ok ? setList(r.data) : setError(r.data.error || 'Failed')))
+    void authedGet<{ allowed: ReturnUser[]; candidates: ReturnUser[]; recent: RecentReturn[] }>(`/api/admin/partners/return-users?id=${encodeURIComponent(projectId)}`)
+      .then((r) => {
+        if (!r.ok) return setError(r.data.error || 'Failed');
+        setList(r.data);
+        setRecent(r.data.recent);
+      })
       .catch((e: Error) => setError(e.message));
   }, [projectId]);
 
@@ -90,6 +105,39 @@ function ReturnUsers({ projectId, L }: { projectId: string; L: (f: string, e: st
           <p className="text-slate-400">{L('از این پروژه توکن گرفته‌اند و هنوز اجازه ندارند:', 'Received tokens from this project, not allowed yet:')}</p>
           {chips(list.candidates, true)}
         </>
+      )}
+      {recent.length > 0 && (
+        <div className="overflow-x-auto">
+          <p className="text-slate-400 mb-1">{L('آخرین برگشت‌ها:', 'Latest returns:')}</p>
+          <table className="w-full text-start text-slate-200">
+            <thead className="text-slate-500">
+              <tr>
+                {[L('زمان', 'Time'), L('حساب Sepex', 'Sepex account'), L('شماره تلگرام', 'Telegram id'), L('مقدار', 'Amount'), L('نتیجه', 'Result')].map((h) => (
+                  <th key={h} className="py-1 pe-3 text-start font-normal whitespace-nowrap">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {recent.map((r) => (
+                <tr key={r.returnId} className="border-t border-slate-800">
+                  <td className="py-1 pe-3 whitespace-nowrap"><bdi>{new Date(r.createdAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</bdi></td>
+                  <td className="py-1 pe-3 font-mono-num">{r.account}</td>
+                  <td className="py-1 pe-3 font-mono-num">{r.telegramId}</td>
+                  <td className="py-1 pe-3 whitespace-nowrap"><bdi>{r.amount} {r.asset}</bdi></td>
+                  <td className={`py-1 whitespace-nowrap ${r.status === 'accepted' ? 'text-emerald-300' : r.status === 'pending' ? 'text-amber-300' : 'text-rose-300'}`}>
+                    {r.status === 'accepted'
+                      ? L('رسید', 'Arrived')
+                      : r.status === 'pending'
+                      ? L('در راه', 'On its way')
+                      : `${L('برگشت خورد', 'Refunded')}: ${
+                          { user_not_found: L('حسابی با این تلگرام نیست', 'no account with this Telegram'), several_accounts: L('چند حساب با این تلگرام', 'several accounts with this Telegram'), account_suspended: L('حساب مسدود است', 'account suspended'), not_available: L('موجودی خزانه کافی نیست', 'treasury balance too low'), no_answer: L('سایت پروژه جواب نداد', 'no answer from the project') }[r.reason || ''] ?? r.reason
+                        }`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

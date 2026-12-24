@@ -14,6 +14,7 @@ export interface ReturnProject {
 interface SentReturn {
   id: string;
   project: string;
+  telegramId: string;
   asset: string;
   decimals: number;
   amount: string;
@@ -103,6 +104,7 @@ export function ReturnForm({ project, telegramId, funds, onSent }: { project: Re
 
   if (sent) {
     const what = `\u2066${formatUnits(sent.amount, sent.decimals)} ${sent.asset}\u2069`; // kept left-to-right inside Persian text
+    const tg = `\u2066${sent.telegramId}\u2069`;
     return (
       <div className="space-y-4">
         {sent.status === 'accepted' && <Notice kind="ok">{L(`${what} به حساب ${project.name} شما رسید.`, `${what} is in your ${project.name} account.`)}</Notice>}
@@ -118,8 +120,13 @@ export function ReturnForm({ project, telegramId, funds, onSent }: { project: Re
           <Notice kind="error">
             {sent.reason === 'user_not_found'
               ? L(
-                  `در ${project.name} حسابی با این تلگرام پیدا نشد. ${what} به موجودی شما برگشت. اول ${project.name} را با همین تلگرام باز کنید.`,
-                  `${project.name} has no account with this Telegram. ${what} is back in your balance. Open ${project.name} with this Telegram first.`,
+                  `در ${project.name} حسابی با تلگرام ${tg} پیدا نشد. ${what} به موجودی شما برگشت. اول ${project.name} را با همین تلگرام باز کنید.`,
+                  `${project.name} has no account with Telegram ${tg}. ${what} is back in your balance. Open ${project.name} with this Telegram first.`,
+                )
+              : sent.reason === 'several_accounts'
+              ? L(
+                  `در ${project.name} بیش از یک حساب با تلگرام ${tg} هست. ${what} به موجودی شما برگشت. به پشتیبانی ${project.name} پیام دهید.`,
+                  `${project.name} has more than one account with Telegram ${tg}. ${what} is back in your balance. Contact ${project.name} support.`,
                 )
               : L(`${project.name} این انتقال را نپذیرفت. ${what} به موجودی شما برگشت.`, `${project.name} did not accept this transfer. ${what} is back in your balance.`)}
           </Notice>
