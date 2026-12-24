@@ -22,6 +22,7 @@ import { getPool, isLedgerConfigured } from './ledger/db.ts';
 import { moveKyc } from './kyc/kyc.ts';
 import { moveWalletLinks } from './payments/withdrawals.ts';
 import { claimHeldTransfers, deliverWebhooks, type ReceivedTransfer } from './partners/partners.ts';
+import { isSharedWithExchangeDeposits } from './staking/treasury.ts';
 
 export interface SecureRouteDeps {
   getAdminFirestoreDb: () => AdminFirestore;
@@ -476,6 +477,13 @@ interface StakingConfigDoc {
   withdrawalFeePaisa?: number;
 }
 
+/** Staking deposits stop while the treasury is also the exchange deposit wallet. */
+function assertOwnStakingTreasury(treasury: Address): void {
+  if (!isSharedWithExchangeDeposits(treasury)) return;
+  console.error('[staking] staking_config/main.treasuryAddress equals DEPOSIT_TON_ADDRESS. Use a separate wallet for staking.');
+  throw new HttpError(412, 'Staking deposits are paused for now. Please contact support.');
+}
+
 async function loadStakingConfig(db: AdminFirestore) {
   const snap = await db.doc('staking_config/main').get();
   const cfg = (snap.data() || {}) as StakingConfigDoc;
@@ -615,6 +623,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
 
       const db = deps.getAdminFirestoreDb();
       const cfg = await loadStakingConfig(db);
+      assertOwnStakingTreasury(cfg.treasury);
       const planSnap = await db.doc(`staking_plans/${planId}`).get();
       const plan = planSnap.data() as { isActive?: boolean; minStake?: number; label?: string } | undefined;
       if (!planSnap.exists || !plan?.isActive) throw new HttpError(400, 'This staking plan is not active');
@@ -708,6 +717,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
       if (intent.status !== 'pending') throw new HttpError(409, `Deposit is ${intent.status}`);
 
       const treasury = Address.parse(intent.treasuryAddress);
+      assertOwnStakingTreasury(treasury);
       const master = Address.parse(intent.masterAddress);
       const wallet = Address.parse(intent.walletAddress);
       const expectedSourceWallet = Address.parse(intent.userJettonWallet);
