@@ -15,7 +15,9 @@ gcloud config set project "$PROJECT" >/dev/null 2>&1
 echo "1/4  Copying the Cloud Run settings into Secret Manager ($SECRET)..."
 WORK=$(mktemp -d); chmod 700 "$WORK"; trap 'rm -rf "$WORK"' EXIT
 gcloud run services describe "$RUN_SERVICE" --region "$RUN_REGION" --format=json > "$WORK/run.json"
-python3 - "$WORK/run.json" "$WORK/env.json" <<'PY'
+# Settings that other setup scripts added to the secret (KYC, hot wallet address) must survive running this again.
+gcloud secrets versions access latest --secret "$SECRET" > "$WORK/old.json" 2>/dev/null || echo '{}' > "$WORK/old.json"
+python3 - "$WORK/run.json" "$WORK/env.json" "$WORK/old.json" <<'PY'
 import json, subprocess, sys
 svc = json.load(open(sys.argv[1]))
 env = svc["spec"]["template"]["spec"]["containers"][0].get("env", [])
@@ -36,7 +38,14 @@ for e in env:
         out[name] = subprocess.run(
             ["gcloud", "secrets", "versions", "access", version, "--secret", secret],
             check=True, capture_output=True, text=True).stdout
-json.dump(out, open(sys.argv[2], "w"))
+try:
+    old = json.load(open(sys.argv[3]))
+except ValueError:
+    old = {}
+kept = {k: v for k, v in old.items() if k not in out and k not in skip} if isinstance(old, dict) else {}
+json.dump({**kept, **out}, open(sys.argv[2], "w"))
+if kept:
+    print("     kept: " + ", ".join(sorted(kept)))
 print("     copied: " + ", ".join(sorted(out)))
 PY
 if gcloud secrets describe "$SECRET" >/dev/null 2>&1; then

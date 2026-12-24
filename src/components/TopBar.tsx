@@ -48,6 +48,33 @@ function useP2PUnread(fa: boolean) {
   return alerts?.unread || 0;
 }
 
+const P2P_ON_KEY = 'sepex_p2p_on';
+/** P2P is in the menu only while it is switched on (P2P admin). The last answer is kept, so the menu does not jump. */
+function useP2POn() {
+  const [on, setOn] = useState(() => {
+    try {
+      return localStorage.getItem(P2P_ON_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    fetch('/api/p2p/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { enabled?: boolean } | null) => {
+        if (typeof d?.enabled !== 'boolean') return;
+        setOn(d.enabled);
+        try {
+          localStorage.setItem(P2P_ON_KEY, d.enabled ? '1' : '0');
+        } catch {
+          /* storage blocked */
+        }
+      })
+      .catch(() => {});
+  }, []);
+  return on;
+}
+
 function UnreadDot({ n, className = '' }: { n: number; className?: string }) {
   if (!n) return null;
   return (
@@ -90,6 +117,8 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
   const labels = t(language);
   const futures = activeSection === 'futures';
   const p2pUnread = useP2PUnread(language === 'fa');
+  // admins keep the link while it is off, to test it before opening it
+  const showP2P = useP2POn() || isAdmin;
 
   const L = (fa: string, en: string) => (language === 'fa' ? fa : en);
   const [openMenu, setOpenMenu] = useState<MenuGroup | null>(null);
@@ -199,10 +228,12 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
               );
             })}
             {/* P2P is its own app (/p2p), so it is a plain link */}
-            <a href="/p2p" className="relative py-1.5 whitespace-nowrap shrink-0 transition-colors border-b-2 text-slate-400 border-transparent hover:text-slate-100">
-              {p2pLabel}
-              <UnreadDot n={p2pUnread} className="-top-1.5 -end-3.5" />
-            </a>
+            {showP2P && (
+              <a href="/p2p" className="relative py-1.5 whitespace-nowrap shrink-0 transition-colors border-b-2 text-slate-400 border-transparent hover:text-slate-100">
+                {p2pLabel}
+                <UnreadDot n={p2pUnread} className="-top-1.5 -end-3.5" />
+              </a>
+            )}
             {isAdmin && (
               <DeskLink active={activeSection === 'admin'} onClick={() => onSelectSection('admin')}>
                 {labels.nav.admin}
@@ -311,7 +342,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
         aria-label="Mobile Navigation"
         data-mobile-nav
         className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-slate-800 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid ${
-          isAdmin ? 'grid-cols-5' : 'grid-cols-4'
+          isAdmin ? 'grid-cols-5' : showP2P ? 'grid-cols-4' : 'grid-cols-3'
         } gap-0.5`}
       >
         <MobileTab icon={Briefcase} label={walletLabel} active={activeSection === 'portfolio' && !openMenu} onClick={() => { setOpenMenu(null); onSelectSection('portfolio'); }} />
@@ -325,14 +356,14 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
             onClick={() => setOpenMenu(openMenu === g ? null : g)}
           />
         ))}
-        <a
+        {showP2P && <a
           href="/p2p"
           className="relative min-h-[48px] flex flex-col items-center justify-center gap-1 px-1 py-1 text-[11px] leading-tight font-medium rounded-lg text-slate-400 hover:text-slate-200"
         >
           <Users className="w-5 h-5 shrink-0" />
           <UnreadDot n={p2pUnread} className="top-0.5 start-1/2 ms-1.5" />
           <span className="truncate max-w-full">{p2pLabel}</span>
-        </a>
+        </a>}
         {isAdmin && (
           <MobileTab icon={SlidersHorizontal} label={L('مدیریت', 'Admin')} active={activeSection === 'admin' && !openMenu} onClick={() => { setOpenMenu(null); onSelectSection('admin'); }} />
         )}

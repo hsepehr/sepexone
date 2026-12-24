@@ -20,6 +20,8 @@ interface Ticker {
 }
 interface Market {
   symbol: string;
+  /** false = nobody to trade with yet (no pool, no orders) */
+  tradable?: boolean;
   base: string;
   quote: string;
   baseDecimals: number;
@@ -195,8 +197,10 @@ export function SpotView() {
       const r = await fetch('/api/spot/markets');
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'error');
-      setMarkets(d.markets || []);
-      setSymbol((s) => s || d.markets?.[0]?.symbol || '');
+      // pairs with no pool and no orders stay hidden until there is someone to trade with
+      const list: Market[] = (d.markets || []).filter((x: Market) => x.tradable !== false);
+      setMarkets(list);
+      setSymbol((s) => (list.some((x) => x.symbol === s) ? s : list[0]?.symbol || ''));
       setLoadError('');
     } catch (err) {
       setLoadError((err as Error).message);

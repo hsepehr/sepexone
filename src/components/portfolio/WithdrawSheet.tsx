@@ -24,6 +24,14 @@ export function WithdrawSheet({
   const fa = language === 'fa';
   const L = (f: string, e: string) => (fa ? f : e);
   const meta = useAssetMeta();
+  const when = (iso: string) => new Date(iso).toLocaleString(fa ? 'fa-IR' : 'en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  const errorText = (m: string) => {
+    if (!fa || !/need identity verification/.test(m)) return m;
+    const limit = /above (\$[\d.]+) in (\d+) days/.exec(m);
+    return limit
+      ? `برای برداشت بیش از ${limit[1]} در ${limit[2]} روز، احراز هویت لازم است. آن را در پروفایل کامل کنید.`
+      : 'برای برداشت، احراز هویت لازم است. آن را در پروفایل کامل کنید.';
+  };
   const { wallets: allWallets, available, bscInfo } = funds;
   const [network, setNetwork] = useState<'TON' | 'BSC'>('TON');
   const bscAssets = useMemo(
@@ -64,10 +72,12 @@ export function WithdrawSheet({
   const units = parseUnits(amount || '0', dec);
   const fee = BigInt(info?.fee || '0');
   const net = units !== null && units > fee ? units - fee : 0n;
-  const isVerified = useMemo(
-    () => wallets.some((w) => (network === 'BSC' ? w.address.toLowerCase() === address.trim().toLowerCase() : w.address === address.trim())),
+  const linked = useMemo(
+    () => wallets.find((w) => (network === 'BSC' ? w.address.toLowerCase() === address.trim().toLowerCase() : w.address === address.trim())),
     [wallets, address, network]
   );
+  /** a wallet linked less than 24 hours ago: payouts to it wait until this time */
+  const waitUntil = linked?.readyAt && new Date(linked.readyAt).getTime() > Date.now() ? when(linked.readyAt) : '';
   const tooLow = units !== null && units > 0n && info?.min && units < BigInt(info.min);
   const tooHigh = units !== null && units > bal;
 
@@ -87,18 +97,25 @@ export function WithdrawSheet({
         kind: 'ok',
         text:
           r.data.withdrawal.status === 'pending_delay'
-            ? L(
+            ? r.data.withdrawal.toVerified
+              ? L(
+                  `درخواست ثبت شد. این کیف پول تازه وصل شده است؛ برای امنیت شما پرداخت بعد از ${when(r.data.withdrawal.availableAt)} انجام می‌شود.`,
+                  `Request saved. This wallet was linked recently; for your security it is paid after ${when(r.data.withdrawal.availableAt)}.`
+                )
+              : L(
                 'درخواست ثبت شد. چون آدرس مقصد با امضا تأیید نشده، پرداخت بعد از ۲۴ ساعت انجام می‌شود.',
                 'Request saved. The destination is not a verified wallet, so it is paid after a 24-hour delay.'
               )
-            : L('درخواست ثبت شد و در صف پرداخت است.', 'Request saved and queued for payout.'),
+            : r.data.withdrawal.status === 'review'
+              ? L('درخواست ثبت شد. پشتیبانی آن را بررسی می‌کند و بعد پرداخت می‌شود.', 'Request saved. Our team checks it first, then it is paid.')
+              : L('درخواست ثبت شد و در صف پرداخت است.', 'Request saved and queued for payout.'),
       });
       setAmount('');
       void funds.load();
     } catch (err) {
       setMsg({
         kind: 'error',
-        text: err instanceof Error ? err.message : String(err),
+        text: errorText(err instanceof Error ? err.message : String(err)),
       });
     } finally {
       setBusy(false);
@@ -216,7 +233,11 @@ export function WithdrawSheet({
               [
                 L('زمان پرداخت', 'Arrival'),
                 address.trim() ? (
-                  isVerified ? (
+                  waitUntil ? (
+                    <span className="text-amber-300">{L(`بعد از ${waitUntil} (کیف پول تازه)`, `After ${waitUntil} (new wallet)`)}</span>
+                  ) : linked && funds.needsApproval ? (
+                    <span className="text-amber-300">{L('بعد از بررسی (اولین برداشت)', 'After a check (first withdrawal)')}</span>
+                  ) : linked ? (
                     <span className="text-emerald-300">{L('فوری', 'Instant')}</span>
                   ) : (
                     <span className="text-amber-300">{L('۲۴ ساعت (آدرس تأییدنشده)', '24h (unverified address)')}</span>

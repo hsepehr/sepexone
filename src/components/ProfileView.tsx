@@ -97,6 +97,8 @@ interface VerifiedWallet {
   chain: string;
   raw: string;
   address: string;
+  /** payouts to it are instant from this time on */
+  readyAt?: string;
 }
 
 /** Wallets proven by signature (used for deposits and fast withdrawals) and wallets saved in the profile. */
@@ -157,8 +159,8 @@ function WalletLinksCard() {
     <Card title={L('والت‌های ثبت‌شده در حساب', 'Wallets linked to this account')} icon={<Link2 className="w-4 h-4 text-emerald-400" />}>
       <p className="text-[11px] text-slate-500 mb-3 leading-relaxed">
         {L(
-          'والت تأییدشده برای واریز و برداشت سریع استفاده می‌شود و هر والت فقط به یک حساب وصل می‌شود. اگر نمی‌خواهید، حذفش کنید؛ هر وقت خواستید دوباره (در همین یا حساب دیگر) تأیید کنید.',
-          'A verified wallet is used for deposits and fast withdrawals, and belongs to one account only. Unlink it if you no longer want it here; you can verify it again later, on this or another account.',
+          'والت تأییدشده برای واریز و برداشت سریع (۲۴ ساعت بعد از وصل شدن) استفاده می‌شود و هر والت فقط به یک حساب وصل می‌شود. اگر نمی‌خواهید، حذفش کنید؛ هر وقت خواستید دوباره (در همین یا حساب دیگر) تأیید کنید.',
+          'A verified wallet is used for deposits and, 24 hours after linking, for fast withdrawals, and belongs to one account only. Unlink it if you no longer want it here; you can verify it again later, on this or another account.',
         )}
       </p>
       {error && <div className="mb-2 p-2.5 rounded-lg bg-rose-950/60 border border-rose-800/70 text-xs text-rose-200">{error}</div>}
@@ -168,7 +170,11 @@ function WalletLinksCard() {
             {w.chain === 'TON' ? <TonIcon className="w-6 h-6" /> : <EvmIcon className="w-6 h-6" />}
             <div className="min-w-0 flex-1">
               <div dir="ltr" className="text-xs text-white font-mono-num truncate text-start">{shortAddr(w.address, 8, 8)}</div>
-              <div className="text-[10px] text-emerald-400">{L('تأییدشده با امضا', 'Verified by signature')}</div>
+              {w.readyAt && new Date(w.readyAt).getTime() > Date.now() ? (
+                <div className="text-[10px] text-amber-300">{L('تازه وصل شده: برداشت به آن ۲۴ ساعت بعد از وصل شدن انجام می‌شود', 'Newly linked: withdrawals to it wait 24 hours after linking')}</div>
+              ) : (
+                <div className="text-[10px] text-emerald-400">{L('تأییدشده با امضا', 'Verified by signature')}</div>
+              )}
             </div>
             <button
               type="button"

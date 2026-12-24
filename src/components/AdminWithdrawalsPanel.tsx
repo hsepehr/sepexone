@@ -15,6 +15,9 @@ interface Row {
   error: string | null;
   createdAt: string;
   decimals: number;
+  /** no withdrawal of this account was approved by an admin and paid yet */
+  first?: boolean;
+  kycVerified?: boolean;
 }
 
 type Status = 'review' | 'failed' | 'pending_delay' | 'approved' | 'signing';
@@ -79,6 +82,8 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
               <td className="py-2 font-mono-num">{w.id}</td>
               <td className="py-2">
                 {w.asset}
+                {w.first && <span className="ms-1 px-1 rounded bg-rose-500/20 text-rose-200 text-[10px]">{fa ? 'اولین برداشت' : 'first withdrawal'}</span>}
+                {w.kycVerified && <span className="ms-1 px-1 rounded bg-emerald-500/20 text-emerald-200 text-[10px]">{fa ? 'احراز شده' : 'KYC ok'}</span>}
                 {w.network === 'BSC' && <span className="ms-1 px-1 rounded bg-amber-500/20 text-amber-200 text-[10px]">BSC</span>}
               </td>
               <td className="py-2 font-mono-num" title={fa ? 'خالص پس از کارمزد' : 'net after fee'}>
