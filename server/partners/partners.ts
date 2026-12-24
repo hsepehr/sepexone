@@ -6,20 +6,24 @@
  * backed and stays within that sender's daily limits.
  *
  *   - `externalId` is the project's withdrawal id. The same id is paid once; a retry returns the first result.
- *   - The transfer is final when the call returns. The webhook repeats it for the project's records.
+ *   - A transfer to an existing account is final when the call returns. The webhook repeats it for the project's records.
+ *   - A Telegram user without a Sepex account: the money is held ("pending") in the project's account and paid when
+ *     that Telegram user signs in to Sepex. After CLAIM_DAYS it goes back to the project ("expired").
  *   - API keys carry a checksum, so a made-up key is refused without waking the database.
  */
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
-import { toLedgerError } from '../ledger/ledger.ts';
+import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import { checkSender, payoutInfo, postPayoutLines, setPayoutSender, uidFromAccount } from '../transfers/payouts.ts';
-import { NOTE_MAX, resolveRecipient, TransferError, type UserDirectory } from '../transfers/transfers.ts';
+import { labelOf, NOTE_MAX, resolveRecipient, TransferError, type ResolvedRecipient, type UserDirectory } from '../transfers/transfers.ts';
 
 export const MAX_WEBHOOK_ATTEMPTS = 24;
 const WEBHOOK_TIMEOUT_MS = 8000;
 const WEBHOOK_BATCH = 20;
+/** How long a transfer waits for its Telegram user to open Sepex. */
+export const CLAIM_DAYS = 14;
 
 export interface PartnerProject {
   id: string;
@@ -82,7 +86,10 @@ interface TransferRow {
   recipient_type: 'telegram' | 'account';
   recipient_value: string;
   recipient_label: string;
-  payout_batch: string;
+  payout_batch: string | null;
+  status: 'pending' | 'completed' | 'expired';
+  note: string | null;
+  expires_at: Date | null;
   created_at: Date;
 }
 
@@ -94,18 +101,24 @@ const human = (units: string, decimals: number) => {
 
 const view = (t: TransferRow) => ({
   externalId: t.external_id,
-  status: 'completed' as const,
+  status: t.status,
   transferId: t.payout_batch,
   asset: t.asset,
   amount: human(t.amount, t.decimals),
-  recipient: { type: t.recipient_type, value: t.recipient_value, name: t.recipient_label },
+  recipient: { type: t.recipient_type, value: t.recipient_value, name: t.recipient_label || null },
+  expiresAt: t.status === 'completed' || !t.expires_at ? null : new Date(t.expires_at).toISOString(),
   createdAt: new Date(t.created_at).toISOString(),
 });
 export type PartnerTransfer = ReturnType<typeof view>;
 
+/** The ledger keys of a transfer all contain this, so each of its steps can post only once. */
+const nonceOf = (projectId: string, externalId: string) => `api:${projectId}:${sha256(externalId)}`;
+const heldAccount = (uid: string, asset: string) => userAccount(uid, asset, 'locked', 'partner_claim');
+
 async function findTransfer(db: pg.Pool | pg.PoolClient, projectId: string, externalId: string): Promise<TransferRow | null> {
   const r = await db.query<TransferRow>(
-    `SELECT t.external_id, t.asset, a.decimals, t.amount::text, t.recipient_type, t.recipient_value, t.recipient_label, t.payout_batch, t.created_at
+    `SELECT t.external_id, t.asset, a.decimals, t.amount::text, t.recipient_type, t.recipient_value, t.recipient_label, t.payout_batch,
+            t.status, t.note, t.expires_at, t.created_at
        FROM partner_transfers t JOIN assets a ON a.code = t.asset WHERE t.project_id = $1 AND t.external_id = $2`,
     [projectId, externalId],
   );
@@ -145,7 +158,7 @@ export async function createPartnerTransfer(
 
   const same = (t: TransferRow) => {
     if (t.asset !== asset || BigInt(t.amount) !== amount || t.recipient_type !== recipient.type || t.recipient_value !== recipient.value) {
-      throw new TransferError(409, 'This externalId was already paid with other details', 'external_id_conflict');
+      throw new TransferError(409, 'This externalId was already used with other details', 'external_id_conflict');
     }
     return { transfer: view(t), created: false };
   };
@@ -154,9 +167,19 @@ export async function createPartnerTransfer(
 
   const from = await dir.getUser(project.sender_uid);
   if (!from || from.disabled) throw new TransferError(403, 'The project account cannot send', 'sender_disabled');
-  const to = await resolveRecipient(pool, dir, recipient.type, recipient.value);
-  if (to.uid === project.sender_uid) throw new TransferError(400, 'The recipient is the project account itself', 'invalid_recipient');
+  const findRecipient = async (): Promise<ResolvedRecipient | null> => {
+    try {
+      return await resolveRecipient(pool, dir, recipient.type, recipient.value);
+    } catch (err) {
+      // No account yet: hold the money for this Telegram user. An unknown account number stays an error.
+      if (recipient.type === 'telegram' && err instanceof TransferError && err.code === 'account_not_found') return null;
+      throw err;
+    }
+  };
+  const to = await findRecipient();
+  if (to?.uid === project.sender_uid) throw new TransferError(400, 'The recipient is the project account itself', 'invalid_recipient');
 
+  let result: { transfer: PartnerTransfer; created: boolean };
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
@@ -168,22 +191,39 @@ export async function createPartnerTransfer(
       return same(raced);
     }
     const sender = await checkSender(c, project.sender_uid, asset, 1, amount);
-    const batch = await postPayoutLines(c, {
-      from: project.sender_uid,
-      senderLabel: sender.label,
-      asset,
-      nonce: `api:${project.id}:${sha256(externalId)}`,
-      lines: [{ to: to.uid, via: recipient.type, amount: amount.toString(), note, label: to.label }],
-    });
+    const nonce = nonceOf(project.id, externalId);
+    let batch: string | null = null;
+    if (to) {
+      batch = await postPayoutLines(c, {
+        from: project.sender_uid,
+        senderLabel: sender.label,
+        asset,
+        nonce,
+        lines: [{ to: to.uid, via: recipient.type, amount: amount.toString(), note, label: to.label }],
+      });
+    } else {
+      await postTransactionInClient(c, {
+        idempotencyKey: `claim-hold:${nonce}`,
+        type: 'internal_transfer',
+        createdBy: project.sender_uid,
+        reference: { partnerProject: project.id, externalId, step: 'hold' },
+        legs: [
+          { account: userAccount(project.sender_uid, asset), amount: -amount },
+          { account: heldAccount(project.sender_uid, asset), amount },
+        ],
+      });
+    }
     await c.query(
-      `INSERT INTO partner_transfers (project_id, external_id, asset, amount, recipient_type, recipient_value, recipient_label, to_uid, payout_batch)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [project.id, externalId, asset, amount.toString(), recipient.type, recipient.value, to.label, to.uid, batch],
+      `INSERT INTO partner_transfers
+         (project_id, external_id, asset, amount, recipient_type, recipient_value, recipient_label, to_uid, payout_batch, note, status, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $11 = 'pending' THEN now() + make_interval(days => $12::int) END)`,
+      [project.id, externalId, asset, amount.toString(), recipient.type, recipient.value, to?.label ?? '', to?.uid ?? null, batch, note || null,
+        to ? 'completed' : 'pending', CLAIM_DAYS],
     );
     const transfer = view((await findTransfer(c, project.id, externalId))!);
-    if (project.webhook_url) await queueWebhook(c, project.id, 'transfer.completed', transfer);
+    if (to && project.webhook_url) await queueWebhook(c, project.id, 'transfer.completed', transfer);
     await c.query('COMMIT');
-    return { transfer, created: true };
+    result = { transfer, created: true };
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {});
     if (err instanceof TransferError) throw err;
@@ -193,6 +233,119 @@ export async function createPartnerTransfer(
   } finally {
     c.release();
   }
+  if (!to) {
+    // The person may have opened Sepex between our lookup and the hold; that sign-in could not see it yet.
+    const now = await findRecipient().catch(() => null);
+    if (now) {
+      await claimHeldTransfers(recipient.value, now.uid, now.label, pool);
+      result.transfer = await getPartnerTransfer(project, externalId, pool);
+    }
+  }
+  return result;
+}
+
+/* ------------------------------------------------------------------ */
+/* held transfers                                                      */
+/* ------------------------------------------------------------------ */
+
+export interface ReceivedTransfer {
+  asset: string;
+  amount: string;
+  from: string;
+}
+
+/**
+ * Settles one held transfer: pays `to`, or without `to` returns it to the project once it has expired.
+ * The row lock decides between two sign-ins, or a sign-in and the expiry; the loser gets null.
+ */
+async function settleHeld(pool: pg.Pool, rowId: string, to?: { uid: string; label: string }): Promise<ReceivedTransfer | null> {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const r = await c.query<{ project_id: string; external_id: string; asset: string; amount: string; note: string | null; sender_uid: string; webhook_url: string | null; label: string }>(
+      `SELECT t.project_id, t.external_id, t.asset, t.amount::text, t.note, p.sender_uid, p.webhook_url, s.label
+         FROM partner_transfers t JOIN partner_projects p ON p.id = t.project_id JOIN payout_senders s ON s.uid = p.sender_uid
+        WHERE t.id = $1 AND t.status = 'pending' AND (t.expires_at > now()) = $2 FOR UPDATE OF t`,
+      [rowId, Boolean(to)],
+    );
+    const t = r.rows[0];
+    if (!t) {
+      await c.query('ROLLBACK');
+      return null;
+    }
+    const nonce = nonceOf(t.project_id, t.external_id);
+    const held = heldAccount(t.sender_uid, t.asset);
+    if (to) {
+      const batch = await postPayoutLines(c, {
+        from: t.sender_uid,
+        senderLabel: t.label,
+        asset: t.asset,
+        nonce,
+        lines: [{ to: to.uid, via: 'telegram', amount: t.amount, note: t.note || '', label: to.label }],
+        source: held,
+      });
+      await c.query(
+        `UPDATE partner_transfers SET status = 'completed', to_uid = $2, recipient_label = $3, payout_batch = $4, settled_at = now() WHERE id = $1`,
+        [rowId, to.uid, to.label, batch],
+      );
+    } else {
+      await postTransactionInClient(c, {
+        idempotencyKey: `claim-return:${nonce}`,
+        type: 'internal_transfer',
+        createdBy: 'system',
+        reference: { partnerProject: t.project_id, externalId: t.external_id, step: 'return' },
+        legs: [
+          { account: held, amount: -BigInt(t.amount) },
+          { account: userAccount(t.sender_uid, t.asset), amount: BigInt(t.amount) },
+        ],
+      });
+      await c.query(`UPDATE partner_transfers SET status = 'expired', settled_at = now() WHERE id = $1`, [rowId]);
+    }
+    const done = view((await findTransfer(c, t.project_id, t.external_id))!);
+    if (t.webhook_url) await queueWebhook(c, t.project_id, to ? 'transfer.completed' : 'transfer.expired', done);
+    await c.query('COMMIT');
+    return { asset: done.asset, amount: done.amount, from: t.label };
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    c.release();
+  }
+}
+
+/**
+ * Pays everything held for this Telegram user to `uid`. Call it only after Telegram proved the id (a verified
+ * sign-in or link) and with the account that id signs in to.
+ */
+export async function claimHeldTransfers(telegramId: string, uid: string, name: string, pool: pg.Pool = getPool()): Promise<ReceivedTransfer[]> {
+  const rows = await pool.query<{ id: string }>(
+    `SELECT id FROM partner_transfers WHERE recipient_value = $1 AND recipient_type = 'telegram' AND status = 'pending' AND expires_at > now() ORDER BY id LIMIT 50`,
+    [telegramId],
+  );
+  const out: ReceivedTransfer[] = [];
+  for (const { id } of rows.rows) {
+    try {
+      const got = await settleHeld(pool, id, { uid, label: labelOf({ uid, displayName: name }) });
+      if (got) out.push(got);
+    } catch (err) {
+      console.error('[partners] claim failed; the next sign-in tries again', id, err);
+    }
+  }
+  return out;
+}
+
+/** Returns held transfers whose time is over to their projects. Called by the hourly payments tick. */
+export async function expireHeldTransfers(pool: pg.Pool = getPool()): Promise<number> {
+  const rows = await pool.query<{ id: string }>(`SELECT id FROM partner_transfers WHERE status = 'pending' AND expires_at <= now() ORDER BY id LIMIT 200`);
+  let n = 0;
+  for (const { id } of rows.rows) {
+    try {
+      if (await settleHeld(pool, id)) n++;
+    } catch (err) {
+      console.error('[partners] expiry failed; the next run tries again', id, err);
+    }
+  }
+  return n;
 }
 
 /** Does this person already have a Sepex account? The name is masked, so the project's user can recognise it. */
@@ -233,7 +386,7 @@ export async function partnerInfo(project: PartnerProject, pool: pg.Pool = getPo
 /* webhooks                                                            */
 /* ------------------------------------------------------------------ */
 
-async function queueWebhook(db: pg.Pool | pg.PoolClient, projectId: string, type: 'transfer.completed' | 'ping', data: unknown): Promise<string> {
+async function queueWebhook(db: pg.Pool | pg.PoolClient, projectId: string, type: 'transfer.completed' | 'transfer.expired' | 'ping', data: unknown): Promise<string> {
   const id = `evt_${crypto.randomBytes(12).toString('hex')}`;
   await db.query('INSERT INTO partner_webhooks (event_id, project_id, payload) VALUES ($1, $2, $3)', [
     id,
@@ -329,11 +482,12 @@ export async function deliverWebhooks(
 export async function listPartnerProjects(pool: pg.Pool = getPool()) {
   const r = await pool.query<{
     id: string; enabled: boolean; webhook_url: string | null; key_hint: string | null; label: string; sender_enabled: boolean;
-    account_no: string | null; transfers: string; last_at: Date | null; waiting: string; failed: string; last_error: string | null;
+    account_no: string | null; transfers: string; held: string; last_at: Date | null; waiting: string; failed: string; last_error: string | null;
   }>(
     `SELECT p.id, p.enabled, p.webhook_url, p.key_hint, s.label, s.enabled AS sender_enabled,
             (SELECT account_no FROM user_account_numbers WHERE uid = p.sender_uid) AS account_no,
             (SELECT count(*) FROM partner_transfers t WHERE t.project_id = p.id)::text AS transfers,
+            (SELECT count(*) FROM partner_transfers t WHERE t.project_id = p.id AND t.status = 'pending')::text AS held,
             (SELECT max(created_at) FROM partner_transfers t WHERE t.project_id = p.id) AS last_at,
             (SELECT count(*) FROM partner_webhooks w WHERE w.project_id = p.id AND w.state = 'pending')::text AS waiting,
             (SELECT count(*) FROM partner_webhooks w WHERE w.project_id = p.id AND w.state = 'failed')::text AS failed,
@@ -349,6 +503,7 @@ export async function listPartnerProjects(pool: pg.Pool = getPool()) {
     keyHint: p.key_hint,
     webhookUrl: p.webhook_url,
     transfers: Number(p.transfers),
+    transfersWaiting: Number(p.held),
     lastTransferAt: p.last_at,
     webhooksWaiting: Number(p.waiting),
     webhooksFailed: Number(p.failed),

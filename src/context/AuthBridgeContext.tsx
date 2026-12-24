@@ -143,7 +143,16 @@ function loadTelegramLoginApi(): Promise<TelegramLoginApi> {
   return telegramWidgetScript;
 }
 
+/** Tokens a project held for this Telegram user, paid by the sign-in that just happened. */
+export interface ReceivedTransfer {
+  asset: string;
+  amount: string;
+  from: string;
+}
+
 interface AuthBridgeContextValue {
+  receivedTransfers: ReceivedTransfer[];
+  clearReceivedTransfers: () => void;
   language: Language;
   setLanguage: (lang: Language) => void;
   user: User | null;
@@ -716,6 +725,9 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     await signInWithPopup(auth, googleProvider);
   }, [googleInTelegramMessage]);
 
+  const [receivedTransfers, setReceivedTransfers] = useState<ReceivedTransfer[]>([]);
+  const clearReceivedTransfers = useCallback(() => setReceivedTransfers([]), []);
+
   const verifyTelegramSession = useCallback(async () => {
     if (!telegramInitData) {
       return { ok: false, message: 'No Telegram WebApp initData detected in this browser.' };
@@ -731,6 +743,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         error?: string;
         customToken?: string;
         telegramUser?: TelegramUser;
+        received?: ReceivedTransfer[];
       };
       if (!res.ok || !data.verified || !data.customToken) {
         return { ok: false, message: data.error || 'Telegram verification failed' };
@@ -738,6 +751,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
       if (data.telegramUser) {
         setTelegramUser(data.telegramUser);
       }
+      if (data.received?.length) setReceivedTransfers(data.received);
       await signInWithCustomToken(auth, data.customToken);
       return { ok: true, message: 'Signed in with Telegram.' };
     } catch (err) {
@@ -755,9 +769,10 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(tgData),
       });
-      const data = (await res.json()) as { error?: string; customToken?: string; telegramUser?: TelegramUser };
+      const data = (await res.json()) as { error?: string; customToken?: string; telegramUser?: TelegramUser; received?: ReceivedTransfer[] };
       if (!res.ok || !data.customToken) return { ok: false, message: data.error || 'Telegram sign-in failed' };
       if (data.telegramUser) setTelegramUser(data.telegramUser);
+      if (data.received?.length) setReceivedTransfers(data.received);
       await signInWithCustomToken(auth, data.customToken);
       return { ok: true, message: 'Signed in with Telegram.' };
     } catch (err) {
@@ -792,9 +807,10 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { error?: string; telegramId?: string };
+      const data = (await res.json()) as { error?: string; telegramId?: string; received?: ReceivedTransfer[] };
       if (!res.ok || !data.telegramId) return { ok: false, message: data.error || 'Could not link Telegram' };
       setProfile((prev) => (prev ? { ...prev, telegramId: data.telegramId } : prev));
+      if (data.received?.length) setReceivedTransfers(data.received);
       return { ok: true, message: 'Telegram linked.' };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : 'Could not link Telegram' };
@@ -967,7 +983,9 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         telegramUser,
         telegramInitData,
         signInWithGoogle,
-        verifyTelegramSession,
+        receivedTransfers,
+    clearReceivedTransfers,
+    verifyTelegramSession,
         signInWithTelegram,
         linkTelegram,
         linkGoogle,

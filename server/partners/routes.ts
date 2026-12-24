@@ -19,6 +19,9 @@ import {
   type PartnerProject,
 } from './partners.ts';
 
+/** Where a new user signs in with Telegram and receives what is held for them. */
+const signupUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '') || null;
+
 /** Errors of the partner API always look like {error: {code, message}}. */
 function apiFail(res: Response, err: unknown) {
   if (err instanceof TransferError) {
@@ -53,7 +56,7 @@ export function registerPartnerRoutes(app: Express, deps: SecureRouteDeps): void
     '/api/partner/v1/accounts',
     api(120, async (_p, req, res) => {
       const found = await lookupAccount({ type: req.query.type, value: req.query.value }, dir);
-      res.json({ ...found, signupUrl: (process.env.APP_URL || '').replace(/\/+$/, '') || null });
+      res.json({ ...found, signupUrl: signupUrl() });
     }),
   );
 
@@ -61,7 +64,7 @@ export function registerPartnerRoutes(app: Express, deps: SecureRouteDeps): void
     '/api/partner/v1/transfers',
     api(120, async (p, req, res) => {
       const { transfer, created } = await createPartnerTransfer(p, (req.body || {}) as Record<string, unknown>, dir);
-      res.status(created ? 201 : 200).json({ transfer });
+      res.status(!created ? 200 : transfer.status === 'pending' ? 202 : 201).json({ transfer, claimUrl: transfer.status === 'pending' ? signupUrl() : null });
       if (created && p.webhook_url) void deliverWebhooks().catch((err) => console.error('[partners] webhooks', err));
     }),
   );
