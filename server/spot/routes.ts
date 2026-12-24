@@ -207,6 +207,8 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
             return {
               ...marketView(m),
               pool: !!p?.enabled,
+              // someone to trade with: the house pool, or orders in the book. The Spot page lists only these pairs.
+              tradable: !!p?.enabled || !!t?.bestBid || !!t?.bestAsk,
               priceMode: p?.enabled ? p.priceMode : null,
               // the price users see: live market price, else the virtual pool's price, else last trade / best bid / ask
               price: live?.price.toString() ?? poolPrice ?? t?.last ?? t?.bestAsk ?? t?.bestBid ?? null,
@@ -219,7 +221,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
             };
           } catch (err) {
             console.warn(`[spot] market ${m.symbol}: ${(err as Error).message}`);
-            return { ...marketView(m), pool: false, priceMode: null, price: t?.last ?? null, live: null, market24h: null, chart: null, ticker: t };
+            return { ...marketView(m), pool: false, tradable: true, priceMode: null, price: t?.last ?? null, live: null, market24h: null, chart: null, ticker: t };
           }
         }),
       );

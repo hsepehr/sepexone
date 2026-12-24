@@ -30,6 +30,7 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
     tgCache.set(uid, { at: Date.now(), id });
     return id;
   });
+  let status: { at: number; enabled: boolean } | null = null;
   const flush = () => void p2p.flushTelegram().catch((e) => console.error('[p2p] telegram alerts', e));
   const needLedger = (res: Response) => {
     if (isLedgerConfigured()) return true;
@@ -66,6 +67,18 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
     });
 
   /* ---------------- public ---------------- */
+  // Asked on every page of the exchange (is P2P in the menu?), so it is kept in memory: one database read per hour,
+  // and again right after an admin saves the P2P settings.
+  app.get('/api/p2p/status', async (_req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      if (!status || Date.now() - status.at > 3600_000) status = { at: Date.now(), enabled: (await p2p.loadSettings()).global.enabled };
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.json({ enabled: status.enabled });
+    } catch (err) {
+      fail(res, err, 'Could not load P2P status');
+    }
+  });
   app.get('/api/p2p/market', async (req, res) => {
     try {
       if (!needLedger(res)) return;
@@ -181,7 +194,11 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
     await p2p.refreshRates(undefined, undefined, true);
     return { ok: true };
   });
-  admin('post', '/api/p2p/admin/settings', 'Could not save settings', (req, _res, a) => p2p.updateGlobal(body(req), a));
+  admin('post', '/api/p2p/admin/settings', 'Could not save settings', async (req, _res, a) => {
+    const saved = await p2p.updateGlobal(body(req), a);
+    status = { at: Date.now(), enabled: saved.global.enabled };
+    return saved;
+  });
   admin('post', '/api/p2p/admin/assets/:asset', 'Could not save asset', (req, _res, a) => p2p.setAsset(String(req.params.asset).toUpperCase(), body(req), a));
   admin('post', '/api/p2p/admin/countries/:code', 'Could not save country', (req, _res, a) => p2p.setCountry(String(req.params.code).toUpperCase(), body(req), a));
   admin('get', '/api/p2p/admin/country-requests', 'Could not load requests', async () => ({ requests: await p2p.adminCountryRequests() }));
