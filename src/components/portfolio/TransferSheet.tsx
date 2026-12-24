@@ -5,6 +5,7 @@ import { authedPost } from '../../firebase';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { Notice, PrimaryButton, Segmented, Sheet } from './Sheet';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
+import { loadReturns, ReturnForm, type ReturnInfo } from './ReturnForm';
 import type { ExchangeFunds, RecipientType } from './useExchangeFunds';
 
 interface Preview {
@@ -70,12 +71,20 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [copied, setCopied] = useState(false);
+  // 'user' = another Sepex user, otherwise the id of a project that takes tokens back (e.g. Kabuli Paisa).
+  const [target, setTarget] = useState('user');
+  const [returns, setReturns] = useState<ReturnInfo | null>(null);
+  const project = returns?.projects.find((p) => p.id === target);
 
   useEffect(() => {
     if (me?.assets.length && !me.assets.some((a) => a.code === asset)) setAsset(me.assets[0].code);
   }, [me, asset]);
   useEffect(() => {
+    if (open) void loadReturns().then((r) => r && setReturns(r));
+  }, [open]);
+  useEffect(() => {
     if (!open) {
+      setTarget('user');
       setMsg(null);
       setPreview(null);
     }
@@ -171,11 +180,27 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
       open={open}
       onClose={onClose}
       title={L('انتقال', 'Transfer')}
-      subtitle={L('انتقال فوری و رایگان به کاربر دیگر', 'Instant, free transfer to another user')}
+      subtitle={project ? L('انتقال رایگان به حساب خودتان', 'Free transfer to your own account') : L('انتقال فوری و رایگان به کاربر دیگر', 'Instant, free transfer to another user')}
       icon={<ArrowLeftRight className="w-5 h-5 text-violet-400" />}
     >
       <div className="space-y-4">
-        {me && (
+        {returns && returns.projects.length > 0 && !preview && (
+          <Segmented
+            value={target}
+            onChange={setTarget}
+            options={[{ id: 'user', label: L('کاربر Sepex', 'Sepex user') }, ...returns.projects.map((p) => ({ id: p.id, label: <bdi>{p.name}</bdi> }))]}
+          />
+        )}
+        {project && (
+          <ReturnForm
+            key={project.id}
+            project={project}
+            telegramId={returns!.telegramId}
+            funds={funds}
+            onSent={() => void loadReturns().then((r) => r && setReturns(r))}
+          />
+        )}
+        {!project && me && (
           <button
             type="button"
             onClick={copyAccount}
@@ -191,13 +216,13 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
           </button>
         )}
 
-        {funds.transferUnavailable && <Notice kind="warn">{funds.transferUnavailable}</Notice>}
-        {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
-        {me && (!me.enabled || me.assets.length === 0) && (
+        {!project && funds.transferUnavailable && <Notice kind="warn">{funds.transferUnavailable}</Notice>}
+        {!project && msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+        {!project && me && (!me.enabled || me.assets.length === 0) && (
           <Notice kind="warn">{L('انتقال داخلی هنوز فعال نشده است.', 'Internal transfers are not enabled yet.')}</Notice>
         )}
 
-        {me && me.enabled && me.assets.length > 0 && !preview && (
+        {!project && me && me.enabled && me.assets.length > 0 && !preview && (
           <form onSubmit={review} className="space-y-4">
             <Segmented
               value={type}

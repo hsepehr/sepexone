@@ -17,6 +17,7 @@ import {
   type DirectoryUser,
   type UserDirectory,
 } from './transfers.ts';
+import { listUserReturns } from '../partners/returns.ts';
 import { confirmPayout, listPayoutBatches, listPayoutSenders, payoutInfo, previewPayout, setPayoutSender } from './payouts.ts';
 
 export function confirmSecret(): string {
@@ -141,7 +142,15 @@ export function registerTransferRoutes(app: Express, deps: SecureRouteDeps): voi
     try {
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
-      res.json({ transfers: await listTransfers(user.uid, Number(req.query.limit) || 50) });
+      const limitRows = Number(req.query.limit) || 50;
+      const [transfers, returns] = await Promise.all([listTransfers(user.uid, limitRows), listUserReturns(user.uid, 50)]);
+      const sentBack = returns
+        .filter((r) => r.status !== 'refunded')
+        .map((r) => ({
+          id: r.id, direction: 'out' as const, asset: r.asset, decimals: r.decimals, amount: r.amount, counterparty: { label: r.project, accountNo: '' },
+          via: 'telegram' as const, note: null, status: r.status === 'pending' ? ('pending' as const) : ('completed' as const), createdAt: r.createdAt,
+        }));
+      res.json({ transfers: [...transfers, ...sentBack].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, limitRows) });
     } catch (err) {
       fail(res, err, 'Could not load transfers');
     }

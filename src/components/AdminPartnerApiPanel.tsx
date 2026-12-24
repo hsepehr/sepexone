@@ -15,6 +15,8 @@ interface Project {
   webhooksWaiting: number;
   webhooksFailed: number;
   webhookError: string | null;
+  returns: number;
+  returnLimits: { asset: string; dailyLimit: string }[];
 }
 interface NewKey {
   id: string;
@@ -31,6 +33,7 @@ export function AdminPartnerApiPanel({ fa }: { fa: boolean }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [form, setForm] = useState({ name: '', account: '', asset: 'PAISA', dailyLimit: '', webhookUrl: '' });
+  const [back, setBack] = useState<Record<string, { asset: string; dailyLimit: string }>>({});
   const [newKey, setNewKey] = useState<NewKey | null>(null);
   const [confirmKey, setConfirmKey] = useState('');
   const [msg, setMsg] = useState('');
@@ -203,6 +206,36 @@ export function AdminPartnerApiPanel({ fa }: { fa: boolean }) {
             <button type="button" disabled={busy} onClick={() => createKey(p)} className={`${btn} ${confirmKey === p.id ? 'bg-rose-700 hover:bg-rose-600' : 'bg-sky-700 hover:bg-sky-600'}`}>
               {confirmKey === p.id ? L('کلید قبلی از کار می‌افتد؛ مطمئنم', 'The old key stops working; confirm') : p.keyHint ? L('کلید جدید', 'New key') : L('ساخت کلید', 'Create key')}
             </button>
+          </div>
+          <div className="border-t border-slate-800 pt-2 space-y-2">
+            <p className="text-slate-400">
+              {L(
+                'برگشت: کاربر از Sepex به حساب همان تلگرام خود در این پروژه می‌فرستد. فقط وقتی روشن کنید که سایت پروژه آن را پشتیبانی می‌کند.',
+                "Return: users send from Sepex to this project, to the account of their own Telegram. Turn it on only when the project's site supports it.",
+              )}{' '}
+              <span className="text-slate-200" dir="ltr">
+                {p.returnLimits.length ? p.returnLimits.map((l) => `${l.asset} ${l.dailyLimit}/24h`).join(' · ') : L('خاموش', 'Off')}
+              </span>
+              {p.returns > 0 && <> · {p.returns} {L('برگشت', 'returns')}</>}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input className={`${input} !w-24`} dir="ltr" aria-label={L('توکن برگشت', 'Return token')} value={(back[p.id] ?? { asset: 'PAISA' }).asset} onChange={(e) => setBack({ ...back, [p.id]: { asset: e.target.value.toUpperCase(), dailyLimit: back[p.id]?.dailyLimit ?? '' } })} />
+              <input className={`${input} !w-40`} dir="ltr" inputMode="decimal" placeholder={L('سقف روزانه (۰ = خاموش)', 'Daily limit (0 = off)')} aria-label={L('سقف روزانه برگشت', 'Return daily limit')} value={back[p.id]?.dailyLimit ?? ''} onChange={(e) => setBack({ ...back, [p.id]: { asset: back[p.id]?.asset ?? 'PAISA', dailyLimit: e.target.value } })} />
+              <button
+                type="button"
+                disabled={busy || !back[p.id]?.dailyLimit}
+                onClick={() =>
+                  run(async () => {
+                    await post('/api/admin/partners/return-limit', { id: p.id, ...back[p.id] });
+                    setBack(({ [p.id]: _saved, ...rest }) => rest);
+                    return L('ذخیره شد.', 'Saved.');
+                  })
+                }
+                className={`${btn} bg-slate-700 hover:bg-slate-600`}
+              >
+                {L('ذخیره سقف برگشت', 'Save return limit')}
+              </button>
+            </div>
           </div>
         </div>
       ))}
