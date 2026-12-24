@@ -2,6 +2,7 @@ import React, { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import type { LegalPageId } from './legal/content.ts';
 import { polyfillCountryFlagEmojis } from 'country-flag-emoji-polyfill';
 import flagFont from 'country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2?url';
 
@@ -13,11 +14,20 @@ polyfillCountryFlagEmojis('Twemoji Country Flags', flagFont);
 const P2PApp = lazy(() => import('./p2p/P2PApp.tsx'));
 const P2PAdminApp = lazy(() => import('./p2p/admin/P2PAdminApp.tsx'));
 
+const LegalPage = lazy(() => import('./legal/LegalPage.tsx'));
+const LEGAL_PATHS: Record<string, LegalPageId> = { '/terms': 'terms', '/privacy': 'privacy', '/risk': 'risk', '/contact': 'contact' };
+
 const path = window.location.pathname.replace(/\/+$/, '');
 const root = createRoot(document.getElementById('root')!);
 if (path === '/p2p/admin' || path === '/p2p') {
   root.render(
     <Suspense fallback={<div className="min-h-screen bg-[#0B0F19]" />}>{path === '/p2p/admin' ? <P2PAdminApp /> : <P2PApp />}</Suspense>,
+  );
+} else if (Object.hasOwn(LEGAL_PATHS, path)) {
+  root.render(
+    <Suspense fallback={<div className="min-h-screen bg-[#0B0F19]" />}>
+      <LegalPage page={LEGAL_PATHS[path]} />
+    </Suspense>,
   );
 } else {
   root.render(<App />);

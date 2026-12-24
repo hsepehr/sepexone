@@ -103,6 +103,21 @@ test('an order and its cancellation show at once', async () => {
   assert.equal(await has(), false);
 });
 
+test('a market is marked tradable only with a pool or orders in it', async () => {
+  const tradable = async () => (await get('/api/spot/markets')).body.markets.find((m: { symbol: string }) => m.symbol === M).tradable;
+  const pool = getPool();
+  const was = (await pool.query('SELECT enabled FROM amm_pools WHERE market = $1', [M])).rows[0]?.enabled;
+  await pool.query('UPDATE amm_pools SET enabled = false WHERE market = $1', [M]);
+  marketsChanged();
+  assert.equal(await tradable(), false);
+  const { order } = await buy(190n);
+  assert.equal(await tradable(), true);
+  await cancelOrder({ type: 'user', id: 'u1' }, order.public_id, pool);
+  assert.equal(await tradable(), false);
+  await pool.query('UPDATE amm_pools SET enabled = $2 WHERE market = $1', [M, was ?? false]);
+  marketsChanged();
+});
+
 test('merging the house levels does not change the cached book', async () => {
   const a = (await book()).body;
   const b = (await book()).body;

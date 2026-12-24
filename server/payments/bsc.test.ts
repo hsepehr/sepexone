@@ -114,6 +114,8 @@ before(async () => {
   await runMigrations(pool, () => {});
   const s = (await pool.query(`SELECT bsc_paused, bsc_deposit_address FROM hot_wallet_settings`)).rows[0];
   assert.deepEqual(s, { bsc_paused: true, bsc_deposit_address: null }, 'BSC starts paused and without a deposit address');
+  // the account rules of migration 022 have their own tests
+  await pool.query(`UPDATE hot_wallet_settings SET first_needs_admin = false, kyc_above_usd = NULL`);
   await setBscDepositAddress(pool, DEPOSIT.toUpperCase().replace('0X', '0x'), 'admin');
   // USDT: the same ledger asset as on TON, 18 decimals on BSC. BNB: a new BSC-only asset.
   await pool.query(`UPDATE assets SET daily_withdrawal_cap = $1 WHERE code = 'USDT'`, [String(1000n * USDT6)]);
@@ -165,7 +167,7 @@ describe('EVM wallet verification', () => {
 describe('BSC deposits (claimed by tx hash)', () => {
   test('USDT BEP20 from a verified wallet: waits for confirmations, then credited once to the sender owner', async () => {
     const wallet = randomEvm();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('ann', 'BSC', $1)`, [wallet]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('ann', 'BSC', $1, now() - interval '2 days')`, [wallet]);
     const h = tokenDeposit(wallet, 12n * E18 + 345n, USDT_BSC, DEPOSIT, 995n);
     assert.equal((await claimBscDeposit(pool, client, 'ann', h)).status, 'pending');
     chain.head = 1100n;
@@ -183,7 +185,7 @@ describe('BSC deposits (claimed by tx hash)', () => {
     const r = await claimBscDeposit(pool, client, 'bob', h);
     assert.equal(r.deposits[0].status, 'unmatched');
     assert.equal(await getBalance(userAccount('bob', 'BNB'), pool), 0n);
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('bob', 'BSC', $1)`, [wallet]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('bob', 'BSC', $1, now() - interval '2 days')`, [wallet]);
     assert.equal(await claimUnmatchedBscDeposits(pool, 'bob', wallet), 1);
     assert.equal(await getBalance(userAccount('bob', 'BNB'), pool), E18 / 10n);
     assert.equal(await claimUnmatchedBscDeposits(pool, 'bob', wallet), 0);
@@ -192,7 +194,7 @@ describe('BSC deposits (claimed by tx hash)', () => {
 
   test('not to our address, unlisted token, failed tx and below-minimum are not credited', async () => {
     const wallet = randomEvm();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('cat', 'BSC', $1)`, [wallet]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('cat', 'BSC', $1, now() - interval '2 days')`, [wallet]);
     await assert.rejects(claimBscDeposit(pool, client, 'cat', nativeDeposit(wallet, E18, randomEvm())), /not a deposit/);
     await assert.rejects(claimBscDeposit(pool, client, 'cat', tokenDeposit(wallet, E18, randomEvm())), /not a deposit/);
     const failed = nativeDeposit(wallet, E18);
@@ -209,7 +211,7 @@ describe('BSC withdrawals', () => {
   test('verified BSC wallet within BSC limits: approved; unverified: 24h delay; bad address refused', async () => {
     await fund('dan', 'USDT', 100n * USDT6);
     const wallet = randomEvm();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('dan', 'BSC', $1)`, [wallet]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('dan', 'BSC', $1, now() - interval '2 days')`, [wallet]);
     const w = await requestWithdrawal({ uid: 'dan', asset: 'USDT', amount: '10', toAddress: wallet, network: 'BSC' }, pool);
     assert.equal(w.status, 'approved');
     assert.equal(w.network, 'BSC');
@@ -230,7 +232,7 @@ describe('BSC withdrawals', () => {
     await pool.query(`UPDATE asset_networks SET hot_daily_cap = $1 WHERE asset = 'USDT'`, [String(15n * USDT6)]);
     await fund('eve', 'USDT', 2000n * USDT6);
     const wallet = randomEvm();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('eve', 'BSC', $1)`, [wallet]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('eve', 'BSC', $1, now() - interval '2 days')`, [wallet]);
     // dan's 9.9 net today already counts on BSC; 15 cap leaves 5.1.
     const a = await requestWithdrawal({ uid: 'eve', asset: 'USDT', amount: '5', toAddress: wallet, network: 'BSC' }, pool);
     assert.equal(a.status, 'approved');
@@ -280,7 +282,7 @@ describe('BSC signer', () => {
   test('paused by default; then pays USDT with a signed BEP20 transfer, stored before broadcast, settled on receipt', async () => {
     await fund('gus', 'USDT', 100n * USDT6);
     const dest = randomEvm();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('gus', 'BSC', $1)`, [dest]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('gus', 'BSC', $1, now() - interval '2 days')`, [dest]);
     const w = await requestWithdrawal({ uid: 'gus', asset: 'USDT', amount: '10', toAddress: dest, network: 'BSC' }, pool);
     const w2 = await requestWithdrawal({ uid: 'gus', asset: 'USDT', amount: '6', toAddress: dest, network: 'BSC' }, pool);
     assert.equal(await bscSignerTick(deps()), 'paused');
@@ -330,7 +332,7 @@ describe('BSC signer', () => {
   test('nonce used but our tx missing: waits for the RPC, then fails safely without re-sending', async () => {
     await fund('hal', 'BNB', E18);
     const dest = randomEvm();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('hal', 'BSC', $1)`, [dest]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('hal', 'BSC', $1, now() - interval '2 days')`, [dest]);
     const w = await requestWithdrawal({ uid: 'hal', asset: 'BNB', amount: '0.1', toAddress: dest, network: 'BSC' }, pool);
     assert.equal(await bscSignerTick(deps()), 'signed');
     const row = (await pool.query(`SELECT * FROM withdrawals WHERE id = $1`, [w.id])).rows[0];
@@ -349,7 +351,7 @@ describe('BSC signer', () => {
   test('not enough BNB for gas: waits (not failed) and alerts once; paid after a refill', async () => {
     await fund('ivy', 'USDT', 100n * USDT6);
     const dest = randomEvm();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('ivy', 'BSC', $1)`, [dest]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('ivy', 'BSC', $1, now() - interval '2 days')`, [dest]);
     const w = await requestWithdrawal({ uid: 'ivy', asset: 'USDT', amount: '10', toAddress: dest, network: 'BSC' }, pool);
     chain.bnb = 1000n;
     const alerts: string[] = [];

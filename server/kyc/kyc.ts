@@ -52,6 +52,12 @@ export async function assertCanSendOut(db: Db, uid: string, make: (status: numbe
   if (k?.required && k.status !== 'verified') throw make(403, KYC_BLOCK_MESSAGE);
 }
 
+/** Is this user verified right now? The one place the withdrawal limit asks, so an expired verification stops counting here. */
+export async function isVerified(db: Db, uid: string): Promise<boolean> {
+  const r = await db.query<{ status: KycStatus }>('SELECT status FROM user_kyc WHERE uid = $1', [uid]);
+  return r.rows[0]?.status === 'verified';
+}
+
 export async function getKyc(uid: string, db: Db = getPool()): Promise<KycRow | null> {
   const r = await db.query<KycRow>(`SELECT ${COLS} FROM user_kyc WHERE uid = $1`, [uid]);
   return r.rows[0] ?? null;
