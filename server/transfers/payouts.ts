@@ -15,7 +15,7 @@
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
-import { getBalance, postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
+import { getBalance, postTransactionInClient, toLedgerError, userAccount, type AccountRef } from '../ledger/ledger.ts';
 import { assertCanSendOut } from '../kyc/kyc.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import {
@@ -51,8 +51,15 @@ async function loadSender(db: Db, uid: string): Promise<SenderRow | null> {
 
 async function usedToday(db: Db, uid: string) {
   const r = await db.query<{ asset: string; total: string; n: string }>(
-    `SELECT asset, sum(amount)::text AS total, count(*)::text AS n FROM internal_transfers
-      WHERE from_uid = $1 AND payout_batch IS NOT NULL AND created_at > now() - interval '24 hours' GROUP BY asset`,
+    // A held API transfer (partner_transfers.expires_at) counts on the day it was made, not again when it is claimed.
+    `SELECT asset, sum(amount)::text AS total, count(*)::text AS n FROM (
+       SELECT i.asset, i.amount FROM internal_transfers i
+        WHERE i.from_uid = $1 AND i.payout_batch IS NOT NULL AND i.created_at > now() - interval '24 hours'
+          AND NOT EXISTS (SELECT 1 FROM partner_transfers h WHERE h.payout_batch = i.payout_batch AND h.expires_at IS NOT NULL)
+       UNION ALL
+       SELECT t.asset, t.amount FROM partner_transfers t JOIN partner_projects p ON p.id = t.project_id
+        WHERE p.sender_uid = $1 AND t.expires_at IS NOT NULL AND t.created_at > now() - interval '24 hours'
+     ) x GROUP BY asset`,
     [uid],
   );
   return {
@@ -268,10 +275,11 @@ export interface PayoutLine {
 /**
  * Posts one batch inside the caller's transaction and returns its id. The caller holds the sender's lock
  * (`payout:<uid>`) and has run checkSender. The nonce is unique in payout_batches, so it can post only once.
+ * `source` is where the money comes from: the sender's available balance unless it was already held elsewhere.
  */
 export async function postPayoutLines(
   c: pg.PoolClient,
-  p: { from: string; senderLabel: string; asset: string; nonce: string; lines: PayoutLine[] },
+  p: { from: string; senderLabel: string; asset: string; nonce: string; lines: PayoutLine[]; source?: AccountRef },
 ): Promise<string> {
   const total = p.lines.reduce((s, l) => s + BigInt(l.amount), 0n);
   const batchId = `P${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -293,7 +301,7 @@ export async function postPayoutLines(
       createdBy: p.from,
       reference: { payout: batchId, line: i + 1, to: l.to },
       legs: [
-        { account: userAccount(p.from, p.asset), amount: -amount },
+        { account: p.source ?? userAccount(p.from, p.asset), amount: -amount },
         { account: userAccount(l.to, p.asset), amount },
       ],
     });

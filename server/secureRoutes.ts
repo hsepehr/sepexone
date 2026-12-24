@@ -18,6 +18,7 @@ import { getApp as getAdminApp, getApps as getAdminApps, initializeApp as initia
 import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, type Firestore as AdminFirestore, type QueryDocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import { getPool, isLedgerConfigured } from './ledger/db.ts';
+import { claimHeldTransfers, deliverWebhooks, type ReceivedTransfer } from './partners/partners.ts';
 
 export interface SecureRouteDeps {
   getAdminFirestoreDb: () => AdminFirestore;
@@ -227,6 +228,26 @@ function cleanText(v: unknown, max: number): string {
   return typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, '').trim().slice(0, max) : '';
 }
 
+/** Pays what projects are holding for this Telegram user. It never breaks or noticeably delays the sign-in. */
+async function claimHeld(tgId: string, uid: string, name: string): Promise<ReceivedTransfer[]> {
+  if (!isLedgerConfigured()) return [];
+  const claim = claimHeldTransfers(tgId, uid, name).then(
+    (received) => {
+      if (received.length) void deliverWebhooks().catch((err) => console.error('[partners] webhooks', err));
+      return received;
+    },
+    (err) => {
+      console.error('[partners] claim', err);
+      return [];
+    },
+  );
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<ReceivedTransfer[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), 4000);
+  });
+  return Promise.race([claim, late]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Turns a verified Telegram user into a Firebase sign-in token.
  * Only createCustomToken is required (it needs token signing rights). Creating/updating the
@@ -282,6 +303,7 @@ async function issueTelegramToken(deps: SecureRouteDeps, tgUser: Record<string, 
     verified: true,
     linked: Boolean(linkedUid),
     customToken,
+    received: await claimHeld(tgId, uid, displayName),
     telegramUser: { id: Number(tgId), username, first_name: cleanText(tgUser.first_name, 64), last_name: cleanText(tgUser.last_name, 64), photo_url: photoUrl },
   };
 }
@@ -566,7 +588,8 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
       } catch {
         // the Telegram-only account may not exist
       }
-      res.json({ linked: true, telegramId: tgId, telegramUser: { id: Number(tgId), username: cleanText(result.user.username, 64) } });
+      const received = await claimHeld(tgId, user.uid, user.name || user.email || '');
+      res.json({ linked: true, telegramId: tgId, received, telegramUser: { id: Number(tgId), username: cleanText(result.user.username, 64) } });
     } catch (err) {
       sendError(res, err, 'Could not link Telegram');
     }

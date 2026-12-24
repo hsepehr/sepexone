@@ -11,7 +11,8 @@ curl https://sepexone--sepex-one.us-central1.hosted.app/api/partner/v1/transfers
   -H "Authorization: Bearer $SEPEX_API_KEY" -H "Content-Type: application/json" \
   -d '{"externalId":"withdrawal-8841","asset":"PAISA","amount":"1500","recipient":{"type":"telegram","value":"123456789"}}'
 ```
-`201` = the user has the tokens. Everything below is optional or explains errors.
+`201` = the user has the tokens. `202` = this Telegram user has no Sepex account yet: the tokens are reserved for them (see
+**Users without a Sepex account**). Everything below is optional or explains errors.
 
 ## Setup (Sepex admin)
 1. Create a Sepex account for the project and deposit its tokens there. Transfers are paid from this balance.
@@ -41,10 +42,11 @@ Every request needs `Authorization: Bearer <SEPEX_API_KEY>`. Errors are `{"error
 - `amount`: a string.
 - `recipient.type`: `telegram` (the numeric id your server verified) or `account` (the 8-digit Sepex account number).
 
-`201` means paid now, `200` means this `externalId` was already paid (same answer). Both are final:
+`201` means paid now, `202` means reserved, `200` means this `externalId` was already used (its current state). `completed`
+and `expired` are final:
 ```json
 { "transfer": { "externalId": "withdrawal-8841", "status": "completed", "transferId": "P...", "asset": "PAISA",
-  "amount": "1500.5", "recipient": { "type": "telegram", "value": "123456789", "name": "Ah***d" }, "createdAt": "..." } }
+  "amount": "1500.5", "recipient": { "type": "telegram", "value": "123456789", "name": "Ah***d" }, "expiresAt": null, "createdAt": "..." } }
 ```
 **On a timeout or a 5xx, retry with the same `externalId`.** Never make a new id for the same withdrawal, and do not
 refund the user or pay on-chain until `GET /transfers/{externalId}` answers `404`.
@@ -53,15 +55,27 @@ refund the user or pay on-chain until `GET /transfers/{externalId}` answers `404
 |---|---|---|
 | 401 | `invalid_api_key` | wrong or replaced key |
 | 403 | `project_disabled`, `sender_disabled`, `sender_blocked` | turned off by Sepex |
-| 404 | `account_not_found` | this person has no Sepex account yet; show them the sign-up link |
+| 404 | `account_not_found` | there is no Sepex account with this number |
 | 400 | `insufficient_balance` | top up the project account, then retry |
 | 400 | `daily_amount_limit`, `daily_count_limit`, `asset_not_allowed` | the project's limits (rolling 24 hours) |
 | 400 | `account_disabled`, `invalid_recipient`, `invalid_amount`, `invalid_external_id`, `invalid_note`, `unknown_asset` | fix the request |
-| 409 | `external_id_conflict` | this id was already paid with another amount, token or recipient |
+| 409 | `external_id_conflict` | this id was already used with another amount, token or recipient |
 | 429 | `rate_limited` | at most 120 requests per minute |
 
+### Users without a Sepex account
+When `recipient.type` is `telegram` and that person has no account, the tokens leave your available balance and are
+reserved for them. The answer is `202` with `"status": "pending"`, `expiresAt` and a `claimUrl`.
+- Show the user the `claimUrl`: they sign in to Sepex **with the same Telegram account** and the tokens are there.
+  You then get the webhook `transfer.completed`.
+- After 14 days without a sign-in the tokens return to your balance, the status becomes `expired` and you get the webhook
+  `transfer.expired`. **Only then refund the user.** The id stays used; a new withdrawal needs a new `externalId`.
+- A webhook can be missed, so also check your pending transfers now and then with `GET /transfers/{externalId}`.
+
+An unknown `account` number is never reserved: it answers `404 account_not_found`.
+
 ### `GET /transfers/{externalId}`
-The same `transfer`, or `404 transfer_not_found` when it was not paid.
+The same `transfer` with its current `status` (`pending`, `completed` or `expired`), or `404 transfer_not_found` when
+this id was never accepted.
 
 ### `GET /accounts?type=telegram&value=123456789`
 `{"exists": true, "name": "Ah***d", "signupUrl": "https://..."}`. Show the masked name so the user can check an
@@ -75,8 +89,8 @@ Sepex sends `POST` with JSON to your address:
 ```json
 { "id": "evt_...", "type": "transfer.completed", "createdAt": "...", "data": { "externalId": "withdrawal-8841", "status": "completed" } }
 ```
-`data` is the whole `transfer`. `type` is `ping` for the admin's test. Answer any `2xx` within 8 seconds. Otherwise Sepex tries again, about once an hour, up to 24 times.
-The answer to `POST /transfers` is already final, so the webhook is a second confirmation. The same event can arrive
+`data` is the whole `transfer`. `type` is `transfer.completed`, `transfer.expired` (refund the user), or `ping` for the admin's test. Answer any `2xx` within 8 seconds. Otherwise Sepex tries again, about once an hour, up to 24 times.
+After a `201` the webhook is only a second confirmation; for a reserved transfer it is the news. The same event can arrive
 twice: ignore an `id` you have seen.
 
 Check the signature on the **raw** body before trusting it:

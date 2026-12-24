@@ -10,6 +10,7 @@ interface Project {
   keyHint: string | null;
   webhookUrl: string | null;
   transfers: number;
+  transfersWaiting: number;
   lastTransferAt: string | null;
   webhooksWaiting: number;
   webhooksFailed: number;
@@ -169,6 +170,7 @@ export function AdminPartnerApiPanel({ fa }: { fa: boolean }) {
           </div>
           <div className="text-slate-400">
             {p.transfers} {L('انتقال', 'transfers')} · {L('کلید', 'key')}: <span className="font-mono-num" dir="ltr">{p.keyHint ? `…${p.keyHint}` : L('ساخته نشده', 'none yet')}</span>
+            {p.transfersWaiting > 0 && <> · {p.transfersWaiting} {L('در انتظار باز کردن Sepex', 'waiting for the user to open Sepex')}</>}
             {p.webhooksWaiting > 0 && <> · {p.webhooksWaiting} {L('وب‌هوک در انتظار', 'webhooks waiting')}</>}
             {p.webhooksFailed > 0 && <span className="text-rose-300"> · {p.webhooksFailed} {L('وب‌هوک ناموفق', 'webhooks failed')}</span>}
             {p.webhookError && <span className="text-rose-300" dir="ltr"> ({p.webhookError})</span>}

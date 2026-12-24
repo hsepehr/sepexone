@@ -13,7 +13,7 @@ import { runMigrations } from '../ledger/migrate.ts';
 import { setPayoutSender } from '../transfers/payouts.ts';
 import { ensureAccountNo, type DirectoryUser, type UserDirectory } from '../transfers/transfers.ts';
 import {
-  authenticateKey, createPartnerProject, createPartnerTransfer, deliverWebhooks, getPartnerTransfer, listPartnerProjects, lookupAccount, MAX_WEBHOOK_ATTEMPTS,
+  authenticateKey, CLAIM_DAYS, claimHeldTransfers, createPartnerProject, createPartnerTransfer, deliverWebhooks, expireHeldTransfers, getPartnerTransfer, listPartnerProjects, lookupAccount, MAX_WEBHOOK_ATTEMPTS,
   newApiKey, parseWebhookUrl, partnerInfo, rotatePartnerKey, testPartnerWebhook, updatePartnerProject, type PartnerProject,
 } from './partners.ts';
 import { registerPartnerRoutes } from './routes.ts';
@@ -132,7 +132,7 @@ describe('transfers', () => {
     const no = await ensureAccountNo(pool, 'google1');
     await createPartnerTransfer(project, body('w4', '1', no, 'account'), dir, pool);
     assert.equal(await bal('google1'), 2n * USDT);
-    await code(createPartnerTransfer(project, body('w5', '1', no, 'telegram'), dir, pool), 404, 'account_not_found');
+    await code(createPartnerTransfer(project, body('w5', '1', '99999999', 'account'), dir, pool), 404, 'account_not_found');
     for (const recipient of [undefined, { value: no }, { type: 'account', value: '2501234567' }, { type: 'wallet', value: no }]) {
       await code(createPartnerTransfer(project, { ...body('w5'), recipient }, dir, pool), 400, 'invalid_recipient');
     }
@@ -140,7 +140,7 @@ describe('transfers', () => {
 
   test('refusals move nothing, and the same id can be paid later', async () => {
     const before = await bal('proj');
-    await code(createPartnerTransfer(project, body('w6', '1', '799999999'), dir, pool), 404, 'account_not_found');
+    await code(createPartnerTransfer(project, body('w6', '1000', '799999999'), dir, pool), 400, 'daily_amount_limit');
     await code(createPartnerTransfer(project, body('w6', '1', '700000003'), dir, pool), 400, 'account_disabled');
     await code(createPartnerTransfer(project, body('w6', '190'), dir, pool), 400, 'daily_amount_limit');
     await code(createPartnerTransfer(project, { ...body('w6'), asset: 'PAISA' }, dir, pool), 400, 'asset_not_allowed');
@@ -200,6 +200,74 @@ describe('webhooks', () => {
     assert.deepEqual(await testPartnerWebhook(id, SECRET, pool, send), { delivered: true, error: null });
     [p] = await listPartnerProjects(pool);
     assert.deepEqual([p.webhooksFailed, p.webhooksWaiting], [0, 0]);
+  });
+});
+
+describe('Telegram users without an account', () => {
+  const held = () => getBalance(userAccount('proj', 'USDT', 'locked', 'partner_claim'), pool);
+  const events = async (type: string) => Number((await pool.query(`SELECT count(*) n FROM partner_webhooks WHERE payload->>'type' = $1`, [type])).rows[0].n);
+  const state = async (x: string) => (await getPartnerTransfer(project, x, pool)).status;
+
+  test('the money is held once, counts toward the limit once, and nobody has it yet', async () => {
+    const before = await bal('proj');
+    const used = async () => (await partnerInfo(project, pool)).assets[0].usedToday;
+    const usedBefore = Number(await used());
+    const done = await events('transfer.completed');
+    const all = await Promise.all(Array.from({ length: 4 }, () => createPartnerTransfer(project, body('h1', '5', '710000001'), dir, pool)));
+    assert.equal(all.filter((a) => a.created).length, 1);
+    const t = all[0].transfer;
+    assert.deepEqual([t.status, t.transferId, t.recipient.name], ['pending', null, null]);
+    assert.ok(Math.abs(Date.parse(t.expiresAt!) - Date.now() - CLAIM_DAYS * 86_400_000) < 60_000);
+    assert.equal(await bal('proj'), before - 5n * USDT);
+    assert.equal(await held(), 5n * USDT);
+    assert.equal(await events('transfer.completed'), done, 'no event before it is paid');
+    await code(createPartnerTransfer(project, body('h1', '6', '710000001'), dir, pool), 409, 'external_id_conflict');
+    assert.equal((await listPartnerProjects(pool))[0].transfersWaiting, 1);
+
+    assert.deepEqual(await claimHeldTransfers('710000002', 'tg_710000002', 'Other', pool), [], 'another Telegram id gets nothing');
+    const claims = await Promise.all(Array.from({ length: 5 }, () => claimHeldTransfers('710000001', 'tg_710000001', 'Zahra', pool)));
+    assert.deepEqual(claims.flat(), [{ asset: 'USDT', amount: '5', from: 'Kabuli Paisa' }]);
+    assert.equal(await bal('tg_710000001'), 5n * USDT);
+    assert.equal(await held(), 0n);
+    const paid = await getPartnerTransfer(project, 'h1', pool);
+    assert.deepEqual([paid.status, paid.recipient.name, paid.expiresAt], ['completed', 'Za***a', null]);
+    assert.equal(await events('transfer.completed'), done + 1);
+    assert.equal(Number(await used()), usedBefore + 5, 'claiming does not count a second time');
+    const row = await pool.query(`SELECT from_label, to_uid FROM internal_transfers WHERE payout_batch = $1`, [paid.transferId]);
+    assert.deepEqual(row.rows, [{ from_label: 'Kabuli Paisa', to_uid: 'tg_710000001' }]);
+  });
+
+  test('after the deadline it returns to the project and can no longer be claimed', async () => {
+    const before = await bal('proj');
+    await createPartnerTransfer(project, body('h2', '3', '710000003'), dir, pool);
+    assert.equal(await expireHeldTransfers(pool), 0, 'not before the deadline');
+    await pool.query(`UPDATE partner_transfers SET expires_at = now() - interval '1 second' WHERE external_id = 'h2'`);
+    const [a, b, claimed] = await Promise.all([expireHeldTransfers(pool), expireHeldTransfers(pool), claimHeldTransfers('710000003', 'tg_710000003', 'Late', pool)]);
+    assert.deepEqual([a + b, claimed], [1, []]);
+    assert.equal(await state('h2'), 'expired');
+    assert.equal(await bal('proj'), before);
+    assert.equal(await held(), 0n);
+    assert.equal(await bal('tg_710000003'), 0n);
+    assert.equal(await events('transfer.expired'), 1);
+    const again = await createPartnerTransfer(project, body('h2', '3', '710000003'), dir, pool);
+    assert.deepEqual([again.created, again.transfer.status], [false, 'expired']);
+  });
+
+  test('someone who signs up while the transfer is being held is paid at once', async () => {
+    let calls = 0;
+    const racing: UserDirectory = { ...dir, getUser: async (uid) => (uid === 'tg_710000004' ? (calls++ ? { uid, displayName: 'Nur' } : null) : dir.getUser(uid)) };
+    const r = await createPartnerTransfer(project, body('h3', '1', '710000004'), racing, pool);
+    assert.equal(r.transfer.status, 'completed');
+    assert.equal(await bal('tg_710000004'), USDT);
+  });
+
+  test('turning the project off does not take back what was promised', async () => {
+    await createPartnerTransfer(project, body('h4', '2', '710000005'), dir, pool);
+    await updatePartnerProject({ id, enabled: false }, 'admin', pool);
+    await setPayoutSender({ user: 'proj', enabled: false }, 'admin', pool);
+    assert.equal((await claimHeldTransfers('710000005', 'google1', 'Bibi', pool)).length, 1);
+    await setPayoutSender({ user: 'proj', enabled: true }, 'admin', pool);
+    await updatePartnerProject({ id, enabled: true }, 'admin', pool);
   });
 });
 
