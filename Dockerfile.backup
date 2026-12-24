@@ -1,0 +1,8 @@
+# Nightly database backup image (Cloud Run job sepex-backup). Built by scripts/backup-setup.sh; docs/BACKUP.md.
+# The Postgres image has both pg_dump and a server, so every copy is test-restored inside the job.
+# Its major version must be the same as or newer than Neon's, or pg_dump refuses to run.
+FROM postgres:18-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+COPY backup /opt/sepex-backup
+USER postgres
+ENTRYPOINT ["bash", "/opt/sepex-backup/backup.sh"]
