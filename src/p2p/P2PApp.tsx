@@ -143,7 +143,7 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
             {me?.kyc.status === 'submitted' ? (
               <Notice tone="blue" className="mt-4">{L('Your verification is being reviewed.', 'احراز هویت شما در حال بررسی است.')}</Notice>
             ) : (
-              <a href="/" className="mt-4 inline-block rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white">
+              <a href="/?section=profile" className="mt-4 inline-block rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white">
                 {L('Verify in my Sepex One profile', 'تأیید در پروفایل سیپکس وان')}
               </a>
             )}

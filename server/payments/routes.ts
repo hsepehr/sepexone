@@ -385,7 +385,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       const r = await getPool().query<WithdrawalRow & { decimals: number; first: boolean; kyc: string | null }>(
         `SELECT w.*, a.decimals, k.status AS kyc,
                 NOT EXISTS (SELECT 1 FROM withdrawals d WHERE d.uid = w.uid AND d.status = 'completed' AND d.reviewed_by IS NOT NULL) AS first
-           FROM withdrawals w JOIN assets a ON a.code = w.asset LEFT JOIN user_kyc k ON k.uid = w.uid WHERE w.status = $1 ORDER BY w.id LIMIT 200`,
+           FROM withdrawals w JOIN assets a ON a.code = w.asset LEFT JOIN user_identity k ON k.uid = w.uid WHERE w.status = $1 ORDER BY w.id LIMIT 200`,
         [status],
       );
       res.json({ withdrawals: r.rows.map((w) => ({ ...publicView(w), uid: w.uid, error: w.error, decimals: w.decimals, first: w.first, kycVerified: w.kyc === 'verified' })) });
