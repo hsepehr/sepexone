@@ -1,0 +1,209 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { authedGet, authedPost } from '../firebase';
+
+interface Project {
+  id: string;
+  name: string;
+  accountNo: string | null;
+  enabled: boolean;
+  senderEnabled: boolean;
+  keyHint: string | null;
+  webhookUrl: string | null;
+  transfers: number;
+  lastTransferAt: string | null;
+  webhooksWaiting: number;
+  webhooksFailed: number;
+  webhookError: string | null;
+}
+interface NewKey {
+  id: string;
+  apiKey: string;
+  webhookSecret: string;
+}
+
+const input = 'w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-sky-500';
+const btn = 'rounded-md px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer';
+
+/** Admin: projects whose own server may send to Sepex accounts through the API (docs/PARTNER_API.md). */
+export function AdminPartnerApiPanel({ fa }: { fa: boolean }) {
+  const L = (f: string, e: string) => (fa ? f : e);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [form, setForm] = useState({ name: '', account: '', asset: 'PAISA', dailyLimit: '', webhookUrl: '' });
+  const [newKey, setNewKey] = useState<NewKey | null>(null);
+  const [confirmKey, setConfirmKey] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const r = await authedGet<{ projects: Project[] }>('/api/admin/partners').catch(() => null);
+    if (r?.ok) setProjects(r.data.projects);
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const run = async (work: () => Promise<string>) => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const done = await work();
+      await load();
+      setMsg(done);
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const post = async <T,>(url: string, body: unknown): Promise<T> => {
+    const r = await authedPost<T>(url, body);
+    if (!r.ok) throw new Error(r.data.error || 'Failed');
+    return r.data;
+  };
+  const save = (body: Record<string, unknown>) =>
+    run(async () => {
+      await post('/api/admin/partners/update', body);
+      return L('ذخیره شد.', 'Saved.');
+    });
+
+  const create = () =>
+    run(async () => {
+      setNewKey(await post<NewKey>('/api/admin/partners', form));
+      setForm({ name: '', account: '', asset: 'PAISA', dailyLimit: '', webhookUrl: '' });
+      return L('پروژه ساخته شد و هنوز خاموش است.', 'Project created. It is still off.');
+    });
+
+  const createKey = (p: Project) => {
+    // A second click confirms, because the project's current key stops working at once.
+    if (p.keyHint && confirmKey !== p.id) {
+      setConfirmKey(p.id);
+      return;
+    }
+    setConfirmKey('');
+    void run(async () => {
+      const k = await post<Omit<NewKey, 'id'>>('/api/admin/partners/key', { id: p.id });
+      setNewKey({ id: p.id, apiKey: k.apiKey, webhookSecret: k.webhookSecret });
+      return L('کلید ساخته شد.', 'Key created.');
+    });
+  };
+
+  return (
+    <section className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-4">
+      <div>
+        <h3 className="text-sm font-semibold text-white">{L('API پروژه‌ها (انتقال به Sepex)', 'Project API (transfer to Sepex)')}</h3>
+        <p className="text-xs text-slate-400 mt-0.5">
+          {L(
+            'سرور پروژه، برداشت تأییدشده را از موجودی حساب پروژه به حساب Sepex کاربر می‌فرستد؛ تا سقف روزانه‌ای که اینجا تعیین می‌کنید.',
+            "A project's server sends approved withdrawals from the project account's balance to users' Sepex accounts, up to the daily limit you set here.",
+          )}
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+        <label>
+          <span className="block mb-1 text-[11px] text-slate-400">{L('نام پروژه', 'Project name')}</span>
+          <input className={input} maxLength={40} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </label>
+        <label>
+          <span className="block mb-1 text-[11px] text-slate-400">{L('شماره حساب Sepex پروژه', 'Project Sepex account no.')}</span>
+          <input className={input} dir="ltr" value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value })} />
+        </label>
+        <label>
+          <span className="block mb-1 text-[11px] text-slate-400">{L('توکن', 'Token')}</span>
+          <input className={input} dir="ltr" value={form.asset} onChange={(e) => setForm({ ...form, asset: e.target.value.toUpperCase() })} />
+        </label>
+        <label>
+          <span className="block mb-1 text-[11px] text-slate-400">{L('سقف روزانه', 'Daily limit')}</span>
+          <input className={input} dir="ltr" inputMode="decimal" value={form.dailyLimit} onChange={(e) => setForm({ ...form, dailyLimit: e.target.value })} />
+        </label>
+        <label>
+          <span className="block mb-1 text-[11px] text-slate-400">{L('وب‌هوک (اختیاری)', 'Webhook (optional)')}</span>
+          <input className={input} dir="ltr" placeholder="https://" value={form.webhookUrl} onChange={(e) => setForm({ ...form, webhookUrl: e.target.value })} />
+        </label>
+      </div>
+      <button type="button" disabled={busy || !form.name || !form.account || !form.asset || !form.dailyLimit} onClick={create} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
+        {L('ساخت پروژه و کلید', 'Create project and key')}
+      </button>
+
+      {msg && <div className="rounded-md border border-slate-700 bg-slate-900 p-2 text-xs text-slate-200">{msg}</div>}
+
+      {newKey && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-2">
+          <p className="text-amber-200">
+            {L(
+              `کلیدهای ${newKey.id}. فقط همین یک بار نشان داده می‌شود؛ در تنظیمات سرور پروژه بگذارید و برای کسی نفرستید.`,
+              `Keys for ${newKey.id}. Shown only this once: put them in the project's server settings and send them to nobody.`,
+            )}
+          </p>
+          {[
+            ['SEPEX_API_KEY', newKey.apiKey],
+            ['SEPEX_WEBHOOK_SECRET', newKey.webhookSecret],
+          ].map(([name, value]) => (
+            <div key={name} dir="ltr">
+              <span className="text-slate-400">{name}</span>
+              <input readOnly className={`${input} font-mono-num mt-1`} value={value} onFocus={(e) => e.target.select()} />
+            </div>
+          ))}
+          <button type="button" onClick={() => setNewKey(null)} className={`${btn} bg-slate-700 hover:bg-slate-600`}>
+            {L('ذخیره کردم، ببند', 'I saved them, close')}
+          </button>
+        </div>
+      )}
+
+      {projects.map((p) => (
+        <div key={p.id} className="rounded-lg border border-slate-800 bg-slate-900/40 p-3 text-xs space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-white">{p.name}</span>
+            <span className="font-mono-num text-slate-400" dir="ltr">{p.id}{p.accountNo ? ` · #${p.accountNo}` : ''}</span>
+            <span className={`rounded-full px-2 py-0.5 ${p.enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>{p.enabled ? L('روشن', 'On') : L('خاموش', 'Off')}</span>
+            {!p.senderEnabled && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-rose-300">{L('ارسال‌کننده متوقف است', 'Sender is paused')}</span>}
+            <button
+              type="button"
+              disabled={busy || (!p.enabled && !p.keyHint)}
+              onClick={() => save({ id: p.id, enabled: !p.enabled })}
+              className={`ms-auto ${btn} ${p.enabled ? 'bg-rose-700 hover:bg-rose-600' : 'bg-emerald-700 hover:bg-emerald-600'}`}
+            >
+              {p.enabled ? L('خاموش کردن', 'Turn off') : L('روشن کردن', 'Turn on')}
+            </button>
+          </div>
+          <div className="text-slate-400">
+            {p.transfers} {L('انتقال', 'transfers')} · {L('کلید', 'key')}: <span className="font-mono-num" dir="ltr">{p.keyHint ? `…${p.keyHint}` : L('ساخته نشده', 'none yet')}</span>
+            {p.webhooksWaiting > 0 && <> · {p.webhooksWaiting} {L('وب‌هوک در انتظار', 'webhooks waiting')}</>}
+            {p.webhooksFailed > 0 && <span className="text-rose-300"> · {p.webhooksFailed} {L('وب‌هوک ناموفق', 'webhooks failed')}</span>}
+            {p.webhookError && <span className="text-rose-300" dir="ltr"> ({p.webhookError})</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              className={`${input} font-mono-num flex-1 min-w-48`}
+              dir="ltr"
+              aria-label={L('آدرس وب‌هوک', 'Webhook address')}
+              placeholder="https://"
+              value={urls[p.id] ?? p.webhookUrl ?? ''}
+              onChange={(e) => setUrls({ ...urls, [p.id]: e.target.value })}
+            />
+            <button type="button" disabled={busy || urls[p.id] === undefined || urls[p.id] === (p.webhookUrl ?? '')} onClick={() => save({ id: p.id, webhookUrl: urls[p.id] })} className={`${btn} bg-slate-700 hover:bg-slate-600`}>
+              {L('ذخیره وب‌هوک', 'Save webhook')}
+            </button>
+            <button
+              type="button"
+              disabled={busy || !p.webhookUrl || !p.keyHint}
+              onClick={() =>
+                run(async () => {
+                  const r = await post<{ delivered: boolean; error: string | null }>('/api/admin/partners/test-webhook', { id: p.id });
+                  return r.delivered ? L('وب‌هوک رسید.', 'Webhook delivered.') : `${L('وب‌هوک نرسید', 'Webhook not delivered')}: ${r.error || ''}`;
+                })
+              }
+              className={`${btn} bg-slate-700 hover:bg-slate-600`}
+            >
+              {L('آزمایش وب‌هوک', 'Test webhook')}
+            </button>
+            <button type="button" disabled={busy} onClick={() => createKey(p)} className={`${btn} ${confirmKey === p.id ? 'bg-rose-700 hover:bg-rose-600' : 'bg-sky-700 hover:bg-sky-600'}`}>
+              {confirmKey === p.id ? L('کلید قبلی از کار می‌افتد؛ مطمئنم', 'The old key stops working; confirm') : p.keyHint ? L('کلید جدید', 'New key') : L('ساخت کلید', 'Create key')}
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}

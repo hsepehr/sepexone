@@ -19,7 +19,7 @@ import {
 } from './transfers.ts';
 import { confirmPayout, listPayoutBatches, listPayoutSenders, payoutInfo, previewPayout, setPayoutSender } from './payouts.ts';
 
-function confirmSecret(): string {
+export function confirmSecret(): string {
   const s = (process.env.INTERNAL_TRANSFER_SECRET || process.env.TON_PROOF_SECRET || '').trim();
   if (s.length < 32) throw new TransferError(503, 'Internal transfers are not configured (INTERNAL_TRANSFER_SECRET)');
   return s;
@@ -55,12 +55,16 @@ export function firebaseDirectory(deps: SecureRouteDeps): UserDirectory {
         throw err;
       }
     },
+    async linkedTelegramUid(telegramId) {
+      const link = await deps.getAdminFirestoreDb().doc(`telegram_links/${telegramId}`).get();
+      return (link.exists && String(link.get('uid') || '')) || null;
+    },
   };
 }
 
 /** Per-instance limiter for recipient lookups (stops account-number guessing). */
 const hits = new Map<string, number[]>();
-function limit(key: string, max: number, windowMs: number) {
+export function limit(key: string, max: number, windowMs: number) {
   const now = Date.now();
   const list = (hits.get(key) || []).filter((t) => now - t < windowMs);
   if (list.length >= max) throw new TransferError(429, 'Too many requests. Please wait and try again.');

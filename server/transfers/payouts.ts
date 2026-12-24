@@ -87,16 +87,16 @@ export async function payoutInfo(uid: string, pool: pg.Pool = getPool()) {
   };
 }
 
-async function checkSender(db: Db, uid: string, asset: string, lines: number, total: bigint) {
-  await assertCanSendOut(db, uid, (status, msg) => new TransferError(status, msg));
+export async function checkSender(db: Db, uid: string, asset: string, lines: number, total: bigint) {
+  await assertCanSendOut(db, uid, (status, msg) => new TransferError(status, msg, 'sender_blocked'));
   const s = await loadSender(db, uid);
-  if (!s || !s.enabled) throw new TransferError(403, 'Payouts are not enabled for this account');
+  if (!s || !s.enabled) throw new TransferError(403, 'Payouts are not enabled for this account', 'sender_disabled');
   const cap = await db.query<{ daily_cap: string }>('SELECT daily_cap::text FROM payout_sender_caps WHERE uid = $1 AND asset = $2', [uid, asset]);
   const dailyCap = BigInt(cap.rows[0]?.daily_cap ?? 0);
-  if (dailyCap <= 0n) throw new TransferError(400, `Payouts of ${asset} are not enabled for this account`);
+  if (dailyCap <= 0n) throw new TransferError(400, `Payouts of ${asset} are not enabled for this account`, 'asset_not_allowed');
   const used = await usedToday(db, uid);
-  if (used.lines + lines > s.max_per_day) throw new TransferError(400, `Daily payout lines reached (${s.max_per_day} per 24 hours)`);
-  if ((used.byAsset.get(asset) ?? 0n) + total > dailyCap) throw new TransferError(400, `Daily payout limit for ${asset} reached`);
+  if (used.lines + lines > s.max_per_day) throw new TransferError(400, `Daily payout lines reached (${s.max_per_day} per 24 hours)`, 'daily_count_limit');
+  if ((used.byAsset.get(asset) ?? 0n) + total > dailyCap) throw new TransferError(400, `Daily payout limit for ${asset} reached`, 'daily_amount_limit');
   return s;
 }
 
@@ -255,6 +255,59 @@ export async function previewPayout(
   };
 }
 
+export interface PayoutLine {
+  to: string;
+  via: RecipientType;
+  /** smallest units */
+  amount: string;
+  note: string;
+  /** masked recipient name */
+  label: string;
+}
+
+/**
+ * Posts one batch inside the caller's transaction and returns its id. The caller holds the sender's lock
+ * (`payout:<uid>`) and has run checkSender. The nonce is unique in payout_batches, so it can post only once.
+ */
+export async function postPayoutLines(
+  c: pg.PoolClient,
+  p: { from: string; senderLabel: string; asset: string; nonce: string; lines: PayoutLine[] },
+): Promise<string> {
+  const total = p.lines.reduce((s, l) => s + BigInt(l.amount), 0n);
+  const batchId = `P${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  await c.query(`INSERT INTO payout_batches (public_id, nonce, sender_uid, asset, lines, total) VALUES ($1, $2, $3, $4, $5, $6)`, [
+    batchId,
+    p.nonce,
+    p.from,
+    p.asset,
+    p.lines.length,
+    total.toString(),
+  ]);
+  const fromNo = await ensureAccountNo(c, p.from);
+  for (let i = 0; i < p.lines.length; i++) {
+    const l = p.lines[i];
+    const amount = BigInt(l.amount);
+    const txId = await postTransactionInClient(c, {
+      idempotencyKey: `payout:${p.nonce}:${i}`,
+      type: 'internal_transfer',
+      createdBy: p.from,
+      reference: { payout: batchId, line: i + 1, to: l.to },
+      legs: [
+        { account: userAccount(p.from, p.asset), amount: -amount },
+        { account: userAccount(l.to, p.asset), amount },
+      ],
+    });
+    await c.query(
+      `INSERT INTO internal_transfers
+         (public_id, from_uid, to_uid, asset, amount, recipient_via, from_label, to_label, from_account_no, to_account_no, note,
+          ledger_tx_id, payout_batch)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [`${batchId}-${i + 1}`, p.from, l.to, p.asset, l.amount, l.via, p.senderLabel, l.label, fromNo, await ensureAccountNo(c, l.to), l.note || null, txId, batchId],
+    );
+  }
+  return batchId;
+}
+
 export async function confirmPayout(uid: string, token: unknown, dir: UserDirectory, secret: string, pool: pg.Pool = getPool()) {
   const p = read(secret, token, uid);
   const existing = await pool.query<{ public_id: string; lines: number; total: string }>(
@@ -278,51 +331,13 @@ export async function confirmPayout(uid: string, token: unknown, dir: UserDirect
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`payout:${uid}`]);
     const sender = await checkSender(c, uid, p.asset, p.lines.length, total);
-    const batchId = `P${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    await c.query(`INSERT INTO payout_batches (public_id, nonce, sender_uid, asset, lines, total) VALUES ($1, $2, $3, $4, $5, $6)`, [
-      batchId,
-      p.nonce,
-      uid,
-      p.asset,
-      p.lines.length,
-      total.toString(),
-    ]);
-    const fromNo = await ensureAccountNo(c, uid);
-    for (let i = 0; i < p.lines.length; i++) {
-      const [to, via, amountStr, note] = p.lines[i];
-      const amount = BigInt(amountStr);
-      const txId = await postTransactionInClient(c, {
-        idempotencyKey: `payout:${p.nonce}:${i}`,
-        type: 'internal_transfer',
-        createdBy: uid,
-        reference: { payout: batchId, line: i + 1, to },
-        legs: [
-          { account: userAccount(uid, p.asset), amount: -amount },
-          { account: userAccount(to, p.asset), amount },
-        ],
-      });
-      await c.query(
-        `INSERT INTO internal_transfers
-           (public_id, from_uid, to_uid, asset, amount, recipient_via, from_label, to_label, from_account_no, to_account_no, note,
-            ledger_tx_id, payout_batch)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-        [
-          `${batchId}-${i + 1}`,
-          uid,
-          to,
-          p.asset,
-          amountStr,
-          via,
-          sender.label,
-          labelOf(recipients.get(to)!),
-          fromNo,
-          await ensureAccountNo(c, to),
-          note || null,
-          txId,
-          batchId,
-        ],
-      );
-    }
+    const batchId = await postPayoutLines(c, {
+      from: uid,
+      senderLabel: sender.label,
+      asset: p.asset,
+      nonce: p.nonce,
+      lines: p.lines.map(([to, via, amount, note]) => ({ to, via, amount, note, label: labelOf(recipients.get(to)!) })),
+    });
     await c.query('COMMIT');
     return { batch: { id: batchId, lines: p.lines.length, total: total.toString(), asset: p.asset }, created: true };
   } catch (err) {
