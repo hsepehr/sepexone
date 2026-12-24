@@ -2,14 +2,12 @@
 # Nightly database backup. Run in Google Cloud Shell (project sepex-one):
 #   bash <(curl -fsSL https://raw.githubusercontent.com/hsepehr/sepexone/main/scripts/backup-setup.sh) [ADMIN_TELEGRAM_CHAT_ID]
 #
-# 1. A private bucket for the copies, in a Google project of its OWN. Firebase gives the website's account wide
-#    storage rights in sepex-one (roles/firebase.sdkAdminServiceAgent), enough to unlock and delete a bucket there; in
-#    the backup project it has no rights at all. The bill stays on the same billing account.
-#    A copy can't be changed or deleted for its first 30 days. Daily copies are removed after 35 days, the first copy
-#    of each month after 400 days. The first bucket (sepex-one-db-backups, in sepex-one) is no longer used; its copies
-#    are removed by its own 35-day rule.
-# 2. A service account that can only ADD files to that bucket and read the database address. The website's account
-#    gets nothing here, so someone who breaks into the website or the database can't reach the copies.
+# 1. A private bucket for the copies. A copy can't be changed or deleted for its first 30 days. Daily copies are
+#    removed after 35 days, the first copy of each month after 400 days.
+#    Known limit: Firebase gives the website's account wide storage rights in this project
+#    (roles/firebase.sdkAdminServiceAgent), so someone who takes over the website's server could still unlock and
+#    delete the copies. The monthly copy on the owner's computer covers that; see docs/BACKUP.md.
+# 2. A service account that can only ADD files to that bucket and read the database address.
 # 3. The Cloud Run job sepex-backup (Dockerfile.backup) and a nightly Cloud Scheduler trigger.
 # 4. Daily Firestore backups (accounts and staking live there), kept 30 days by Google.
 # 5. One backup right now, to prove that everything works.
@@ -19,8 +17,7 @@ set -euo pipefail
 PROJECT=sepex-one
 REGION=us-central1
 JOB=sepex-backup
-BACKUP_PROJECT=sepex-backup-603972953698 # the number of sepex-one makes the name unique
-BUCKET=$BACKUP_PROJECT
+BUCKET=sepex-one-db-backups
 SA="${JOB}@${PROJECT}.iam.gserviceaccount.com"
 REPO=https://github.com/hsepehr/sepexone.git
 SCHEDULE="2 22 * * *" # 22:02 UTC = 02:32 in Kabul, just after the hourly cron has already woken the database
@@ -31,17 +28,9 @@ WORK=$(mktemp -d); chmod 700 "$WORK"; trap 'rm -rf "$WORK"' EXIT
 # A new service account takes some seconds before permissions can name it.
 retry() { local i; for i in 1 2 3 4 5; do "$@" >/dev/null 2>"$WORK/err" && return 0; sleep 6; done; cat "$WORK/err" >&2; return 1; }
 
-echo "1/5  Private bucket in its own project, $BACKUP_PROJECT..."
+echo "1/5  Private bucket $BUCKET..."
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-  cloudscheduler.googleapis.com firestore.googleapis.com \
-  cloudresourcemanager.googleapis.com cloudbilling.googleapis.com >/dev/null
-gcloud projects describe "$BACKUP_PROJECT" >/dev/null 2>&1 \
-  || gcloud projects create "$BACKUP_PROJECT" --name="Sepex backup" --quiet >/dev/null
-if [ "$(gcloud billing projects describe "$BACKUP_PROJECT" --format='value(billingEnabled)' 2>/dev/null)" != True ]; then
-  BILLING=$(gcloud billing projects describe "$PROJECT" --format='value(billingAccountName)')
-  gcloud billing projects link "$BACKUP_PROJECT" --billing-account="${BILLING#billingAccounts/}" >/dev/null
-fi
-retry gcloud services enable storage.googleapis.com --project="$BACKUP_PROJECT"
+  cloudscheduler.googleapis.com firestore.googleapis.com >/dev/null
 cat > "$WORK/lifecycle.json" <<'J'
 {"rule": [
   {"action": {"type": "Delete"}, "condition": {"age": 35, "matchesPrefix": ["daily/"]}},
@@ -49,9 +38,14 @@ cat > "$WORK/lifecycle.json" <<'J'
 ]}
 J
 gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1 \
-  || retry gcloud storage buckets create "gs://$BUCKET" --project="$BACKUP_PROJECT" --location="$REGION" --uniform-bucket-level-access --public-access-prevention
+  || gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access --public-access-prevention >/dev/null
 gcloud storage buckets update "gs://$BUCKET" --uniform-bucket-level-access --public-access-prevention \
   --retention-period=30d --lifecycle-file="$WORK/lifecycle.json" >/dev/null
+# Google gives every project Editor and Viewer access to a new bucket; only the owner needs it here.
+for binding in projectEditor:legacyBucketOwner projectEditor:legacyObjectOwner projectViewer:legacyBucketReader projectViewer:legacyObjectReader; do
+  gcloud storage buckets remove-iam-policy-binding "gs://$BUCKET" --member="${binding%%:*}:$PROJECT" \
+    --role="roles/storage.${binding##*:}" >/dev/null 2>&1 || true # already removed
+done
 
 echo "2/5  Service account that can only add copies..."
 gcloud iam service-accounts describe "$SA" >/dev/null 2>&1 \
@@ -103,16 +97,6 @@ elif gcloud firestore backups schedules create --database="$FIRESTORE_DB" --recu
   echo "     Firestore: daily backup, kept 30 days."
 else
   echo "     WARNING: the Firestore backup schedule could not be made: $(tail -1 "$WORK/err")"
-fi
-
-# Proof that only the owner is in the backup project: any other name here could reach the copies.
-OTHERS=$(gcloud projects get-iam-policy "$BACKUP_PROJECT" --flatten='bindings[].members' \
-  --format='value(bindings.role,bindings.members)' | grep -vE '^roles/owner[[:space:]]+user:' || true)
-if [ -n "$OTHERS" ]; then
-  echo "     NOTE for Claude: accounts in $BACKUP_PROJECT besides its owner:"
-  printf '%s\n' "$OTHERS" | sed 's/^/       /'
-else
-  echo "     Checked: only the owner's account is in $BACKUP_PROJECT."
 fi
 
 echo "5/5  First backup now (about a minute)..."
