@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPost } from '../firebase';
 import { authedImage } from '../p2p/lib';
+import { AdminKycEditor, fieldLabel } from './kyc/AdminKycEditor';
 import { countryLabel, idTypeLabel, type FileKind } from './kyc/kycApi';
 
 interface KycRecord {
@@ -25,7 +26,11 @@ interface KycRecord {
   userNote: string | null;
   verifiedUntil: string | null;
   submittedVia: 'web' | 'telegram' | null;
-  files: Array<{ id: string; kind: FileKind; mime: string; size: number; code: string | null }>;
+  files: Array<{ id: string; kind: FileKind; mime: string; size: number; code: string | null; previous: boolean; byAdmin: boolean; replaced: boolean }>;
+  edits: Array<{ field: string; from: string | null; to: string | null; by: string; reason: string; at: string }>;
+  /** Not approved yet, so an admin may still correct it. */
+  canCorrect: boolean;
+  deletions: Array<{ kind: FileKind; reason: string; at: string }>;
   sameId: string[];
   submittedAt: string | null;
   reviewNote: string | null;
@@ -57,13 +62,13 @@ interface BotStatus {
 }
 
 /** The documents of one request. They are loaded only when the admin asks, and every view is recorded on the server. */
-function Documents({ record, fa }: { record: KycRecord; fa: boolean }) {
+function Documents({ record, fa, busy: saving, onDelete }: { record: KycRecord; fa: boolean; busy: boolean; onDelete: (fileId: string, reason: string) => void }) {
   const L = (f: string, e: string) => (fa ? f : e);
   const [urls, setUrls] = useState<Record<string, string> | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [removing, setRemoving] = useState<{ id: string; reason: string } | null>(null);
   useEffect(() => () => void (urls && Object.values(urls).forEach((u) => URL.revokeObjectURL(u))), [urls]);
-  const names: Record<FileKind, string> = { id_front: L('روی مدرک', 'Front'), id_back: L('پشت مدرک', 'Back'), selfie: L('ویدیوی سلفی', 'Selfie video') };
 
   if (!record.files.length) return record.status === 'submitted' ? <p className="text-amber-300">{L('بدون مدرک فرستاده شده (نسخه قدیمی). رد کنید تا دوباره بفرستد.', 'Sent without documents (old version). Reject it so the user sends it again.')}</p> : null;
   const open = async () => {
@@ -96,17 +101,38 @@ function Documents({ record, fa }: { record: KycRecord; fa: boolean }) {
               <video src={urls[f.id]} controls playsInline className="h-56 w-full object-contain" />
             ) : (
               <a href={urls[f.id]} target="_blank" rel="noreferrer">
-                <img src={urls[f.id]} alt={names[f.kind]} className="h-56 w-full object-contain" />
+                <img src={urls[f.id]} alt={fieldLabel(f.kind, fa)} className="h-56 w-full object-contain" />
               </a>
             )}
             <figcaption className="bg-slate-900 px-2 py-1.5 text-slate-300">
-              {names[f.kind]}
+              {fieldLabel(f.kind, fa)}
+              {f.previous && <span className="text-slate-500"> · {L('از تأیید فعلی', 'from the current verification')}</span>}
+              {f.byAdmin && <span className="ms-1.5 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-200">{L('ادمین اضافه کرد', 'Added by admin')}</span>}
+              {f.replaced && <span className="text-slate-500"> · {L('فایل قبلی کاربر', 'the user’s earlier file')}</span>}
               {f.code && (
                 <>
                   {' · '}
                   {L('باید بگوید: ', 'must say: ')}
                   <bdi className="font-mono-num font-bold text-white">{f.code}</bdi>
                 </>
+              )}
+              {(record.status !== 'submitted' || f.previous) && removing?.id !== f.id && (
+                <button type="button" onClick={() => setRemoving({ id: f.id, reason: '' })} className="float-end text-rose-300 hover:text-rose-200 cursor-pointer">
+                  {L('حذف', 'Delete')}
+                </button>
+              )}
+              {removing?.id === f.id && (
+                <div className="mt-2 space-y-2">
+                  <input autoFocus className={input} maxLength={300} placeholder={L('دلیل حذف (ثبت می‌شود)', 'Reason (it is recorded)')} value={removing.reason} onChange={(e) => setRemoving({ ...removing, reason: e.target.value })} />
+                  <div className="flex gap-2">
+                    <button type="button" disabled={saving || !removing.reason.trim()} onClick={() => onDelete(f.id, removing.reason)} className={`${btn} bg-rose-700 hover:bg-rose-600`}>
+                      {L('حذف برای همیشه', 'Delete for good')}
+                    </button>
+                    <button type="button" onClick={() => setRemoving(null)} className={`${btn} bg-slate-700 hover:bg-slate-600`}>
+                      {L('انصراف', 'Cancel')}
+                    </button>
+                  </div>
+                </div>
               )}
             </figcaption>
           </figure>
@@ -129,6 +155,8 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
   const [snd, setSnd] = useState({ user: '', label: '', maxPerDay: '1000', asset: 'USDT', dailyCap: '' });
   const [until, setUntil] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<string | null>(null);
+  const [resend, setResend] = useState<Record<string, FileKind[]>>({});
 
   const [bot, setBot] = useState<BotStatus | null>(null);
   useEffect(() => {
@@ -299,7 +327,61 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                   <bdi className="font-mono-num">{r.sameId.join(', ')}</bdi>
                 </p>
               )}
-              <Documents key={r.files.map((f) => f.id).join()} record={r} fa={fa} />
+              <Documents key={r.files.map((f) => f.id).join()} record={r} fa={fa} busy={busy} onDelete={(id, reason) => void call(`/api/admin/kyc/files/${id}/delete`, { reason }, L('مدرک حذف شد.', 'Document deleted.'))} />
+              {r.deletions.length > 0 && (
+                <ul className="space-y-0.5 text-[11px] text-slate-500">
+                  {r.deletions.map((d) => (
+                    <li key={d.at + d.kind}>
+                      {L('حذف شد: ', 'Deleted: ')}
+                      {fieldLabel(d.kind, fa)} · {new Date(d.at).toLocaleDateString(fa ? 'fa-IR-u-ca-gregory' : 'en-GB')} · <bdi>{d.reason}</bdi>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {r.edits.length > 0 && (
+                <details className="text-[11px] text-slate-400">
+                  <summary className="cursor-pointer text-amber-200">{L(`اصلاح‌های ادمین (${r.edits.length.toLocaleString('fa')})`, `Admin corrections (${r.edits.length})`)}</summary>
+                  <ul className="mt-1 space-y-1">
+                    {r.edits.map((e) => (
+                      <li key={e.at + e.field}>
+                        {new Date(e.at).toLocaleString(fa ? 'fa-IR-u-ca-gregory' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · {fieldLabel(e.field, fa)}
+                        {(e.from !== null || e.to !== null) && (
+                          <>
+                            : <bdi className="line-through">{e.from || '-'}</bdi> {L('به', 'to')} <bdi className="text-slate-200">{e.to || '-'}</bdi>
+                          </>
+                        )}{' '}
+                        · <bdi>{e.reason}</bdi> · <bdi className="font-mono-num">{e.by.slice(0, 8)}</bdi>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {editing === r.uid && r.canCorrect && (
+                <AdminKycEditor
+                  uid={r.uid}
+                  fa={fa}
+                  details={r}
+                  onClose={() => setEditing(null)}
+                  onSaved={async (m) => {
+                    setMsg(m);
+                    await load();
+                  }}
+                />
+              )}
+              {r.status === 'submitted' && r.files.some((f) => !f.previous) && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-slate-300">
+                  <span className="text-slate-400">{L('اگر رد می‌کنید، فقط این‌ها دوباره فرستاده شود:', 'If you reject, ask only for these again:')}</span>
+                  {r.files.filter((f) => !f.previous && !f.replaced).map(({ kind }) => {
+                    const chosen = resend[r.uid] || [];
+                    return (
+                      <label key={kind} className="flex items-center gap-1.5 cursor-pointer">
+                        <input type="checkbox" checked={chosen.includes(kind)} onChange={(e) => setResend({ ...resend, [r.uid]: e.target.checked ? [...chosen, kind] : chosen.filter((x) => x !== kind) })} />
+                        {fieldLabel(kind, fa)}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 {r.status === 'submitted' && (
                   <>
@@ -316,10 +398,15 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                     <button type="button" disabled={busy} onClick={() => call('/api/admin/kyc/review', { uid: r.uid, decision: 'verified', note: notes[r.uid] || null, validUntil: until[r.uid] || null }, L('تأیید شد.', 'Verified.'))} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
                       {L('تأیید', 'Verify')}
                     </button>
-                    <button type="button" disabled={busy || !notes[r.uid]} onClick={() => call('/api/admin/kyc/review', { uid: r.uid, decision: 'rejected', note: notes[r.uid] }, L('رد شد.', 'Rejected.'))} className={`${btn} bg-rose-700 hover:bg-rose-600`}>
+                    <button type="button" disabled={busy || !notes[r.uid]} onClick={() => call('/api/admin/kyc/review', { uid: r.uid, decision: 'rejected', note: notes[r.uid], resend: resend[r.uid] || [] }, L('رد شد.', 'Rejected.')).then(() => setResend((x) => ({ ...x, [r.uid]: [] })))} className={`${btn} bg-rose-700 hover:bg-rose-600`}>
                       {L('رد', 'Reject')}
                     </button>
                   </>
+                )}
+                {r.canCorrect && editing !== r.uid && (
+                  <button type="button" disabled={busy} onClick={() => setEditing(r.uid)} className={`${btn} bg-sky-700 hover:bg-sky-600`}>
+                    {L('اصلاح عکس یا مشخصات', 'Correct photo or details')}
+                  </button>
                 )}
                 {r.required && (
                   <button type="button" disabled={busy} onClick={() => call('/api/admin/kyc/require', { user: r.uid, required: false }, L('درخواست برداشته شد.', 'Request lifted.'))} className={`${btn} bg-slate-700 hover:bg-slate-600`}>

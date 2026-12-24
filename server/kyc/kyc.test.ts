@@ -13,7 +13,7 @@ import { runMigrations } from '../ledger/migrate.ts';
 import { connectBot, isFromTelegram, webhookSecret, type Tg } from '../telegram/api.ts';
 import { handleUpdate, tellResult, type TgUpdate } from './bot.ts';
 import { decryptFile, encryptFile, openForAdmin, saveDraftFile, selfieCode, sniffType, withUploadSlot } from './files.ts';
-import { assertCanSendOut, check, getKyc, identityOf, isVerified, listKyc, moveKyc, myKyc, reviewKyc, setRequired, submitKyc } from './kyc.ts';
+import { assertCanSendOut, check, deleteKycFile, editKycDetails, getKyc, identityOf, isVerified, listKyc, moveKyc, myKyc, replaceKycFile, resendFiles, reviewKyc, setRequired, submitKyc } from './kyc.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -245,6 +245,144 @@ describe('submission and review', () => {
     await reviewKyc('r2', 'verified', null, 'boss', pool, '2095-01-01');
     assert.equal((await identityOf(pool, 'r2')).verifiedUntil, '2090-01-01');
   });
+  test('one photo asked for again: only that one is deleted and sent, the rest is kept', async () => {
+    await upload('c1');
+    await submitKyc('c1', DETAILS, 'web', pool);
+    const files = async () => (await pool.query("SELECT id, kind FROM kyc_files WHERE uid = 'c1' ORDER BY kind")).rows as Array<{ id: string; kind: string }>;
+    const first = await files();
+    const n = stored();
+    await status(reviewKyc('c1', 'rejected', 'x', 'boss', pool, undefined, ['nothing']), 400);
+    await status(reviewKyc('c1', 'rejected', 'x', 'boss', pool, undefined, 'selfie'), 400);
+    await reviewKyc('c1', 'rejected', 'The back is blurred', 'boss', pool, undefined, ['id_back']);
+    assert.equal(stored(), n - 1);
+    assert.deepEqual((await myKyc('c1', pool)).resend, ['id_back']);
+    await status(resendFiles('c1', 'web', pool), 400);
+    await saveDraftFile('c1', 'id_back', JPG, 'web', pool);
+    await saveDraftFile('c1', 'selfie', WEBM, 'web', pool); // not asked for: ignored
+    assert.equal((await resendFiles('c1', 'web', pool)).status, 'submitted');
+    assert.equal(stored(), n);
+    const now = await files();
+    assert.deepEqual(now.map((f) => f.kind), ['id_back', 'id_front', 'selfie']);
+    assert.deepEqual(now.slice(1), first.slice(1), 'the same files as before');
+    const row = (await listKyc('submitted', pool)).find((r) => r.uid === 'c1')!;
+    assert.deepEqual([row.files.length, row.full_name, row.review_note, row.deletions[0].reason], [3, 'Maria Silva', null, 'The back is blurred']);
+    await status(resendFiles('c1', 'web', pool), 409);
+
+    // an ordinary rejection still means the whole form
+    await reviewKyc('c1', 'rejected', 'Wrong name', 'boss', pool);
+    const mine = await myKyc('c1', pool);
+    assert.equal(mine.resend, null);
+    await status(resendFiles('c1', 'web', pool), 409);
+    // but it still holds everything: the user corrects the name and sends, without new photos
+    assert.deepEqual([mine.kept, 'idNumber' in mine && mine.idNumber], [['id_back', 'id_front', 'selfie'], 'AB 12-34']);
+    const before = await files();
+    await status(submitKyc('c1', { ...DETAILS, idType: 'other' }, 'web', pool), 400, /photo of your document/); // another document needs its own photos
+    await submitKyc('c1', { ...DETAILS, fullName: 'Maria Souza' }, 'web', pool);
+    assert.deepEqual(await files(), before);
+    assert.equal((await myKyc('c1', pool) as { idNumber?: string | null }).idNumber, null, 'hidden again after sending');
+  });
+  test('an admin corrects a request before approval: marked, logged, the old photo stays until the decision', async () => {
+    await upload('e1');
+    await submitKyc('e1', DETAILS, 'web', pool, 'maria@example.org');
+    const row = async () => (await listKyc('submitted', pool)).find((r) => r.uid === 'e1')!;
+    const old = (await row()).files.find((f) => f.kind === 'id_front')!.id;
+    const n = stored();
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('sent by chat')]);
+    await status(replaceKycFile('e1', 'id_front', PNG, '', 'boss', pool), 400, /Reason/);
+    await status(replaceKycFile('e1', 'id_front', WEBM, 'chat', 'boss', pool), 400);
+    await status(replaceKycFile('nobody', 'id_front', PNG, 'chat', 'boss', pool), 409);
+    assert.equal(stored(), n, 'a refused file is not left in storage');
+    await replaceKycFile('e1', 'id_front', PNG, 'Sent by chat', 'boss', pool);
+    assert.equal(stored(), n + 1);
+    const fronts = (await row()).files.filter((f) => f.kind === 'id_front');
+    assert.deepEqual(fronts.map((f) => [f.byAdmin, f.replaced]), [[true, false], [false, true]]);
+    assert.equal(fronts[1].id, old);
+    assert.deepEqual((await openForAdmin(old, 'boss', pool)).data, JPG);
+    assert.deepEqual((await openForAdmin(fronts[0].id, 'boss', pool)).data, PNG);
+
+    await status(editKycDetails('e1', { fullName: '12' }, 'typo', 'boss', pool), 400);
+    await status(editKycDetails('e1', { fullName: 'Maria Silva', status: 'verified', verified_at: '2020-01-01' }, 'x', 'boss', pool), 400, /Nothing/);
+    await status(editKycDetails('e1', { idType: 'passport' }, 'x', 'boss', pool), 400, /expiry/);
+    await editKycDetails('e1', { fullName: 'Maria Souza', email: 'other@example.org' }, 'Typing mistake', 'boss', pool);
+    const k = (await getKyc('e1', pool))!;
+    assert.deepEqual([k.full_name, k.email_verified, k.id_type, k.status], ['Maria Souza', false, 'national_id', 'submitted']);
+    assert.deepEqual((await row()).edits.map((e) => [e.field, e.from, e.to, e.by, e.reason]), [
+      ['email', 'maria@example.org', 'other@example.org', 'boss', 'Typing mistake'],
+      ['fullName', 'Maria Silva', 'Maria Souza', 'boss', 'Typing mistake'],
+      ['id_front', null, null, 'boss', 'Sent by chat'],
+    ]);
+    await assert.rejects(pool.query('DELETE FROM kyc_admin_edits'));
+
+    await reviewKyc('e1', 'verified', null, 'boss', pool);
+    assert.equal(stored(), n, 'the replaced photo is gone after the decision');
+    assert.equal((await identityOf(pool, 'e1')).fullName, 'Maria Souza');
+    await status(editKycDetails('e1', { fullName: 'Someone Else' }, 'x', 'boss', pool), 409);
+    await status(replaceKycFile('e1', 'id_front', PNG, 'x', 'boss', pool), 409);
+  });
+  test('an admin adds the missing photo to a rejected request: back in the queue; incomplete is never approved', async () => {
+    await upload('e2');
+    await submitKyc('e2', { ...DETAILS, idExpiry: '2090-01-01' }, 'web', pool);
+    await reviewKyc('e2', 'rejected', 'Back is dark', 'boss', pool, undefined, ['id_back']);
+    await saveDraftFile('e2', 'id_back', JPG, 'web', pool);
+    await editKycDetails('e2', { address: 'Rua Nova 12, Porto' }, 'Told us by chat', 'boss', pool);
+    assert.equal((await getKyc('e2', pool))!.status, 'submitted');
+    await status(reviewKyc('e2', 'verified', null, 'boss', pool), 409, /missing/);
+    await replaceKycFile('e2', 'id_back', JPG, 'Sent by chat', 'boss', pool);
+    await reviewKyc('e2', 'verified', null, 'boss', pool);
+    assert.equal((await pool.query("SELECT 1 FROM kyc_files WHERE uid = 'e2'")).rowCount, 3);
+  });
+  test('a document that ended meanwhile cannot be kept', async () => {
+    await upload('c2');
+    await submitKyc('c2', { ...DETAILS, idExpiry: '2090-01-01' }, 'web', pool);
+    await reviewKyc('c2', 'rejected', 'x', 'boss', pool, undefined, ['selfie']);
+    await pool.query("UPDATE user_kyc SET id_expiry = '2020-01-01' WHERE uid = 'c2'");
+    assert.equal((await myKyc('c2', pool)).resend, null);
+  });
+  test('an admin deletes a document: reason needed, recorded, not during review', async () => {
+    await upload('d1');
+    await submitKyc('d1', DETAILS, 'web', pool);
+    const id = (await pool.query("SELECT id FROM kyc_files WHERE uid = 'd1' AND kind = 'selfie'")).rows[0].id;
+    await status(deleteKycFile(id, 'asked', 'boss', pool), 409);
+    await reviewKyc('d1', 'verified', null, 'boss', pool);
+    await status(deleteKycFile(id, ' ', 'boss', pool), 400);
+    const n = stored();
+    // storage refuses: nothing changes
+    const file = path.join(dir, id);
+    fs.renameSync(file, `${file}.x`);
+    fs.mkdirSync(file);
+    await status(deleteKycFile(id, 'asked', 'boss', pool), 502);
+    assert.equal((await pool.query('SELECT 1 FROM kyc_files WHERE id = $1', [id])).rowCount, 1);
+    fs.rmdirSync(file);
+    fs.renameSync(`${file}.x`, file);
+
+    await deleteKycFile(id, 'The user asked', 'boss', pool);
+    assert.equal(stored(), n - 1);
+    await status(openForAdmin(id, 'boss', pool), 404);
+    await status(deleteKycFile(id, 'again', 'boss', pool), 404);
+    assert.equal(await isVerified(pool, 'd1'), true, 'the decision stays');
+    const row = (await listKyc('verified', pool)).find((r) => r.uid === 'd1')!;
+    assert.deepEqual([row.files.length, row.deletions[0].kind, row.deletions[0].reason], [2, 'selfie', 'The user asked']);
+    await assert.rejects(pool.query('DELETE FROM kyc_file_deletions'));
+  });
+  test('during a renewal the admin sees the documents of the current verification too', async () => {
+    await upload('d2');
+    await submitKyc('d2', { ...DETAILS, idExpiry: '2090-01-01' }, 'web', pool);
+    await reviewKyc('d2', 'verified', null, 'boss', pool);
+    await pool.query("UPDATE user_kyc SET verified_until = current_date + 10 WHERE uid = 'd2'");
+    await upload('d2');
+    await submitKyc('d2', { ...DETAILS, idExpiry: '2091-01-01' }, 'web', pool);
+    const row = (await listKyc('submitted', pool)).find((r) => r.uid === 'd2')!;
+    assert.deepEqual(row.files.map((f) => f.previous), [false, false, false, true, true, true]);
+    await deleteKycFile(row.files[3].id, 'old', 'boss', pool);
+    // asking for a photo again leaves the current verification alone
+    await reviewKyc('d2', 'rejected', 'x', 'boss', pool, undefined, ['id_front']);
+    assert.equal(await isVerified(pool, 'd2'), true);
+    assert.equal((await pool.query("SELECT 1 FROM kyc_files WHERE uid = 'd2'")).rowCount, 4);
+    await saveDraftFile('d2', 'id_front', JPG, 'web', pool);
+    await resendFiles('d2', 'web', pool);
+    await reviewKyc('d2', 'verified', null, 'boss', pool);
+    assert.equal((await pool.query("SELECT 1 FROM kyc_files WHERE uid = 'd2'")).rowCount, 3);
+  });
   test('linking Telegram carries the verification and the request to verify', async () => {
     await upload('tg_50');
     await submitKyc('tg_50', DETAILS, 'telegram', pool);
@@ -333,6 +471,38 @@ describe('Telegram bot', () => {
     assert.deepEqual(s, { step: null, data: {} }, 'answers are not kept after sending');
     await send(7, { text: '/kyc' });
     assert.match(last(), /under review/);
+  });
+
+  test('after a partial rejection the bot asks only for that file', async () => {
+    await reviewKyc('tg_7', 'rejected', 'No voice in the video', 'boss', pool, undefined, ['selfie']);
+    await send(7, { text: '/kyc' });
+    assert.equal(await step(7), 'selfie');
+    await send(7, { video_note: { file_id: 'video', duration: 9 } });
+    assert.equal(await step(7), 'confirm');
+    await tap(7, 'send');
+    const k = (await getKyc('tg_7', pool))!;
+    assert.deepEqual([k.status, k.id_number, k.resend], ['submitted', 'X 998877', null]);
+    assert.equal(await step(7), null);
+    // or everything again, when the person prefers
+    await reviewKyc('tg_7', 'rejected', 'Again', 'boss', pool, undefined, ['selfie']);
+    await send(7, { text: '/kyc' });
+    await tap(7, 'whole');
+    assert.equal(await step(7), 'idType');
+    await tap(7, 'same:country'); // a button of another question does nothing
+    assert.equal(await step(7), 'idType');
+    for (const q of ['idType', 'country', 'nationality', 'fullName', 'idNumber', 'birthDate']) await tap(7, `same:${q}`);
+    await tap(7, 'noexpiry');
+    await tap(7, 'same:id_front');
+    await tap(7, 'same:id_back');
+    assert.equal(await step(7), 'selfie', 'the video was asked for again, so it cannot be skipped');
+    await tap(7, 'same:selfie');
+    assert.equal(await step(7), 'selfie');
+    await send(7, { video_note: { file_id: 'video', duration: 9 } });
+    for (const q of ['residenceCountry', 'address', 'phone', 'email']) await tap(7, `same:${q}`);
+    await tap(7, 'nonote');
+    await tap(7, 'send');
+    const again = (await getKyc('tg_7', pool))!;
+    assert.deepEqual([again.status, again.id_number, again.full_name], ['submitted', 'X 998877', 'John Smith']);
   });
 
   test('groups are ignored, /cancel forgets, repeats are ignored', async () => {

@@ -9,12 +9,13 @@ import { countryInfo, matchCountry } from '../p2p/p2p.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
 import { TelegramFileTooBig, type Tg } from '../telegram/api.ts';
 import { isKycReady, KycError, limitUploads, saveDraftFile, withUploadSlot, type FileKind } from './files.ts';
-import { check, getKyc, ID_TYPES, myKyc, neededFiles, submitKyc, userView, type IdType } from './kyc.ts';
+import { check, getKyc, ID_TYPES, myKyc, neededFiles, resendFiles, submitKyc, userView, type IdType } from './kyc.ts';
 
 type Lang = 'fa' | 'en';
 type Step = 'idType' | 'country' | 'nationality' | 'fullName' | 'idNumber' | 'birthDate' | 'idExpiry' | 'id_front' | 'id_back' | 'selfie' | 'residenceCountry' | 'address' | 'phone' | 'email' | 'note' | 'confirm';
 const ORDER: Step[] = ['idType', 'country', 'nationality', 'fullName', 'idNumber', 'birthDate', 'idExpiry', 'id_front', 'id_back', 'selfie', 'residenceCountry', 'address', 'phone', 'email', 'note', 'confirm'];
-type Data = Partial<Record<Step, string | null>>;
+/** resend: only the files an admin asked for again; the details of the rejected request stay. */
+type Data = Partial<Record<Step, string | null>> & { resend?: boolean };
 interface Session {
   lang: Lang;
   step: Step | null;
@@ -133,14 +134,33 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
        ON CONFLICT (tg_id) DO UPDATE SET lang = EXCLUDED.lang, step = EXCLUDED.step, data = EXCLUDED.data, updated_at = now()`,
       [tgId, s.lang, s.step, JSON.stringify(s.data)],
     );
-  const say = (text: string, buttons?: Button[][]) =>
+  const sayPlain = (text: string, buttons?: Button[][]) =>
     tg.call('sendMessage', { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}) });
+  const say = sayPlain;
   const forget = (id: number) => tg.call('deleteMessage', { chat_id: chatId, message_id: id }).catch(() => {});
   const uid = await deps.uidFor(tgId);
+
+  /** What the person gave last time, for "same as before". Photos only from a rejected request about the same kind of document. */
+  const earlier = async (step: Step | null): Promise<{ value: string | null; label: string } | null> => {
+    if (!step || step === 'confirm' || step === 'note' || s.data.resend) return null;
+    if (step === 'id_front' || step === 'id_back' || step === 'selfie') {
+      const k = await myKyc(uid, pool);
+      return 'idType' in k && k.idType === s.data.idType && k.kept.includes(step) ? { value: null, label: '' } : null;
+    }
+    const k = await getKyc(uid, pool);
+    const value = k && { idType: k.id_type, country: k.country, nationality: k.nationality, fullName: k.full_name, idNumber: k.id_number, birthDate: k.birth_date, idExpiry: k.id_expiry, residenceCountry: k.residence_country, address: k.address, phone: k.phone, email: k.email }[step];
+    if (!value || (step === 'idExpiry' && value < new Date().toISOString().slice(0, 10))) return null;
+    const country = step === 'country' || step === 'nationality' || step === 'residenceCountry' ? countryInfo(value) : null;
+    const label = step === 'idType' ? L(TYPE_NAMES[value as IdType]) : step === 'idNumber' ? `…${value.slice(-3)}` : country ? (s.lang === 'fa' ? country.nameFa : country.name) : value;
+    return { value, label: label.length > 40 ? `${label.slice(0, 40)}…` : label };
+  };
 
   const ask = async () => {
     const step = s.step;
     if (!step) return;
+    const before = await earlier(step);
+    const same: Button[][] = before ? [[{ text: `${L({ fa: 'همان قبلی', en: 'Same as before' })}${before.label ? `: ${before.label}` : ''}`, callback_data: `same:${step}` }]] : [];
+    const say = (text: string, buttons: Button[][] = []) => sayPlain(text, buttons.length || same.length ? [...same, ...buttons] : undefined);
     if (step === 'idType') return say(L(QUESTIONS.idType), ID_TYPES.map((t) => [{ text: L(TYPE_NAMES[t]), callback_data: `type:${t}` }]));
     if (step === 'idExpiry' && s.data.idType !== 'passport') {
       return say(L(QUESTIONS.idExpiry), [[{ text: L({ fa: 'تاریخ ختم ندارد', en: 'It has no expiry date' }), callback_data: 'noexpiry' }]]);
@@ -168,6 +188,9 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
         }),
       );
     }
+    if (step === 'confirm' && s.data.resend) {
+      return say(L({ fa: 'همه چیز آماده است.', en: 'Everything is ready.' }), [[{ text: L({ fa: 'ارسال برای بررسی', en: 'Send for review' }), callback_data: 'send' }]]);
+    }
     if (step === 'confirm') {
       const d = s.data;
       const country = (c?: string | null) => (c ? (s.lang === 'fa' ? countryInfo(c)?.nameFa : countryInfo(c)?.name) || c : '');
@@ -190,6 +213,7 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
   };
 
   const next = async () => {
+    if (s.data.resend) return resendNext();
     const files = neededFiles(s.data.idType || '');
     let i = ORDER.indexOf(s.step!) + 1;
     while (ORDER[i] === 'id_back' && !files.includes('id_back')) i++;
@@ -198,11 +222,20 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
     await ask();
   };
 
+  /** The next file that was asked for again and is not here yet. */
+  const resendNext = async (): Promise<unknown> => {
+    const { resend, files } = await myKyc(uid, pool);
+    if (!resend) return start(); // changed meanwhile, e.g. sent from the website
+    s.step = resend.find((kind) => !files.includes(kind)) ?? 'confirm';
+    await save();
+    await ask();
+  };
+
   const wrong = async () => {
     await say(L(WRONG[s.step!] ?? WRONG.confirm!));
   };
 
-  const start = async () => {
+  const start = async (wholeForm = false): Promise<unknown> => {
     const k = await getKyc(uid, pool);
     const v = userView(k);
     if (!v.canSend) {
@@ -216,6 +249,14 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
       );
     }
     if (!isKycReady()) return say(L({ fa: 'احراز هویت هنوز باز نشده است. لطفاً بعداً دوباره امتحان کنید.', en: 'Identity verification is not open yet. Please try again later.' }));
+    if (k && !wholeForm && (await myKyc(uid, pool)).resend) {
+      s.data = { resend: true, idType: k.id_type };
+      await say(
+        L({ fa: `فقط چیزی را که خواسته شده دوباره بفرستید؛ بقیه اطلاعات شما نگه داشته شده است.\nدلیل: ${k.review_note}`, en: `Send only what was asked for again; the rest of your details are kept.\nReason: ${k.review_note}` }),
+        [[{ text: L({ fa: 'پر کردن همه از نو', en: 'Fill in everything again' }), callback_data: 'whole' }]],
+      );
+      return resendNext();
+    }
     s.step = 'idType';
     s.data = {};
     await save();
@@ -241,6 +282,13 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
       await ask();
     } else if (action === 'start') await start();
     else if (action === 'restart' && s.step) await start();
+    else if (action === 'whole') await start(true);
+    else if (action === 'same' && value === s.step) {
+      const before = await earlier(s.step);
+      if (!before) return void (await ask());
+      if (before.value !== null) s.data[s.step] = before.value;
+      await next();
+    }
     else if (action === 'type' && s.step === 'idType' && (ID_TYPES as readonly string[]).includes(value)) {
       s.data.idType = value;
       await next();
@@ -255,7 +303,8 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
       await next();
     } else if (action === 'send' && s.step === 'confirm') {
       try {
-        await submitKyc(uid, s.data, 'telegram', pool);
+        if (s.data.resend) await resendFiles(uid, 'telegram', pool);
+        else await submitKyc(uid, s.data as Record<string, unknown>, 'telegram', pool);
       } catch (e) {
         if (!(e instanceof KycError)) throw e;
         // e.g. sent from the website meanwhile, or unsent files older than a week were removed

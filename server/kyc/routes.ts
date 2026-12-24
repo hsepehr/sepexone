@@ -7,7 +7,7 @@ import { alertAdminChat } from '../p2p/p2p.ts';
 import { botStatus, connectBot, isFromTelegram, telegram } from '../telegram/api.ts';
 import { handleUpdate, tellResult, type TgUpdate } from './bot.ts';
 import { FILE_KINDS, KycError, limitUploads, MAX_VIDEO_BYTES, openForAdmin, saveDraftFile, withUploadSlot, type FileKind } from './files.ts';
-import { listKyc, myKyc, reviewKyc, setRequired, submitKyc, type AdminKycRow, type KycRow } from './kyc.ts';
+import { deleteKycFile, editKycDetails, getKyc, listKyc, myKyc, replaceKycFile, resendFiles, reviewKyc, setRequired, submitKyc, type AdminKycRow, type KycRow } from './kyc.ts';
 
 const adminView = (k: KycRow & Partial<AdminKycRow>) => ({
   uid: k.uid,
@@ -33,6 +33,9 @@ const adminView = (k: KycRow & Partial<AdminKycRow>) => ({
   verifiedAt: k.verified_at,
   verifiedUntil: k.verified_until,
   files: k.files ?? [],
+  deletions: k.deletions ?? [],
+  edits: k.edits ?? [],
+  canCorrect: Boolean(k.submission) && (k.status === 'submitted' || k.status === 'rejected'),
   sameId: k.same_id ?? [],
   submittedAt: k.submitted_at,
   reviewNote: k.review_note,
@@ -85,6 +88,19 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
     }
   });
 
+  /** The last decision, for the notice at the top of every page. Small: it is asked at every sign-in. */
+  app.get('/api/kyc/notice', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const k = await getKyc(user.uid);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ status: k?.status ?? 'none', note: k?.status === 'rejected' ? k.review_note : null, at: k?.reviewed_at ?? null });
+    } catch (err) {
+      fail(res, err, 'Could not load verification');
+    }
+  });
+
   app.post('/api/kyc', async (req, res) => {
     try {
       if (!needLedger(res)) return;
@@ -94,6 +110,19 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
       res.json({ kyc });
     } catch (err) {
       fail(res, err, 'Could not send verification');
+    }
+  });
+
+  // only the files an admin asked for again; everything else of the request stays as it was
+  app.post('/api/kyc/resend', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const kyc = await resendFiles(user.uid);
+      await onSubmitted();
+      res.json({ kyc });
+    } catch (err) {
+      fail(res, err, 'Could not send the files');
     }
   });
 
@@ -160,6 +189,48 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
     }
   });
 
+  // corrections before approval, for people who can only send a photo by chat; marked and logged
+  app.post('/api/admin/kyc/details', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const b = req.body || {};
+      await editKycDetails(String(b.uid || ''), b.changes, b.reason, admin.uid);
+      res.json({ ok: true });
+    } catch (err) {
+      fail(res, err, 'Could not save the changes');
+    }
+  });
+
+  // the raw file as the body; the reason, percent-encoded, in X-Reason
+  app.post('/api/admin/kyc/users/:uid/files/:kind', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      let reason = '';
+      try {
+        reason = decodeURIComponent(String(req.headers['x-reason'] || ''));
+      } catch {
+        throw new KycError(400, 'Reason is required');
+      }
+      await withUploadSlot(admin.uid, Number(req.headers['content-length']), async () => replaceKycFile(String(req.params.uid), req.params.kind as FileKind, await fileBody(req, res), reason, admin.uid));
+      res.json({ ok: true });
+    } catch (err) {
+      fail(res, err, 'Could not save the file');
+    }
+  });
+
+  app.post('/api/admin/kyc/files/:id/delete', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      await deleteKycFile(String(req.params.id), req.body?.reason, admin.uid);
+      res.json({ ok: true });
+    } catch (err) {
+      fail(res, err, 'Could not delete the file');
+    }
+  });
+
   app.get('/api/admin/kyc', async (req, res) => {
     try {
       if (!needLedger(res)) return;
@@ -190,7 +261,7 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
       if (!needLedger(res)) return;
       const admin = await requireAdmin(req, deps);
       const b = req.body || {};
-      const row = await reviewKyc(String(b.uid || ''), b.decision, b.note, admin.uid, undefined, b.validUntil);
+      const row = await reviewKyc(String(b.uid || ''), b.decision, b.note, admin.uid, undefined, b.validUntil, b.resend);
       if (row && (row.status === 'verified' || row.status === 'rejected')) {
         const { status, review_note } = row;
         // waited for: the server may be paused as soon as it has answered

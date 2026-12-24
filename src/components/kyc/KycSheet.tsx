@@ -28,11 +28,13 @@ const yearsAgo = (n: number) => {
 export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boolean; onClose: () => void; onChange: (k: KycView) => void }) {
   const L = (f: string, e: string) => (fa ? f : e);
   const [step, setStep] = useState(0);
+  /** Only these files are wanted again; null = the whole form. */
+  const [resend, setResend] = useState(kyc.resend);
   const [form, setForm] = useState({
     idType: ID_TYPES.some((t) => t.id === kyc.idType) ? kyc.idType! : 'passport',
     country: COUNTRIES.some((c) => c.code === kyc.country) ? kyc.country! : '',
     fullName: kyc.fullName || '',
-    idNumber: '',
+    idNumber: kyc.idNumber || '',
     birthDate: kyc.birthDate || '',
     idExpiry: kyc.idExpiry && kyc.idExpiry > new Date().toISOString() ? kyc.idExpiry : '',
     residenceCountry: kyc.residenceCountry || '',
@@ -42,7 +44,9 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
     nationality: kyc.nationality || '',
     note: '',
   });
-  const [files, setFiles] = useState<FileKind[]>(kyc.files);
+  const [sent, setFiles] = useState<FileKind[]>(kyc.files);
+  // photos of the rejected request count too, while it is still the same kind of document
+  const files = [...sent, ...(form.idType === kyc.idType ? kyc.kept : [])];
   const [previews, setPreviews] = useState<Partial<Record<FileKind, string>>>({});
   const [uploading, setUploading] = useState<FileKind | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -92,9 +96,14 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
     setErr('');
     if (Object.keys(e).length) return;
     if (step < 3) return setStep(step + 1);
+    await send('/api/kyc', form);
+  };
+
+  const send = async (url: string, body: Record<string, unknown>) => {
+    setErr('');
     setSending(true);
     try {
-      const r = await authedPost<{ kyc: KycView }>('/api/kyc', form);
+      const r = await authedPost<{ kyc: KycView }>(url, body);
       if (!r.ok) throw new Error(r.data.error || 'Failed');
       onChange(r.data.kyc);
       onClose();
@@ -153,6 +162,50 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
     </select>
   );
 
+  const photoTile = ({ kind, title }: { kind: FileKind; title: string }) => {
+    const ok = files.includes(kind);
+    const busy = uploading === kind;
+    return (
+      <label
+        key={kind}
+        className={`flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-dashed text-center ${ok ? 'border-emerald-500/50 bg-emerald-500/5' : 'border-slate-600 bg-slate-900/60 hover:border-slate-400'} ${uploading && !busy ? 'pointer-events-none opacity-60' : ''}`}
+      >
+        {previews[kind] && !busy && <img src={previews[kind]} alt="" className="max-h-52 w-full object-contain" />}
+        <span className="flex items-center gap-2 px-3 py-3 text-sm font-medium text-slate-200">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : ok ? <Check className="h-4 w-4 text-emerald-400" /> : <Camera className="h-4 w-4" />}
+          {title}
+          {ok && !busy && <span className="text-xs text-slate-400">({L('تعویض', 'change')})</span>}
+        </span>
+        <input type="file" accept="image/*" className="sr-only" disabled={Boolean(uploading)} onChange={(e) => void pickPhoto(kind)(e)} />
+      </label>
+    );
+  };
+
+  if (resend) {
+    const ready = resend.every((kind) => files.includes(kind));
+    return (
+      <Sheet open onClose={onClose} title={L('ارسال دوباره', 'Send again')} icon={<IdCard className="h-5 w-5 text-emerald-400" />}>
+        <div className="space-y-4">
+          {kyc.reviewNote && (
+            <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-100">
+              <bdi>{kyc.reviewNote}</bdi>
+            </p>
+          )}
+          <p className="text-xs leading-6 text-slate-400">{L('فقط همین را دوباره بفرستید. بقیه اطلاعات شما نگه داشته شده است.', 'Send only this again. The rest of your details are kept.')}</p>
+          {photos.filter((p) => resend.includes(p.kind)).map(photoTile)}
+          {resend.includes('selfie') && <SelfieRecorder L={L} code={kyc.selfieCode || ''} done={files.includes('selfie')} busy={uploading === 'selfie'} onVideo={(b) => upload('selfie', b)} />}
+          {err && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs leading-5 text-rose-200">{err}</p>}
+          <button type="button" disabled={!ready || sending || Boolean(uploading)} onClick={() => void send('/api/kyc/resend', {})} className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer">
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : L('ارسال برای بررسی', 'Send for review')}
+          </button>
+          <button type="button" disabled={sending || Boolean(uploading)} onClick={() => { setErr(''); setResend(null); }} className="min-h-10 w-full text-xs text-slate-400 hover:text-white cursor-pointer">
+            {L('مشخصات من هم اشتباه است، همه را از نو پر می‌کنم', 'My details are wrong too, fill in everything again')}
+          </button>
+        </div>
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet open onClose={onClose} title={titles[step]} subtitle={L(`مرحله ${(step + 1).toLocaleString('fa')} از ۴`, `Step ${step + 1} of 4`)} icon={<IdCard className="h-5 w-5 text-emerald-400" />}>
       <div className="space-y-4">
@@ -164,6 +217,12 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
 
         {step === 0 && (
           <>
+            {kyc.request === 'rejected' && kyc.reviewNote && (
+              <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-100">
+                <bdi>{kyc.reviewNote}</bdi>
+                <span className="mt-1 block text-amber-200/80">{L('اطلاعات قبلی شما پر است؛ فقط بخش اشتباه را درست کنید.', 'Your earlier details are filled in; correct only what was wrong.')}</span>
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={L('نوع مدرک', 'Document type')}>
               {ID_TYPES.map((t) => (
                 <button
@@ -209,24 +268,7 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
         {step === 1 && (
           <>
             <p className="text-xs leading-6 text-slate-400">{L('همه گوشه‌ها دیده شود و نوشته‌ها خوانا باشد؛ بدون سایه و بازتاب نور.', 'All corners visible and the text readable; no glare or shadow.')}</p>
-            {photos.map(({ kind, title }) => {
-              const ok = files.includes(kind);
-              const busy = uploading === kind;
-              return (
-                <label
-                  key={kind}
-                  className={`flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-dashed text-center ${ok ? 'border-emerald-500/50 bg-emerald-500/5' : 'border-slate-600 bg-slate-900/60 hover:border-slate-400'} ${uploading && !busy ? 'pointer-events-none opacity-60' : ''}`}
-                >
-                  {previews[kind] && !busy && <img src={previews[kind]} alt="" className="max-h-52 w-full object-contain" />}
-                  <span className="flex items-center gap-2 px-3 py-3 text-sm font-medium text-slate-200">
-                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : ok ? <Check className="h-4 w-4 text-emerald-400" /> : <Camera className="h-4 w-4" />}
-                    {title}
-                    {ok && !busy && <span className="text-xs text-slate-400">({L('تعویض', 'change')})</span>}
-                  </span>
-                  <input type="file" accept="image/*" className="sr-only" disabled={Boolean(uploading)} onChange={(e) => void pickPhoto(kind)(e)} />
-                </label>
-              );
-            })}
+            {photos.map(photoTile)}
             {errors.photos && <p role="alert" className="text-xs text-rose-300">{errors.photos}</p>}
           </>
         )}
