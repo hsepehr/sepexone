@@ -15,6 +15,7 @@ import { marketsChanged } from './server/spot/marketCache.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { registerCrossChainRoutes } from './server/swap/crossChain.ts';
 import { registerTransferRoutes } from './server/transfers/routes.ts';
+import { registerPartnerRoutes } from './server/partners/routes.ts';
 import { registerListingRoutes } from './server/listings/routes.ts';
 import { registerKycRoutes } from './server/kyc/routes.ts';
 import { registerP2PRoutes } from './server/p2p/routes.ts';
@@ -361,6 +362,7 @@ export async function createApp() {
   registerSpotRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerCrossChainRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerTransferRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerPartnerRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerListingRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerKycRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerP2PRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });

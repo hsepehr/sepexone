@@ -26,9 +26,12 @@ const RECIPIENT_TYPES: RecipientType[] = ['account', 'email', 'telegram', 'walle
 
 export class TransferError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Stable machine-readable reason, returned by the partner API. */
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -43,6 +46,8 @@ export interface DirectoryUser {
 export interface UserDirectory {
   getUser(uid: string): Promise<DirectoryUser | null>;
   getUserByEmail(email: string): Promise<DirectoryUser | null>;
+  /** The account a Telegram id was linked to (e.g. a Google account), or null when it is not linked. */
+  linkedTelegramUid?(telegramId: string): Promise<string | null>;
 }
 
 type Db = pg.Pool | pg.PoolClient;
@@ -152,7 +157,8 @@ export async function resolveRecipient(db: Db, dir: UserDirectory, rawType: unkn
   } else if (type === 'telegram') {
     const id = value.replace(/^(tg:|telegram:)/i, '');
     if (!/^\d{5,20}$/.test(id)) throw new TransferError(400, 'Enter the numeric Telegram id');
-    uid = `tg_${id}`;
+    // A linked Telegram id signs in to the linked account, so money must go there too.
+    uid = (await dir.linkedTelegramUid?.(id)) || `tg_${id}`;
   } else {
     // Only wallets the recipient proved by signature (wallet_links) identify a user.
     if (/^0x[0-9a-fA-F]{40}$/.test(value)) {
@@ -169,10 +175,10 @@ export async function resolveRecipient(db: Db, dir: UserDirectory, rawType: unkn
       uid = r.rows[0]?.uid || '';
     }
   }
-  if (!uid) throw new TransferError(404, 'No Sepex One account was found for this recipient');
+  if (!uid) throw new TransferError(404, 'No Sepex One account was found for this recipient', 'account_not_found');
   const user = await dir.getUser(uid);
-  if (!user) throw new TransferError(404, 'No Sepex One account was found for this recipient');
-  if (user.disabled) throw new TransferError(400, 'This account cannot receive transfers');
+  if (!user) throw new TransferError(404, 'No Sepex One account was found for this recipient', 'account_not_found');
+  if (user.disabled) throw new TransferError(400, 'This account cannot receive transfers', 'account_disabled');
   return { uid, via: type, label: labelOf(user), accountNo: await ensureAccountNo(db, uid) };
 }
 

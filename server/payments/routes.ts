@@ -8,6 +8,7 @@ import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 
 import { runSigner, wakeSigner, type SignerRun } from './signerWake.ts';
+import { deliverWebhooks } from '../partners/partners.ts';
 import { registerBscRoutes } from './bscRoutes.ts';
 import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits } from './deposits.ts';
 import { CRON_HEARTBEAT_KEY, hotAssets, hotBalance, isPaused, readHeartbeat, setPaused } from './hotWallet.ts';
@@ -524,6 +525,11 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       const queued = Number(
         (await getPool().query<{ n: string }>(`SELECT count(*)::text AS n FROM withdrawals WHERE status IN ('approved', 'signing')`)).rows[0]?.n || 0,
       );
+      // Project webhooks that failed before are retried here (this tick already woke the database).
+      const webhooks = deliverWebhooks(getPool()).catch((err: unknown) => {
+        console.error('[partners] webhook retry', err);
+        return null;
+      });
       let signer: SignerRun | 'not_needed' | 'still_running' = 'not_needed';
       if (queued > 0) {
         // cron-job.org gives up after 30 s; the pass goes on in the background if it takes longer
@@ -536,7 +542,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
           [CRON_HEARTBEAT_KEY, JSON.stringify({ at: new Date().toISOString(), queued })],
         )
         .catch(() => undefined);
-      res.json({ scan, promoted, queued, signer });
+      res.json({ scan, promoted, queued, signer, webhooks: await webhooks });
     } catch (err) {
       fail(res, err, 'Payments tick failed');
     }
