@@ -15,6 +15,12 @@ interface Project {
   webhooksWaiting: number;
   webhooksFailed: number;
   webhookError: string | null;
+  returns: number;
+  returnLimits: { asset: string; dailyLimit: string }[];
+}
+interface ReturnUser {
+  account: string;
+  name: string | null;
 }
 interface NewKey {
   id: string;
@@ -25,12 +31,77 @@ interface NewKey {
 const input = 'w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-sky-500';
 const btn = 'rounded-md px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer';
 
+/** Admin: the only users who see "transfer to <project>" in their wallet. */
+function ReturnUsers({ projectId, L }: { projectId: string; L: (f: string, e: string) => string }) {
+  const [list, setList] = useState<{ allowed: ReturnUser[]; candidates: ReturnUser[] } | null>(null);
+  const [account, setAccount] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void authedGet<{ allowed: ReturnUser[]; candidates: ReturnUser[] }>(`/api/admin/partners/return-users?id=${encodeURIComponent(projectId)}`)
+      .then((r) => (r.ok ? setList(r.data) : setError(r.data.error || 'Failed')))
+      .catch((e: Error) => setError(e.message));
+  }, [projectId]);
+
+  const set = async (no: string, allowed: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      const r = await authedPost<{ allowed: ReturnUser[]; candidates: ReturnUser[] }>('/api/admin/partners/return-users', { id: projectId, account: no.trim(), allowed });
+      if (!r.ok) throw new Error(r.data.error || 'Failed');
+      setList(r.data);
+      if (allowed) setAccount('');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const chips = (users: ReturnUser[], allow: boolean) => (
+    <div className="flex flex-wrap gap-1.5">
+      {users.map((u) => (
+        <span key={u.account} className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 ps-3 pe-1 py-1 text-slate-200">
+          <bdi className="font-mono-num">{u.account}{u.name ? ` · ${u.name}` : ''}</bdi>
+          <button type="button" disabled={busy} onClick={() => set(u.account, allow)} className={`rounded-full px-2 py-0.5 text-white disabled:opacity-50 cursor-pointer ${allow ? 'bg-emerald-700 hover:bg-emerald-600' : 'bg-rose-700 hover:bg-rose-600'}`}>
+            {allow ? L('اجازه', 'Allow') : L('لغو', 'Remove')}
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="space-y-2">
+      <p className="text-slate-400">
+        {L('کاربران مجاز برای برگشت (بقیهٔ کاربران Sepex این گزینه را اصلاً نمی‌بینند):', 'Users allowed to return (all other Sepex users never see this option):')}{' '}
+        <span className="text-slate-200">{list ? list.allowed.length : '…'}</span>
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input className={`${input} !w-52`} dir="ltr" inputMode="numeric" maxLength={8} placeholder={L('شماره حساب Sepex کاربر', "User's Sepex account no.")} aria-label={L('شماره حساب Sepex کاربر', "User's Sepex account no.")} value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, ''))} />
+        <button type="button" disabled={busy || account.length !== 8} onClick={() => set(account, true)} className={`${btn} bg-emerald-700 hover:bg-emerald-600`}>
+          {L('اجازه دادن', 'Allow')}
+        </button>
+      </div>
+      {error && <p className="text-rose-300">{error}</p>}
+      {list && list.allowed.length > 0 && chips(list.allowed, false)}
+      {list && list.candidates.length > 0 && (
+        <>
+          <p className="text-slate-400">{L('از این پروژه توکن گرفته‌اند و هنوز اجازه ندارند:', 'Received tokens from this project, not allowed yet:')}</p>
+          {chips(list.candidates, true)}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Admin: projects whose own server may send to Sepex accounts through the API (docs/PARTNER_API.md). */
 export function AdminPartnerApiPanel({ fa }: { fa: boolean }) {
   const L = (f: string, e: string) => (fa ? f : e);
   const [projects, setProjects] = useState<Project[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [form, setForm] = useState({ name: '', account: '', asset: 'PAISA', dailyLimit: '', webhookUrl: '' });
+  const [back, setBack] = useState<Record<string, { asset: string; dailyLimit: string }>>({});
   const [newKey, setNewKey] = useState<NewKey | null>(null);
   const [confirmKey, setConfirmKey] = useState('');
   const [msg, setMsg] = useState('');
@@ -203,6 +274,37 @@ export function AdminPartnerApiPanel({ fa }: { fa: boolean }) {
             <button type="button" disabled={busy} onClick={() => createKey(p)} className={`${btn} ${confirmKey === p.id ? 'bg-rose-700 hover:bg-rose-600' : 'bg-sky-700 hover:bg-sky-600'}`}>
               {confirmKey === p.id ? L('کلید قبلی از کار می‌افتد؛ مطمئنم', 'The old key stops working; confirm') : p.keyHint ? L('کلید جدید', 'New key') : L('ساخت کلید', 'Create key')}
             </button>
+          </div>
+          <div className="border-t border-slate-800 pt-2 space-y-2">
+            <p className="text-slate-400">
+              {L(
+                'برگشت: کاربر از Sepex به حساب همان تلگرام خود در این پروژه می‌فرستد. فقط وقتی روشن کنید که سایت پروژه آن را پشتیبانی می‌کند.',
+                "Return: users send from Sepex to this project, to the account of their own Telegram. Turn it on only when the project's site supports it.",
+              )}{' '}
+              <span className="text-slate-200" dir="ltr">
+                {p.returnLimits.length ? p.returnLimits.map((l) => `${l.asset} ${l.dailyLimit}/24h`).join(' · ') : L('خاموش', 'Off')}
+              </span>
+              {p.returns > 0 && <> · {p.returns} {L('برگشت', 'returns')}</>}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input className={`${input} !w-24`} dir="ltr" aria-label={L('توکن برگشت', 'Return token')} value={(back[p.id] ?? { asset: 'PAISA' }).asset} onChange={(e) => setBack({ ...back, [p.id]: { asset: e.target.value.toUpperCase(), dailyLimit: back[p.id]?.dailyLimit ?? '' } })} />
+              <input className={`${input} !w-40`} dir="ltr" inputMode="decimal" placeholder={L('سقف روزانه (۰ = خاموش)', 'Daily limit (0 = off)')} aria-label={L('سقف روزانه برگشت', 'Return daily limit')} value={back[p.id]?.dailyLimit ?? ''} onChange={(e) => setBack({ ...back, [p.id]: { asset: back[p.id]?.asset ?? 'PAISA', dailyLimit: e.target.value } })} />
+              <button
+                type="button"
+                disabled={busy || !back[p.id]?.dailyLimit}
+                onClick={() =>
+                  run(async () => {
+                    await post('/api/admin/partners/return-limit', { id: p.id, ...back[p.id] });
+                    setBack(({ [p.id]: _saved, ...rest }) => rest);
+                    return L('ذخیره شد.', 'Saved.');
+                  })
+                }
+                className={`${btn} bg-slate-700 hover:bg-slate-600`}
+              >
+                {L('ذخیره سقف برگشت', 'Save return limit')}
+              </button>
+            </div>
+            <ReturnUsers projectId={p.id} L={L} />
           </div>
         </div>
       ))}

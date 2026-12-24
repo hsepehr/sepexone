@@ -9,6 +9,7 @@ import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 
 import { runSigner, wakeSigner, type SignerRun } from './signerWake.ts';
 import { deliverWebhooks, expireHeldTransfers } from '../partners/partners.ts';
+import { expireReturns } from '../partners/returns.ts';
 import { registerBscRoutes } from './bscRoutes.ts';
 import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits } from './deposits.ts';
 import { CRON_HEARTBEAT_KEY, hotAssets, hotBalance, isPaused, readHeartbeat, setPaused } from './hotWallet.ts';
@@ -525,8 +526,8 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       const queued = Number(
         (await getPool().query<{ n: string }>(`SELECT count(*)::text AS n FROM withdrawals WHERE status IN ('approved', 'signing')`)).rows[0]?.n || 0,
       );
-      // Held project transfers nobody claimed go back; then webhooks, new and failed before (the database is awake anyway).
-      const webhooks = expireHeldTransfers(getPool()).then((expired) => deliverWebhooks(getPool()).then((w) => ({ expired, ...w }))).catch((err: unknown) => {
+      // Held project transfers nobody claimed go back, and returns the project did not answer; then webhooks, new and failed before (the database is awake anyway).
+      const webhooks = Promise.all([expireHeldTransfers(getPool()), expireReturns(getPool())]).then(([expired, returnsExpired]) => deliverWebhooks(getPool()).then((w) => ({ expired, returnsExpired, ...w }))).catch((err: unknown) => {
         console.error('[partners] webhook retry', err);
         return null;
       });

@@ -68,6 +68,8 @@ export interface TransferRow {
   counterparty: { label: string; accountNo: string };
   via: RecipientType;
   note: string | null;
+  /** Only on transfers to a project, which can still be on their way. */
+  status?: 'pending' | 'completed';
   createdAt: string;
 }
 

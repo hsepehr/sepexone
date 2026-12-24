@@ -93,7 +93,7 @@ interface TransferRow {
   created_at: Date;
 }
 
-const human = (units: string, decimals: number) => {
+export const human = (units: string, decimals: number) => {
   const s = units.padStart(decimals + 1, '0');
   const frac = decimals ? s.slice(-decimals).replace(/0+$/, '') : '';
   return `${decimals ? s.slice(0, -decimals) : s}${frac ? `.${frac}` : ''}`;
@@ -386,7 +386,7 @@ export async function partnerInfo(project: PartnerProject, pool: pg.Pool = getPo
 /* webhooks                                                            */
 /* ------------------------------------------------------------------ */
 
-async function queueWebhook(db: pg.Pool | pg.PoolClient, projectId: string, type: 'transfer.completed' | 'transfer.expired' | 'ping', data: unknown): Promise<string> {
+export async function queueWebhook(db: pg.Pool | pg.PoolClient, projectId: string, type: 'transfer.completed' | 'transfer.expired' | 'return.created' | 'ping', data: unknown): Promise<string> {
   const id = `evt_${crypto.randomBytes(12).toString('hex')}`;
   await db.query('INSERT INTO partner_webhooks (event_id, project_id, payload) VALUES ($1, $2, $3)', [
     id,
@@ -483,6 +483,7 @@ export async function listPartnerProjects(pool: pg.Pool = getPool()) {
   const r = await pool.query<{
     id: string; enabled: boolean; webhook_url: string | null; key_hint: string | null; label: string; sender_enabled: boolean;
     account_no: string | null; transfers: string; held: string; last_at: Date | null; waiting: string; failed: string; last_error: string | null;
+    returns: string; return_limits: { asset: string; cap: string; decimals: number }[];
   }>(
     `SELECT p.id, p.enabled, p.webhook_url, p.key_hint, s.label, s.enabled AS sender_enabled,
             (SELECT account_no FROM user_account_numbers WHERE uid = p.sender_uid) AS account_no,
@@ -491,7 +492,10 @@ export async function listPartnerProjects(pool: pg.Pool = getPool()) {
             (SELECT max(created_at) FROM partner_transfers t WHERE t.project_id = p.id) AS last_at,
             (SELECT count(*) FROM partner_webhooks w WHERE w.project_id = p.id AND w.state = 'pending')::text AS waiting,
             (SELECT count(*) FROM partner_webhooks w WHERE w.project_id = p.id AND w.state = 'failed')::text AS failed,
-            (SELECT last_error FROM partner_webhooks w WHERE w.project_id = p.id AND w.state <> 'delivered' ORDER BY id DESC LIMIT 1) AS last_error
+            (SELECT last_error FROM partner_webhooks w WHERE w.project_id = p.id AND w.state <> 'delivered' ORDER BY id DESC LIMIT 1) AS last_error,
+            (SELECT count(*) FROM partner_returns r WHERE r.project_id = p.id AND r.status = 'accepted')::text AS returns,
+            (SELECT coalesce(json_agg(json_build_object('asset', l.asset, 'cap', l.daily_cap::text, 'decimals', a.decimals) ORDER BY l.asset), '[]')
+               FROM partner_return_limits l JOIN assets a ON a.code = l.asset WHERE l.project_id = p.id AND l.daily_cap > 0) AS return_limits
        FROM partner_projects p JOIN payout_senders s ON s.uid = p.sender_uid ORDER BY p.created_at`,
   );
   return r.rows.map((p) => ({
@@ -508,6 +512,8 @@ export async function listPartnerProjects(pool: pg.Pool = getPool()) {
     webhooksWaiting: Number(p.waiting),
     webhooksFailed: Number(p.failed),
     webhookError: p.last_error,
+    returns: Number(p.returns),
+    returnLimits: p.return_limits.map((l) => ({ asset: l.asset, dailyLimit: human(l.cap, l.decimals) })),
   }));
 }
 

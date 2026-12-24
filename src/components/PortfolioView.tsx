@@ -369,7 +369,7 @@ export function PortfolioView() {
         sub: `${out ? L('به', 'To') : L('از', 'From')} ${t.counterparty.label}${t.note ? ` · ${t.note}` : ''}`,
         amount: `${out ? '-' : '+'}${formatUnits(t.amount, t.decimals, 6)} ${t.asset}`,
         positive: !out,
-        status: 'completed',
+        status: t.status ?? 'completed',
         when: toDate(t.createdAt),
       });
     }

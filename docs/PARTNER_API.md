@@ -84,12 +84,31 @@ account number before confirming.
 ### `GET /me`
 The project's balances, limits and today's use.
 
+## Returns: from Sepex back to your project
+A Sepex user can send tokens back to their account in your project. The recipient is always the account of the same
+Telegram user; nobody types an address. It is off until the Sepex admin saves a **return limit** for a token (Admin →
+Project API; all users together, rolling 24 hours). It needs a webhook address.
+
+Only users the Sepex admin allowed for your project (same place, by account number) can use it. Everyone else never sees
+your project in Sepex. Receiving tokens from your project does not allow a user by itself.
+
+1. The user confirms in Sepex. The amount is locked and you get the webhook `return.created` with
+   `{"returnId": "R...", "status": "pending", "asset": "PAISA", "amount": "250.5", "telegramId": "123456789", ...}`.
+2. Read it with your own key: `GET /returns/{returnId}`. Find your user by the `telegramId` **Telegram verified**.
+3. `POST /returns/{returnId}/accept` moves the tokens to your Sepex account. Or `POST /returns/{returnId}/reject` with
+   `{"reason": "user_not_found"}` gives them back to the user.
+4. **Only after `"status": "accepted"`** credit your user, once per `returnId` (make it the unique id of your deposit).
+
+Repeating accept or reject is safe. The opposite decision answers `409` (`return_accepted` or `return_refunded`): follow the
+status that `GET` shows. If the credit fails after accepting, answer the webhook with an error and it is sent again.
+A return without an answer goes back to the user after 24 hours. Amounts have at most 4 decimals; a user can send 5 a day.
+
 ## Webhook
 Sepex sends `POST` with JSON to your address:
 ```json
 { "id": "evt_...", "type": "transfer.completed", "createdAt": "...", "data": { "externalId": "withdrawal-8841", "status": "completed" } }
 ```
-`data` is the whole `transfer`. `type` is `transfer.completed`, `transfer.expired` (refund the user), or `ping` for the admin's test. Answer any `2xx` within 8 seconds. Otherwise Sepex tries again, about once an hour, up to 24 times.
+`data` is the whole `transfer`. `type` is `transfer.completed`, `transfer.expired` (refund the user), `return.created` (see **Returns**; `data` is the return), or `ping` for the admin's test. Answer any `2xx` within 8 seconds. Otherwise Sepex tries again, about once an hour, up to 24 times.
 After a `201` the webhook is only a second confirmation; for a reserved transfer it is the news. The same event can arrive
 twice: ignore an `id` you have seen.
 
