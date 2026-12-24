@@ -11,6 +11,7 @@ import { FieldValue, getFirestore as getAdminFirestore, type Firestore as AdminF
 import { registerSecureRoutes } from './server/secureRoutes.ts';
 import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
 import { registerPaymentRoutes } from './server/payments/routes.ts';
+import { marketsChanged } from './server/spot/marketCache.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { registerCrossChainRoutes } from './server/swap/crossChain.ts';
 import { registerTransferRoutes } from './server/transfers/routes.ts';
@@ -329,6 +330,12 @@ export async function createApp() {
       return;
     }
     jsonParser(req, res, next);
+  });
+
+  // Admin and listing changes (markets, pools, prices, the bot) empty the in-memory market data.
+  app.use(['/api/admin', '/api/listings'], (req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') res.on('finish', marketsChanged);
+    next();
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {

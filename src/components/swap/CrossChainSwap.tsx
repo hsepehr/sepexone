@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDownUp, CheckCircle2, ChevronDown, Clock, ExternalLink, Loader2, RefreshCw, Wallet, XCircle } from 'lucide-react';
 import { useAccount, useBalance, usePublicClient, useReadContract, useSendTransaction, useSwitchChain, useWriteContract } from 'wagmi';
 import { erc20Abi, formatUnits, parseUnits } from 'viem';
+import { startAutoRefresh, useAutoRefresh } from '../../lib/autoRefresh';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { TokenIcon } from './TokenIcon';
 import { TokenPickerModal, type PickerRow } from './TokenPickerModal';
@@ -180,7 +181,7 @@ function loadHistory(): XHistoryItem[] {
 
 export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage: string }) {
   const t = T[lang];
-  const { user, evmAddress, evmBalances, listedTokens, logTransaction, setAuthModalOpen, refreshBalances } = useAuthBridge();
+  const { user, evmAddress, evmBalances, listedTokens, logTransaction, setAuthModalOpen, refreshBalancesAfterTx } = useAuthBridge();
   const { chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
@@ -332,11 +333,7 @@ export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteKey, evmAddress, tick]);
 
-  useEffect(() => {
-    if (!quoteSet || executing) return;
-    const id = setTimeout(() => setTick((n) => n + 1), QUOTE_REFRESH_MS);
-    return () => clearTimeout(id);
-  }, [quoteSet, executing]);
+  useAutoRefresh(() => setTick((n) => n + 1), QUOTE_REFRESH_MS, { enabled: !!quoteSet && !executing });
 
   // Persist history and poll unfinished bridges.
   useEffect(() => {
@@ -380,17 +377,17 @@ export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage
                 : x,
             ),
           );
-          if (d.status === 'bridge_filled') refreshBalances();
+          if (d.status === 'bridge_filled') refreshBalancesAfterTx();
         } catch {
           /* try again next round */
         }
       }
     };
     void poll();
-    const id = setInterval(poll, 8_000);
+    const stopPolling = startAutoRefresh(poll, 8_000);
     return () => {
       stop = true;
-      clearInterval(id);
+      stopPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingKey]);
@@ -484,7 +481,7 @@ export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage
       }
       setExecMsg(t.sent);
       setAmount('');
-      refreshBalances();
+      refreshBalancesAfterTx();
     } catch (err) {
       setExecMsg('');
       const m = err instanceof Error ? err.message : 'Swap cancelled';

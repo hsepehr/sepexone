@@ -10,6 +10,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 
+import { startAutoRefresh } from '../../lib/autoRefresh';
 import { INTERVAL_SEC, pairBars, type Bar } from './chartData';
 import type { ChartMarket } from './TradingViewChart';
 
@@ -114,14 +115,10 @@ export function SpotChart({ market, priceDp, livePrice, fa }: { market: ChartMar
     };
     void load();
     const dex = !!feed.current && [feed.current.base, feed.current.quote].some((l) => l.kind === 'dex');
-    // nothing is fetched while the tab is hidden; coming back refreshes at once
-    const id = setInterval(() => document.visibilityState === 'visible' && void load(), Math.max(REFRESH_MS[interval], dex ? DEX_MIN_MS : 0));
-    const onVisible = () => document.visibilityState === 'visible' && void load();
-    document.addEventListener('visibilitychange', onVisible);
+    const stopRefresh = startAutoRefresh(load, Math.max(REFRESH_MS[interval], dex ? DEX_MIN_MS : 0));
     return () => {
       stop = true;
-      clearInterval(id);
-      document.removeEventListener('visibilitychange', onVisible);
+      stopRefresh();
     };
   }, [symbol, interval]);
 

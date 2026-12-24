@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, Clock, Lock, RefreshCw } from 'lucide-react';
+import { startAutoRefresh } from '../lib/autoRefresh';
 import { api, countriesForCurrency, CURRENCIES, currencyFlag, fiatDec, fmtAsset, fmtFiat, fmtPrice, parseUnits, when, type MarketAd, type Me, type MethodTag } from './lib';
 import { Avatar, Badge, Btn, Card, Empty, ErrorText, Field, Input, MethodTags, Modal, Notice, Num, Presence, Seg, Select, StatsLine, cx, useL } from './ui';
 
@@ -59,10 +60,10 @@ export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) 
   useEffect(() => {
     setAds(null);
     const t = setTimeout(load, amount ? 400 : 0);
-    const iv = setInterval(load, 30_000);
+    const stop = startAutoRefresh(load, 30_000);
     return () => {
       clearTimeout(t);
-      clearInterval(iv);
+      stop();
     };
   }, [load, amount]);
 

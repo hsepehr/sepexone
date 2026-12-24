@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Columns3, RefreshCw, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
+import { useAutoRefresh, useIdle } from '../lib/autoRefresh';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
 import type { ChartFeed } from './spot/chartData';
 import { TradingViewChart } from './spot/TradingViewChart';
@@ -83,7 +84,9 @@ interface Order {
   createdAt: string;
 }
 
-const POLL_MS = 3000;
+/** How often prices and the order book refresh while the page is in use (the server shares each answer for 5 s). */
+const POLL_MS = 8000;
+const MARKETS_POLL_MS = 10_000;
 /** Desktop layout choice (order form on the right or the left), kept for the next visit. */
 const LAYOUT_KEY = 'sepex_spot_layout';
 
@@ -164,7 +167,7 @@ export function SpotView() {
       return !v;
     });
   }, []);
-  /** live price from the order book poll (every 3 s), quote units */
+  /** live price from the order book poll (every 8 s), quote units */
   const [livePx, setLivePx] = useState<{ symbol: string; price: string | null; status: string | null } | null>(null);
   const [tick, setTick] = useState<'up' | 'down'>('up');
 
@@ -200,13 +203,13 @@ export function SpotView() {
     }
   }, []);
 
-  const loadMarketData = useCallback(async () => {
+  /** fresh: right after an own order, skip the few seconds of shared caching */
+  const loadMarketData = useCallback(async (fresh = false) => {
     if (!symbol) return;
     const q = encodeURIComponent(symbol);
-    const [b, t] = await Promise.all([
-      fetch(`/api/spot/orderbook?symbol=${q}&depth=12`).then((r) => r.json()).catch(() => null),
-      fetch(`/api/spot/trades?symbol=${q}&limit=30`).then((r) => r.json()).catch(() => null),
-    ]);
+    const b = await fetch(`/api/spot/orderbook?symbol=${q}&depth=12&trades=30${fresh ? `&t=${Date.now()}` : ''}`)
+      .then((r) => r.json())
+      .catch(() => null);
     if (b?.bids) setBook({ bids: b.bids, asks: b.asks });
     if (b && 'price' in b) {
       setLivePx((prev) => {
@@ -216,7 +219,7 @@ export function SpotView() {
         return { symbol, price: b.price ?? null, status: b.live?.status ?? null };
       });
     }
-    if (t?.trades) setTrades(t.trades);
+    if (b?.trades) setTrades(b.trades);
   }, [symbol]);
 
   const loadMine = useCallback(async () => {
@@ -238,21 +241,25 @@ export function SpotView() {
 
   useEffect(() => {
     void loadMarkets();
-    const id = setInterval(loadMarkets, 15000);
-    return () => clearInterval(id);
   }, [loadMarkets]);
+  useAutoRefresh(loadMarkets, MARKETS_POLL_MS);
 
   useEffect(() => {
     void loadMarketData();
     void loadMine();
-    const id = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void loadMarketData();
-        void loadMine();
-      }
-    }, POLL_MS);
-    return () => clearInterval(id);
   }, [loadMarketData, loadMine]);
+  useAutoRefresh(() => loadMarketData(), POLL_MS);
+  const idle = useIdle();
+
+  // Balances and own orders are not polled. A new trade in this market may have filled one of the user's resting orders.
+  const lastTrade = trades[0]?.id;
+  const seenTrade = useRef<{ symbol: string; id?: string }>({ symbol: '' });
+  useEffect(() => {
+    const before = seenTrade.current;
+    seenTrade.current = { symbol, id: lastTrade };
+    if (before.symbol === symbol && lastTrade !== before.id && openOrders.length) void loadMine();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastTrade, symbol]);
 
   useEffect(() => {
     setPrice('');
@@ -336,7 +343,7 @@ export function SpotView() {
       }
     }, 350);
     return () => clearTimeout(id);
-  }, [m?.symbol, side, type, qtyParam, quoteIn, sendQuote, price, m]);
+  }, [m?.symbol, side, type, qtyParam, quoteIn, sendQuote, price, livePrice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setPercent = (pct: number) => {
     if (!m) return;
@@ -397,7 +404,7 @@ export function SpotView() {
       setQuoteIn('');
       setPreview(null);
       void loadMine();
-      void loadMarketData();
+      void loadMarketData(true);
     } catch (err) {
       setMsg({ ok: false, text: (err as Error).message });
     } finally {
@@ -409,7 +416,7 @@ export function SpotView() {
     const r = await authedPost(`/api/spot/orders/${id}/cancel`, {});
     if (!r.ok) setMsg({ ok: false, text: r.data.error || 'Cancel failed' });
     void loadMine();
-    void loadMarketData();
+    void loadMarketData(true);
   };
 
   // every hook runs before this early return (React needs the same hooks on each render)
@@ -663,6 +670,11 @@ export function SpotView() {
       </div>
       <div className="my-2 flex items-center justify-center gap-2 border-y border-slate-800 py-1.5">
         <span className={`text-sm font-semibold ${tick === 'down' ? 'text-rose-400' : 'text-emerald-400'}`}>{fp(nowPrice)}</span>
+        {idle && (
+          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+            {L('متوقف؛ صفحه را لمس کنید', 'Paused, tap to resume')}
+          </span>
+        )}
       </div>
       <div className="space-y-px">
         {book.bids.slice(0, rows).map((l) => (

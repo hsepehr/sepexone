@@ -81,6 +81,7 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
   const [move, setMove] = useState({ asset: 'USDT', amount: '' });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
 
   const load = useCallback(async (resetForm = false) => {
     const r = await authedGet<MmOverview>('/api/admin/spot/mm');
@@ -89,14 +90,14 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
       return;
     }
     setOv(r.data);
+    setLoadedAt(new Date());
     setSymbol((s) => s || r.data.markets.find((m) => m.marketStatus === 'active')?.symbol || r.data.markets[0]?.symbol || '');
     if (resetForm) setForm(null);
   }, []);
 
   useEffect(() => {
+    // no automatic refresh: this page is often left open, and every load wakes the database
     void load();
-    const t = setInterval(() => void load(), 10_000);
-    return () => clearInterval(t);
   }, [load]);
 
   const mk = ov?.markets.find((m) => m.symbol === symbol) || null;
@@ -160,6 +161,21 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
               ? L('ربات در حال اجراست', 'bot process running')
               : L('ربات اجرا نمی‌شود (سرویس sepex-signer را بررسی کنید)', 'bot process not running (check sepex-signer)')}
           </span>
+          {loadedAt && (
+            <span className="text-slate-500">
+              {L('آخرین به‌روزرسانی', 'updated')} <span dir="ltr">{loadedAt.toLocaleTimeString()}</span>
+            </span>
+          )}
+          <button
+            className="rounded-md bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void load().finally(() => setBusy(false));
+            }}
+          >
+            {L('تازه کردن', 'Refresh')}
+          </button>
           <button
             className="rounded-md bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-600 disabled:opacity-50"
             disabled={busy}

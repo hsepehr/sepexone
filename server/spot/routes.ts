@@ -19,6 +19,7 @@ import {
 } from './admin.ts';
 import { anchorPool, depth as ammDepth, housePrice, loadPool, spotPrice, type Pool } from './amm.ts';
 import { assetUsdPrice, chartFeed, INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
+import { cachedMarket, marketVersion, setBotOn } from './marketCache.ts';
 import { mmMoveFunds, mmOverview, mmStopAll, mmUpdate } from './marketMaker.ts';
 import {
   cancelAllInMarket,
@@ -121,14 +122,45 @@ const priceTooCoarse = (price: bigint | string | null | undefined) => price !== 
 const liveView = (l: LivePrice | null) =>
   l ? { price: l.price.toString(), source: l.source, status: l.status, at: new Date(l.at).toISOString() } : null;
 
-/** At most one house sweep per market every few seconds, started by page views (no background polling). */
-const lastSweep = new Map<string, number>();
+/**
+ * At most one house sweep per market every few seconds, started by page views (no background polling).
+ * When the house could not fill anything (empty pool, daily cap), it is not asked again until something
+ * changes or SWEEP_RETRY_MS passes: each try reads the database.
+ */
+const SWEEP_RETRY_MS = 15 * 60_000;
+const lastSweep = new Map<string, { at: number; nothingAt: number | null }>();
 function maybeSweep(symbol: string) {
   const now = Date.now();
-  if (now - (lastSweep.get(symbol) || 0) < 5000) return;
-  lastSweep.set(symbol, now);
-  houseSweep(symbol).catch((err) => console.warn(`[spot] house sweep ${symbol}: ${(err as Error).message}`));
+  const l = lastSweep.get(symbol);
+  if (l && now - l.at < (l.nothingAt === marketVersion() ? SWEEP_RETRY_MS : 5000)) return;
+  const mine = { at: now, nothingAt: null as number | null };
+  lastSweep.set(symbol, mine);
+  houseSweep(symbol)
+    .then((fills) => {
+      if (!fills) mine.nothingAt = marketVersion();
+    })
+    .catch((err) => console.warn(`[spot] house sweep ${symbol}: ${(err as Error).message}`));
 }
+
+/** Shared by all visitors through the CDN for a few seconds; browsers always ask the CDN. */
+const PUBLIC_CACHE = 'public, max-age=0, s-maxage=5';
+
+/** The market list with each market's own ticker and pool, from memory. */
+const marketList = () =>
+  cachedMarket('markets', async () => {
+    const [markets, tickers, bot] = await Promise.all([
+      listMarkets(),
+      getTickers(),
+      getPool().query('SELECT 1 FROM mm_markets WHERE enabled LIMIT 1'),
+    ]);
+    setBotOn(!!bot.rowCount);
+    const byS = new Map(tickers.map((t) => [t.symbol, t]));
+    return Promise.all(markets.map(async (m) => ({ m, t: byS.get(m.symbol) || null, p: await loadPool(getPool(), m.symbol) })));
+  });
+const cachedTrades = (symbol: string, limit: number) => {
+  const n = Math.max(1, Math.min(200, Math.floor(limit) || 50));
+  return cachedMarket(`trades:${symbol}:${n}`, () => getRecentTrades(symbol, n));
+};
 
 const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T | null> =>
   Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
@@ -159,17 +191,14 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
   app.get('/api/spot/markets', async (_req, res) => {
     try {
       if (!needLedger(res)) return;
-      const [markets, tickers] = await Promise.all([listMarkets(), getTickers()]);
-      const byS = new Map(tickers.map((t) => [t.symbol, t]));
+      const list = await marketList();
       const out = [];
       const rows = await Promise.all(
-        markets.map(async (m) => {
-          const t = byS.get(m.symbol) || null;
+        list.map(async ({ m, t, p }) => {
           // one market's bad state must never take the whole list (and the Spot page) down
           try {
-            const [p, live, stats, chart] = await Promise.all([
-              loadPool(getPool(), m.symbol),
-              withTimeout(livePrice(m.symbol), 4000),
+            const [live, stats, chart] = await Promise.all([
+              withTimeout(livePrice(m.symbol, getPool(), { display: true }), 4000),
               withTimeout(stats24h(m.symbol), 4000),
               chartFeed(m.symbol).catch(() => null),
             ]);
@@ -195,7 +224,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         }),
       );
       out.push(...rows);
-      res.set('Cache-Control', 'public, max-age=2');
+      res.set('Cache-Control', PUBLIC_CACHE);
       res.json({ markets: out });
     } catch (err) {
       fail(res, err, 'Could not load markets');
@@ -206,11 +235,21 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
     try {
       if (!needLedger(res)) return;
       const symbol = symbolParam(req);
-      const n = Math.max(1, Math.min(50, Number(req.query.depth) || 20));
-      const book = await getOrderBook(symbol, n);
-      const m = await getMarket(symbol);
-      const p = m ? await loadPool(getPool(), symbol) : null;
-      const live = m ? await withTimeout(livePrice(symbol), 4000) : null;
+      const n = Math.max(1, Math.min(50, Math.floor(Number(req.query.depth)) || 20));
+      // trades=N adds the latest trades, so the page needs one request instead of two
+      const nTrades = Number(req.query.trades) || 0;
+      const [stored, trades] = await Promise.all([
+        cachedMarket(`book:${symbol}:${n}`, async () => {
+          const [levels, market, pool] = await Promise.all([getOrderBook(symbol, n), getMarket(symbol), loadPool(getPool(), symbol)]);
+          return { levels, market, pool };
+        }),
+        nTrades > 0 ? cachedTrades(symbol, nTrades) : undefined,
+      ]);
+      // a copy: the house's levels are merged in below
+      const book = { ...stored.levels };
+      const m = stored.market;
+      const p = m ? stored.pool : null;
+      const live = m ? await withTimeout(livePrice(symbol, getPool(), { display: true }), 4000) : null;
       const house = m ? housePools(p, live, m.price_base_decimals) : null;
       let poolPrice: string | null = null;
       let houseBid: string | null = null;
@@ -247,8 +286,8 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         book.bids = merge(book.bids, d.bids, true);
         book.asks = merge(book.asks, d.asks, false);
       }
-      res.set('Cache-Control', 'public, max-age=1');
-      res.json({ symbol, poolPrice, price: live?.price.toString() ?? poolPrice, live: liveView(live), houseBid, houseAsk, ...book });
+      res.set('Cache-Control', PUBLIC_CACHE);
+      res.json({ symbol, poolPrice, price: live?.price.toString() ?? poolPrice, live: liveView(live), houseBid, houseAsk, ...book, trades });
     } catch (err) {
       fail(res, err, 'Could not load order book');
     }
@@ -258,8 +297,8 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
     try {
       if (!needLedger(res)) return;
       const symbol = symbolParam(req);
-      res.set('Cache-Control', 'public, max-age=1');
-      res.json({ symbol, trades: await getRecentTrades(symbol, Number(req.query.limit) || 50) });
+      res.set('Cache-Control', PUBLIC_CACHE);
+      res.json({ symbol, trades: await cachedTrades(symbol, Number(req.query.limit)) });
     } catch (err) {
       fail(res, err, 'Could not load trades');
     }
@@ -272,12 +311,12 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const interval = String(req.query.interval || '15m');
       if (!INTERVAL_SEC[interval]) throw new SpotError(400, 'Unsupported interval');
       const limit = Math.max(10, Math.min(1000, Number(req.query.limit) || 300));
-      const m = await getMarket(symbol);
+      const m = await cachedMarket(`market:${symbol}`, () => getMarket(symbol));
       if (!m) throw new SpotError(404, 'Unknown market');
       // our own trades give the volume bars (real volume only); the outside market gives the price candles
       const [outside, own] = await Promise.all([
         withTimeout(marketCandles(symbol, interval, limit), 8000),
-        getCandles(symbol, interval, limit),
+        cachedMarket(`candles:${symbol}:${interval}:${limit}`, () => getCandles(symbol, interval, limit)),
       ]);
       const qd = 10 ** m.price_decimals;
       const bd = 10 ** m.base_decimals;
@@ -292,7 +331,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
               l: Number(c.l) / qd,
               c: Number(c.c) / qd,
             }));
-      res.set('Cache-Control', 'public, max-age=3');
+      res.set('Cache-Control', PUBLIC_CACHE);
       res.json({ symbol, interval, source: outside?.candles.length ? outside.source : 'trades', candles, volume });
     } catch (err) {
       fail(res, err, 'Could not load candles');

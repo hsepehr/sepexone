@@ -13,6 +13,7 @@
  */
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
+import { marketsChanged } from './marketCache.ts';
 import {
   isRetryablePgError,
   LedgerError,
@@ -233,6 +234,7 @@ async function withMarketTx<T>(pool: pg.Pool, symbol: string, fn: (c: pg.PoolCli
       await lockMarket(c, symbol);
       const out = await fn(c);
       await c.query('COMMIT');
+      marketsChanged();
       return out;
     } catch (err) {
       await c.query('ROLLBACK').catch(() => {});

@@ -10,7 +10,9 @@ runConfig:
   cpu: 1
   memoryMiB: 1024
   minInstances: 0
-  maxInstances: 2
+  # One instance: public market data is kept in its memory (server/spot/marketCache.ts), so a second one could show
+  # an old order book. It also caps the bill. Before raising it, shorten QUIET_MS there to a few seconds.
+  maxInstances: 1
   concurrency: 80
 
 env:
