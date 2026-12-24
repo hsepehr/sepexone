@@ -6,7 +6,7 @@ import { COUNTRIES, countryLabel, ID_TYPES, idTypeLabel, latinDigits, preparePho
 import { SelfieRecorder } from './SelfieRecorder';
 
 const input =
-  'w-full min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-base sm:text-sm text-white outline-none focus:border-emerald-500 placeholder:text-slate-500';
+  'w-full min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-base sm:text-sm text-white outline-none focus:border-emerald-500 placeholder:text-slate-500 [color-scheme:dark]';
 
 function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: React.ReactNode }) {
   return (
@@ -38,6 +38,8 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
     residenceCountry: kyc.residenceCountry || '',
     address: kyc.address || '',
     phone: kyc.phone || '',
+    email: kyc.email || kyc.signInEmail || '',
+    nationality: kyc.nationality || '',
     note: '',
   });
   const [files, setFiles] = useState<FileKind[]>(kyc.files);
@@ -65,6 +67,7 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
     const e: Record<string, string> = {};
     if (n === 0) {
       if (!form.country) e.country = L('کشور را انتخاب کنید', 'Choose the country');
+      if (!form.nationality) e.nationality = L('تابعیت را انتخاب کنید', 'Choose your nationality');
       if ((form.fullName.match(/\p{L}/gu) || []).length < 3 || /\d/.test(latinDigits(form.fullName))) e.fullName = L('نام کامل را مثل مدرک بنویسید', 'Write your full name as it is on the document');
       if (!/^[\p{L}\p{N} ./-]{3,60}$/u.test(form.idNumber.trim()) || !/\d/.test(latinDigits(form.idNumber))) e.idNumber = L('شماره مدرک را بررسی کنید', 'Check the document number');
       if (!form.birthDate || form.birthDate < '1900-01-01') e.birthDate = L('تاریخ تولد را بنویسید', 'Enter your birth date');
@@ -79,6 +82,7 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
       if (form.address.trim().length < 8) e.address = L('آدرس کامل را بنویسید', 'Write your full address');
       if (!/^\+[1-9]\d{7,14}$/.test(latinDigits(form.phone).replace(/[\s().-]/g, '').replace(/^00/, '+'))) e.phone = L('با کد کشور بنویسید، مثل +14155550123', 'Include the country code, like +14155550123');
     }
+    if (n === 3 && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>".]{2,}$/.test(form.email.trim())) e.email = L('ایمیل را بررسی کنید', 'Check the email address');
     return e;
   };
 
@@ -137,8 +141,8 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
     }
   };
 
-  const titles = [L('مدرک شما', 'Your document'), L('عکس مدرک', 'Photos'), L('ویدیوی سلفی', 'Selfie video'), L('آدرس و ارسال', 'Address and send')];
-  const countrySelect = (k: 'country' | 'residenceCountry') => (
+  const titles = [L('مدرک شما', 'Your document'), L('عکس مدرک', 'Photos'), L('ویدیوی سلفی', 'Selfie video'), L('تماس و آدرس', 'Contact and address')];
+  const countrySelect = (k: 'country' | 'residenceCountry' | 'nationality') => (
     <select className={input} value={form[k]} onChange={set(k)}>
       <option value="">{L('انتخاب کنید', 'Choose')}</option>
       {countries.map((c) => (
@@ -177,7 +181,10 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
             <p className="text-[11px] leading-5 text-slate-500">
               {L('پاسپورت ندارید یا ختم شده؟ هر مدرک رسمی دیگر که عکس و نام شما را دارد انتخاب کنید و در مرحله آخر دلیل را بنویسید.', 'No passport, or it has expired? Choose any other official document with your photo and name, and tell us why in the last step.')}
             </p>
-            <Field label={L('کشور صادرکننده مدرک', 'Country that issued it')} error={errors.country}>{countrySelect('country')}</Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={L('کشور صادرکننده مدرک', 'Country that issued it')} error={errors.country}>{countrySelect('country')}</Field>
+              <Field label={L('تابعیت', 'Nationality')} error={errors.nationality}>{countrySelect('nationality')}</Field>
+            </div>
             <Field label={L('نام کامل، دقیقاً مثل مدرک', 'Full name, exactly as on the document')} error={errors.fullName}>
               <input className={input} value={form.fullName} onChange={set('fullName')} maxLength={120} autoComplete="name" />
             </Field>
@@ -239,6 +246,9 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
             </Field>
             <Field label={L('شماره موبایل با کد کشور', 'Mobile number with country code')} error={errors.phone}>
               <input className={input} dir="ltr" type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} maxLength={24} placeholder="+14155550123" autoComplete="tel" />
+            </Field>
+            <Field label={L('ایمیل', 'Email')} error={errors.email}>
+              <input className={input} dir="ltr" type="email" inputMode="email" value={form.email} onChange={set('email')} maxLength={254} autoComplete="email" />
             </Field>
             <Field label={L('یادداشت برای بررسی‌کننده (اختیاری)', 'Note for the reviewer (optional)')}>
               <textarea className={`${input} min-h-16`} value={form.note} onChange={set('note')} maxLength={300} placeholder={L('مثلاً: پاسپورتم ختم شده و مهاجر هستم', 'For example: my passport has expired and I am a refugee')} />

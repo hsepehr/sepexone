@@ -79,8 +79,8 @@ export function KycCard() {
         s !== 'verified' && s !== 'expired' && (
           <p className="text-xs leading-5 text-slate-400">
             {L(
-              'لازم نیست. مثل دیفای بدون احراز هویت معامله، واریز و برداشت می‌کنید. فقط اگر روزی صرافی برای حساب شما لازم دانست، از شما خواسته می‌شود.',
-              'Not needed. Like DeFi, you trade, deposit and withdraw without it. You are only asked if the exchange ever needs it for your account.',
+              'برای معامله و واریز لازم نیست. برای برداشت‌های بزرگ‌تر، P2P، یا وقتی صرافی از شما بخواهد لازم است. حدود ۳ دقیقه وقت می‌گیرد.',
+              'Not needed to trade or deposit. You need it for larger withdrawals, for P2P, or when the exchange asks you. It takes about 3 minutes.',
             )}
           </p>
         )

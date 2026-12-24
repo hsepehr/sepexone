@@ -47,6 +47,10 @@ export interface KycView {
   residenceCountry?: string | null;
   address?: string | null;
   phone?: string | null;
+  email?: string | null;
+  nationality?: string | null;
+  /** The confirmed address they sign in with. */
+  signInEmail?: string | null;
   submittedAt?: string | null;
   reviewNote?: string | null;
   /** False until the server's private file storage is set up. */

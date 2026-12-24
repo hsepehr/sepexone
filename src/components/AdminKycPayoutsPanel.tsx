@@ -18,6 +18,9 @@ interface KycRecord {
   residenceCountry: string | null;
   address: string | null;
   phone: string | null;
+  email: string | null;
+  emailVerified: boolean;
+  nationality: string | null;
   contact: string | null;
   userNote: string | null;
   verifiedUntil: string | null;
@@ -266,6 +269,8 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                       [L('ختم اعتبار', 'Expires'), r.idExpiry],
                       [L('تاریخ تولد', 'Born'), r.birthDate],
                       [L('موبایل', 'Mobile'), r.phone || r.contact],
+                      [L('ایمیل', 'Email'), r.email && `${r.email}${r.emailVerified ? ' ✓' : ''}`],
+                      [L('تابعیت', 'Nationality'), countryLabel(r.nationality, fa)],
                       [L('آدرس', 'Address'), r.address && `${r.address}, ${countryLabel(r.residenceCountry, fa)}`],
                       [L('تأیید معتبر تا', 'Verified until'), r.verifiedUntil],
                       [L('فرستاده از', 'Sent from'), r.submittedVia === 'telegram' ? L('تلگرام', 'Telegram') : r.submittedVia ? L('وب', 'Web') : null],
@@ -304,9 +309,9 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                       value={notes[r.uid] || ''}
                       onChange={(e) => setNotes({ ...notes, [r.uid]: e.target.value })}
                     />
-                    <label className="flex items-center gap-2 text-slate-400">
+                    <label className="flex items-center gap-2 whitespace-nowrap text-slate-400">
                       {L('معتبر تا', 'Valid until')}
-                      <input type="date" dir="ltr" className={`${input} w-36`} max={r.idExpiry || undefined} value={until[r.uid] ?? r.idExpiry ?? ''} onChange={(e) => setUntil({ ...until, [r.uid]: e.target.value })} />
+                      <input type="date" dir="ltr" className={`${input} w-36 [color-scheme:dark]`} max={r.idExpiry || undefined} value={until[r.uid] ?? r.idExpiry ?? ''} onChange={(e) => setUntil({ ...until, [r.uid]: e.target.value })} />
                     </label>
                     <button type="button" disabled={busy} onClick={() => call('/api/admin/kyc/review', { uid: r.uid, decision: 'verified', note: notes[r.uid] || null, validUntil: until[r.uid] || null }, L('تأیید شد.', 'Verified.'))} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
                       {L('تأیید', 'Verify')}

@@ -9,6 +9,9 @@ ALTER TABLE user_kyc
   ADD COLUMN residence_country text CHECK (residence_country IS NULL OR length(residence_country) = 2),
   ADD COLUMN address           text CHECK (address IS NULL OR length(address) <= 300),
   ADD COLUMN phone             text CHECK (phone IS NULL OR length(phone) <= 20),
+  ADD COLUMN email             text CHECK (email IS NULL OR length(email) <= 254),
+  ADD COLUMN email_verified    boolean NOT NULL DEFAULT false,   -- the address the person signs in with (confirmed by Google)
+  ADD COLUMN nationality       text CHECK (nationality IS NULL OR length(nationality) = 2),
   ADD COLUMN id_expiry         date,
   ADD COLUMN submission        uuid,                    -- the files of the last submission; NULL = sent before this version
   ADD COLUMN submitted_via     text CHECK (submitted_via IS NULL OR submitted_via IN ('web', 'telegram')),

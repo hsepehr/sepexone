@@ -12,8 +12,8 @@ import { isKycReady, KycError, limitUploads, saveDraftFile, withUploadSlot, type
 import { check, getKyc, ID_TYPES, myKyc, neededFiles, submitKyc, userView, type IdType } from './kyc.ts';
 
 type Lang = 'fa' | 'en';
-type Step = 'idType' | 'country' | 'fullName' | 'idNumber' | 'birthDate' | 'idExpiry' | 'id_front' | 'id_back' | 'selfie' | 'residenceCountry' | 'address' | 'phone' | 'note' | 'confirm';
-const ORDER: Step[] = ['idType', 'country', 'fullName', 'idNumber', 'birthDate', 'idExpiry', 'id_front', 'id_back', 'selfie', 'residenceCountry', 'address', 'phone', 'note', 'confirm'];
+type Step = 'idType' | 'country' | 'nationality' | 'fullName' | 'idNumber' | 'birthDate' | 'idExpiry' | 'id_front' | 'id_back' | 'selfie' | 'residenceCountry' | 'address' | 'phone' | 'email' | 'note' | 'confirm';
+const ORDER: Step[] = ['idType', 'country', 'nationality', 'fullName', 'idNumber', 'birthDate', 'idExpiry', 'id_front', 'id_back', 'selfie', 'residenceCountry', 'address', 'phone', 'email', 'note', 'confirm'];
 type Data = Partial<Record<Step, string | null>>;
 interface Session {
   lang: Lang;
@@ -51,7 +51,8 @@ export interface BotDeps {
   pool?: pg.Pool;
 }
 
-const MAX_VIDEO_SECONDS = 30;
+const VIDEO_SECONDS = 15;
+const MAX_VIDEO_SECONDS = 20; // a little room for people who stop late
 const siteUrl = () => (process.env.APP_URL || '').trim().replace(/\/+$/, '');
 
 export const TYPE_NAMES: Record<IdType, { fa: string; en: string }> = {
@@ -66,6 +67,7 @@ export const TYPE_NAMES: Record<IdType, { fa: string; en: string }> = {
 const QUESTIONS: Record<Exclude<Step, 'confirm' | 'selfie' | 'id_front'>, { fa: string; en: string }> = {
   idType: { fa: 'کدام مدرک را دارید؟', en: 'Which document do you have?' },
   country: { fa: 'کدام کشور این مدرک را داده است؟ نام کشور را بنویسید.', en: 'Which country issued it? Write the name of the country.' },
+  nationality: { fa: 'تابعیت شما چیست؟ نام کشور را بنویسید.', en: 'What is your nationality? Write the name of the country.' },
   fullName: { fa: 'نام کامل خود را دقیقاً مثل مدرک بنویسید.', en: 'Write your full name exactly as it is on the document.' },
   idNumber: { fa: 'شماره مدرک را بنویسید. بعد از ذخیره، پیام شما از چت پاک می‌شود.', en: 'Write the document number. Your message is deleted from this chat once it is saved.' },
   birthDate: { fa: 'تاریخ تولد به میلادی، سال-ماه-روز. مثال: 1995-07-24', en: 'Your birth date as year-month-day. Example: 1995-07-24' },
@@ -73,6 +75,7 @@ const QUESTIONS: Record<Exclude<Step, 'confirm' | 'selfie' | 'id_front'>, { fa: 
   id_back: { fa: 'حالا عکس پشت همان مدرک را بفرستید.', en: 'Now send a photo of the back of the same document.' },
   residenceCountry: { fa: 'در کدام کشور زندگی می‌کنید؟ نام کشور را بنویسید.', en: 'Which country do you live in? Write the name of the country.' },
   address: { fa: 'آدرس محل زندگی: کوچه، خانه، شهر، ولایت.', en: 'Your home address: street, house, city, region.' },
+  email: { fa: 'ایمیل شما؟', en: 'Your email address?' },
   note: { fa: 'چیزی هست که بررسی‌کننده باید بداند؟ مثلاً چرا پاسپورت ندارید. اگر نیست، رد شوید.', en: 'Anything the reviewer should know? For example, why you have no passport. If not, skip.' },
   phone: { fa: 'شماره موبایل با کد کشور. مثال: +14155550123', en: 'Your mobile number with the country code. Example: +14155550123' },
 };
@@ -85,10 +88,11 @@ const WRONG: Partial<Record<Step, { fa: string; en: string }>> = {
   idExpiry: { fa: 'تاریخ درست نیست، یا مدرک ختم شده است. اگر ختم شده، با /kyc مدرک رسمی دیگری بفرستید. به میلادی بنویسید، مثل 2030-01-31', en: 'That date is not right, or the document has expired. If it has expired, type /kyc and use another official document. Write it like 2030-01-31' },
   id_front: { fa: 'لطفاً یک عکس بفرستید (JPG یا PNG).', en: 'Please send a photo (JPG or PNG).' },
   id_back: { fa: 'لطفاً یک عکس بفرستید (JPG یا PNG).', en: 'Please send a photo (JPG or PNG).' },
-  selfie: { fa: `لطفاً یک ویدیوی سلفی بفرستید: حداکثر ${MAX_VIDEO_SECONDS} ثانیه و ۲۰ مگابایت.`, en: `Please send a selfie video: at most ${MAX_VIDEO_SECONDS} seconds and 20 MB.` },
+  selfie: { fa: `لطفاً یک ویدیوی سلفی بفرستید: حداکثر ${VIDEO_SECONDS} ثانیه و ۲۰ مگابایت.`, en: `Please send a selfie video: at most ${VIDEO_SECONDS} seconds and 20 MB.` },
   note: { fa: 'حداکثر ۳۰۰ حرف بنویسید.', en: 'Please write at most 300 characters.' },
   address: { fa: 'آدرس کامل را بنویسید.', en: 'Please write the full address.' },
   phone: { fa: 'شماره درست نیست. با کد کشور بنویسید، مثل +14155550123', en: 'That number is not right. Write it with the country code, like +14155550123' },
+  email: { fa: 'این ایمیل درست نیست. دوباره بنویسید.', en: 'That email address is not right. Please write it again.' },
   confirm: { fa: 'یکی از دکمه‌ها را بزنید.', en: 'Please tap one of the buttons.' },
 };
 
@@ -141,6 +145,10 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
     if (step === 'idExpiry' && s.data.idType !== 'passport') {
       return say(L(QUESTIONS.idExpiry), [[{ text: L({ fa: 'تاریخ ختم ندارد', en: 'It has no expiry date' }), callback_data: 'noexpiry' }]]);
     }
+    if (step === 'nationality' && s.data.country) {
+      const c = countryInfo(s.data.country);
+      if (c) return say(L(QUESTIONS.nationality), [[{ text: `${c.flag} ${s.lang === 'fa' ? c.nameFa : c.name}`, callback_data: `country:${c.code}` }]]);
+    }
     if (step === 'note') return say(L(QUESTIONS.note), [[{ text: L({ fa: 'رد شدن', en: 'Skip' }), callback_data: 'nonote' }]]);
     if (step === 'id_front') {
       const passport = s.data.idType === 'passport';
@@ -155,8 +163,8 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
       const code = (await myKyc(uid, pool)).selfieCode;
       return say(
         L({
-          fa: `یک ویدیوی سلفی کوتاه بگیرید (حدود ۱۰ ثانیه). مدرک را کنار صورت بگیرید و نام کامل و این عدد را بلند بگویید:\n\n${code}`,
-          en: `Record a short selfie video (about 10 seconds). Hold the document next to your face and clearly say your full name and these digits:\n\n${code}`,
+          fa: `یک ویدیوی سلفی بگیرید (حداکثر ۱۵ ثانیه). مدرک را کنار صورت بگیرید و نام کامل و این عدد را بلند بگویید:\n\n${code}`,
+          en: `Record a short selfie video (up to 15 seconds). Hold the document next to your face and clearly say your full name and these digits:\n\n${code}`,
         }),
       );
     }
@@ -169,6 +177,8 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
         `${L({ fa: 'تولد', en: 'Born' })}: ${d.birthDate}`,
         `${L({ fa: 'آدرس', en: 'Address' })}: ${d.address}, ${country(d.residenceCountry)}`,
         `${L({ fa: 'موبایل', en: 'Mobile' })}: ${d.phone}`,
+        `${L({ fa: 'ایمیل', en: 'Email' })}: ${d.email}`,
+        `${L({ fa: 'تابعیت', en: 'Nationality' })}: ${country(d.nationality)}`,
         ...(d.note ? [`${L({ fa: 'یادداشت', en: 'Note' })}: ${d.note}`] : []),
       ];
       return say(`${L({ fa: 'همه چیز آماده است. لطفاً بررسی کنید:', en: 'Everything is ready. Please check:' })}\n\n${lines.join('\n')}`, [
@@ -234,7 +244,7 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
     else if (action === 'type' && s.step === 'idType' && (ID_TYPES as readonly string[]).includes(value)) {
       s.data.idType = value;
       await next();
-    } else if (action === 'country' && (s.step === 'country' || s.step === 'residenceCountry') && countryInfo(value)) {
+    } else if (action === 'country' && (s.step === 'country' || s.step === 'nationality' || s.step === 'residenceCountry') && countryInfo(value)) {
       s.data[s.step] = value;
       await next();
     } else if (action === 'noexpiry' && s.step === 'idExpiry' && s.data.idType !== 'passport') {
@@ -309,7 +319,7 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
 
   /* ---------------- written answers ---------------- */
   if (!input) return void (await wrong());
-  if (s.step === 'country' || s.step === 'residenceCountry') {
+  if (s.step === 'country' || s.step === 'nationality' || s.step === 'residenceCountry') {
     const code = matchCountry(input);
     if (code) {
       s.data[s.step] = code;

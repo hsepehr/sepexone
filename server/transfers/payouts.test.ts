@@ -53,7 +53,7 @@ async function fund(uid: string, asset: string, amount: bigint) {
 process.env.KYC_FILE_KEY = 'ab'.repeat(32);
 process.env.KYC_LOCAL_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'kyc-'));
 delete process.env.KYC_BUCKET;
-const DETAILS = { fullName: 'Ahmad Khan', country: 'AF', idType: 'passport', idNumber: 'P123456', birthDate: '1990-01-02', idExpiry: '2090-01-01', residenceCountry: 'AF', address: 'Street 4, Kabul', phone: '+93700000001' };
+const DETAILS = { fullName: 'Ahmad Khan', country: 'AF', idType: 'passport', idNumber: 'P123456', birthDate: '1990-01-02', idExpiry: '2090-01-01', residenceCountry: 'AF', address: 'Street 4, Kabul', phone: '+93700000001', email: 'a@example.org', nationality: 'AF' };
 /** Uploads the files a passport needs, then sends the request. */
 async function sendKyc(uid: string, more: Record<string, unknown> = {}) {
   await saveDraftFile(uid, 'id_front', Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(40)]), 'web', pool);

@@ -36,6 +36,9 @@ export interface KycRow {
   residence_country: string | null;
   address: string | null;
   phone: string | null;
+  email: string | null;
+  email_verified: boolean;
+  nationality: string | null;
   contact: string | null;
   submission: string | null;
   submitted_via: Via | null;
@@ -65,7 +68,7 @@ export interface Identity {
 export const RENEW_DAYS = 60;
 
 const COLS = `uid, status, required, required_reason, full_name, country, id_type, id_number, to_char(id_expiry, 'YYYY-MM-DD') AS id_expiry,
-  to_char(birth_date, 'YYYY-MM-DD') AS birth_date, residence_country, address, phone, contact, submission, submitted_via, user_note,
+  to_char(birth_date, 'YYYY-MM-DD') AS birth_date, residence_country, address, phone, email, email_verified, nationality, contact, submission, submitted_via, user_note,
   verified_at, to_char(verified_until, 'YYYY-MM-DD') AS verified_until, verified_submission, submitted_at, review_note, reviewed_by, reviewed_at, updated_at`;
 
 export const KYC_ENDED_MESSAGE =
@@ -146,6 +149,8 @@ export function userView(k: KycRow | null) {
     residenceCountry: k.residence_country,
     address: k.address,
     phone: k.phone,
+    email: k.email,
+    nationality: k.nationality,
     submittedAt: k.submitted_at,
     reviewNote: k.review_note,
     reviewedAt: k.reviewed_at,
@@ -193,6 +198,12 @@ export const check = {
     return s;
   },
   country: (v: unknown) => countryCode(v, 'country that issued the document'),
+  nationality: (v: unknown) => countryCode(v, 'nationality'),
+  email(v: unknown) {
+    const s = String(v ?? '').trim().toLowerCase();
+    if (s.length > 254 || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>".]{2,}$/.test(s)) throw new KycError(400, 'Check the email address');
+    return s;
+  },
   residenceCountry: (v: unknown) => countryCode(v, 'country where you live'),
   idType(v: unknown) {
     if (!(ID_TYPES as readonly unknown[]).includes(v)) throw new KycError(400, 'Choose the ID type');
@@ -246,9 +257,10 @@ export async function myKyc(uid: string, pool: pg.Pool = getPool()) {
 
 /**
  * The user sends (or re-sends) their request. The files were uploaded before (saveDraftFile).
+ * signInEmail: the confirmed address of the account, so the reviewer can tell it from one that was only typed.
  * A request under review cannot be changed, and a valid verification only shortly before it ends.
  */
-export async function submitKyc(uid: string, input: Record<string, unknown>, via: Via = 'web', pool: pg.Pool = getPool()) {
+export async function submitKyc(uid: string, input: Record<string, unknown>, via: Via = 'web', pool: pg.Pool = getPool(), signInEmail: string | null = null) {
   const v = {
     fullName: check.fullName(input.fullName),
     idType: check.idType(input.idType),
@@ -259,6 +271,8 @@ export async function submitKyc(uid: string, input: Record<string, unknown>, via
     residence: check.residenceCountry(input.residenceCountry),
     address: check.address(input.address),
     phone: check.phone(input.phone),
+    email: check.email(input.email),
+    nationality: check.nationality(input.nationality),
     note: check.note(input.note),
   };
   if (!v.idExpiry && v.idType === 'passport') throw new KycError(400, 'Write the expiry date of your passport');
@@ -288,14 +302,15 @@ export async function submitKyc(uid: string, input: Record<string, unknown>, via
     await client.query('UPDATE kyc_files SET submission = $2 WHERE id = ANY($1::uuid[])', [used, submission]);
     await client.query(
       `INSERT INTO user_kyc (uid, status, full_name, country, id_type, id_number, id_expiry, birth_date, residence_country, address, phone,
-                             submission, submitted_via, user_note, submitted_at, updated_by)
-       VALUES ($1, 'submitted', $2, $3, $4, $5, $6::date, $7::date, $8, $9, $10, $11, $12, $14, now(), $13)
+                             submission, submitted_via, user_note, email, email_verified, nationality, submitted_at, updated_by)
+       VALUES ($1, 'submitted', $2, $3, $4, $5, $6::date, $7::date, $8, $9, $10, $11, $12, $14, $15, $16, $17, now(), $13)
        ON CONFLICT (uid) DO UPDATE SET status = 'submitted', full_name = EXCLUDED.full_name, country = EXCLUDED.country,
          id_type = EXCLUDED.id_type, id_number = EXCLUDED.id_number, id_expiry = EXCLUDED.id_expiry, birth_date = EXCLUDED.birth_date,
          residence_country = EXCLUDED.residence_country, address = EXCLUDED.address, phone = EXCLUDED.phone, contact = NULL,
-         submission = EXCLUDED.submission, submitted_via = EXCLUDED.submitted_via, user_note = EXCLUDED.user_note, submitted_at = now(),
+         submission = EXCLUDED.submission, submitted_via = EXCLUDED.submitted_via, user_note = EXCLUDED.user_note, email = EXCLUDED.email,
+         email_verified = EXCLUDED.email_verified, nationality = EXCLUDED.nationality, submitted_at = now(),
          review_note = NULL, reviewed_by = NULL, reviewed_at = NULL, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-      [uid, v.fullName, v.country, v.idType, v.idNumber, v.idExpiry, v.birthDate, v.residence, v.address, v.phone, submission, via, `user:${uid}`, v.note],
+      [uid, v.fullName, v.country, v.idType, v.idNumber, v.idExpiry, v.birthDate, v.residence, v.address, v.phone, submission, via, `user:${uid}`, v.note, v.email, v.email === signInEmail?.toLowerCase(), v.nationality],
     );
     await client.query('COMMIT');
   } catch (e) {

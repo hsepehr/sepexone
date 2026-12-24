@@ -24,6 +24,9 @@ const adminView = (k: KycRow & Partial<AdminKycRow>) => ({
   residenceCountry: k.residence_country,
   address: k.address,
   phone: k.phone,
+  email: k.email,
+  emailVerified: k.email_verified,
+  nationality: k.nationality,
   contact: k.contact,
   submittedVia: k.submitted_via,
   userNote: k.user_note,
@@ -76,7 +79,7 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
       const user = await requireUser(req, deps);
       const [kyc, bot, tgId] = await Promise.all([myKyc(user.uid), quickBotStatus(), telegramOf(user.uid).catch(() => null)]);
       res.setHeader('Cache-Control', 'private, no-store');
-      res.json({ kyc: { ...kyc, bot: bot?.connected ? bot.username : null, telegramLinked: Boolean(tgId) } });
+      res.json({ kyc: { ...kyc, bot: bot?.connected ? bot.username : null, telegramLinked: Boolean(tgId), signInEmail: user.email_verified ? user.email : null } });
     } catch (err) {
       fail(res, err, 'Could not load verification');
     }
@@ -86,7 +89,7 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
     try {
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
-      const kyc = await submitKyc(user.uid, req.body || {});
+      const kyc = await submitKyc(user.uid, req.body || {}, 'web', getPool(), user.email_verified ? user.email : null);
       await onSubmitted();
       res.json({ kyc });
     } catch (err) {

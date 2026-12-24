@@ -41,6 +41,8 @@ const DETAILS = {
   residenceCountry: 'PT',
   address: 'Rua Augusta 10, Lisboa',
   phone: '00351 912 345 678',
+  email: 'Maria@Example.org',
+  nationality: 'BR',
 };
 const stored = () => fs.readdirSync(dir).length;
 const status = (p: Promise<unknown>, code: number, re?: RegExp) =>
@@ -131,6 +133,7 @@ describe('submission and review', () => {
     const v = await submitKyc('u1', { ...DETAILS, idType: 'passport', idExpiry: '2090-01-01' }, 'web', pool);
     assert.equal(v.status, 'submitted');
     assert.equal(v.selfieCode, null);
+    assert.equal((await getKyc('u1', pool))!.email_verified, false, 'an address that was only typed');
   });
   test('replacing a photo deletes the old one', async () => {
     const n = stored();
@@ -228,6 +231,7 @@ describe('submission and review', () => {
     await is('verified');
     assert.equal((await identityOf(pool, 'r1')).verifiedUntil, day(365));
     assert.equal((await pool.query("SELECT 1 FROM kyc_files WHERE uid = 'r1'")).rowCount, 3, 'only the accepted files are kept');
+    await setRequired('r1', true, 'Large sum', 'boss', pool);
     await setEnd(day(-1));
     await is('expired');
     assert.equal((await myKyc('r1', pool)).canSend, true);
@@ -236,7 +240,8 @@ describe('submission and review', () => {
   });
   test('an admin cannot make a verification outlive the document', async () => {
     await upload('r2');
-    await submitKyc('r2', { ...DETAILS, idExpiry: '2090-01-01' }, 'web', pool);
+    await submitKyc('r2', { ...DETAILS, idExpiry: '2090-01-01' }, 'web', pool, 'maria@example.org');
+    assert.equal((await getKyc('r2', pool))!.email_verified, true, 'the address they sign in with');
     await reviewKyc('r2', 'verified', null, 'boss', pool, '2095-01-01');
     assert.equal((await identityOf(pool, 'r2')).verifiedUntil, '2090-01-01');
   });
@@ -291,6 +296,7 @@ describe('Telegram bot', () => {
     await send(7, { text: 'united' });
     assert.match(last(), /Which one/);
     await tap(7, 'country:GB');
+    await tap(7, 'country:GB'); // nationality, offered as a button
     await send(7, { text: 'John Smith' });
     await send(7, { text: 'nothing' });
     assert.equal(await step(7), 'idNumber', 'a wrong answer does not move on');
@@ -313,12 +319,15 @@ describe('Telegram bot', () => {
     await send(7, { text: 'Portugal' });
     await send(7, { text: 'Rua Augusta 10, Lisboa' });
     await send(7, { text: '+351 912 345 678' });
+    await send(7, { text: 'not an email' });
+    assert.equal(await step(7), 'email');
+    await send(7, { text: 'john@example.org' });
     await tap(7, 'nonote');
     assert.match(last(), /John Smith/);
     assert.ok(!last().includes('998877'), 'the summary hides the number');
     await tap(7, 'send');
     const k = (await getKyc('tg_7', pool))!;
-    assert.deepEqual([k.status, k.submitted_via, k.country, k.id_number], ['submitted', 'telegram', 'GB', 'X 998877']);
+    assert.deepEqual([k.status, k.submitted_via, k.country, k.id_number, k.nationality, k.email, k.email_verified], ['submitted', 'telegram', 'GB', 'X 998877', 'GB', 'john@example.org', false]);
     assert.equal(notified, 1);
     const s = (await pool.query("SELECT step, data FROM kyc_bot_sessions WHERE tg_id = '7'")).rows[0];
     assert.deepEqual(s, { step: null, data: {} }, 'answers are not kept after sending');
