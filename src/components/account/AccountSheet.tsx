@@ -4,6 +4,7 @@ import { useTonConnectUI } from '@tonconnect/ui-react';
 import { useConnect, useDisconnect } from 'wagmi';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { openEvmWalletModal } from '../../providers/Web3Provider';
+import { LegalLinks } from '../../legal/LegalLinks';
 import { Avatar, EvmIcon, GoogleIcon, pick, shortAddr, TelegramIcon, TonIcon } from './AccountBits';
 
 /** Shared sign-in / wallet actions, used by the account sheet and the profile page. */
@@ -327,6 +328,7 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
               )}
             </span>
           </div>
+          <LegalLinks fa={language === 'fa'} />
         </div>
       </div>
     </div>
