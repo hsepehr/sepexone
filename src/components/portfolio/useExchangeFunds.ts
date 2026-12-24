@@ -26,6 +26,13 @@ export interface BscInfo {
   confirmations: number;
   assets: BscAssetInfo[];
 }
+export interface LinkedWallet {
+  address: string;
+  raw: string;
+  chain: string;
+  /** payouts to it are instant from this time on (24 h after it was linked) */
+  readyAt?: string;
+}
 export interface Withdrawal {
   id: string;
   asset: string;
@@ -83,7 +90,7 @@ export function useExchangeFunds() {
   const [depositUnavailable, setDepositUnavailable] = useState('');
   const [wdAssets, setWdAssets] = useState<AssetInfo[]>([]);
   const [balances, setBalances] = useState<BalanceRow[]>([]);
-  const [wallets, setWallets] = useState<Array<{ address: string; raw: string; chain: string }>>([]);
+  const [wallets, setWallets] = useState<LinkedWallet[]>([]);
   const [bscInfo, setBscInfo] = useState<BscInfo | null>(null);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [transferMe, setTransferMe] = useState<TransferMe | null>(null);
@@ -97,7 +104,7 @@ export function useExchangeFunds() {
       authedGet<{ address: string; assets: AssetInfo[] }>('/api/deposit/info'),
       authedGet<{ assets: AssetInfo[] }>('/api/withdrawal/config'),
       authedGet<{ balances: BalanceRow[] }>('/api/ledger/balances'),
-      authedGet<{ wallets: Array<{ address: string; raw: string; chain: string }> }>('/api/wallet/links'),
+      authedGet<{ wallets: LinkedWallet[] }>('/api/wallet/links'),
       authedGet<{ withdrawals: Withdrawal[] }>('/api/withdrawals'),
       authedGet<TransferMe>('/api/transfers/me'),
       authedGet<{ transfers: TransferRow[] }>('/api/transfers'),

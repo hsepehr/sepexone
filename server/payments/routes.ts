@@ -21,10 +21,11 @@ import {
   promoteDelayed,
   publicView,
   requestWithdrawal,
+  walletReadyAt,
   WithdrawalError,
   type WithdrawalRow,
 } from './withdrawals.ts';
-
+import { alertUser, heldWithdrawalText, newWalletText } from '../auth/securityAlerts.ts';
 
 export function fail(res: Response, err: unknown, fallback: string) {
   const status = (err as { status?: number }).status;
@@ -156,6 +157,8 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!ins.rowCount) {
         const owner = await getPool().query<{ uid: string }>(`SELECT uid FROM wallet_links WHERE chain = 'TON' AND address = $1`, [raw]);
         if (owner.rows[0]?.uid !== user.uid) throw new WithdrawalError(409, 'This wallet is already linked to another account');
+      } else {
+        await alertUser(user.uid, newWalletText('TON', result.address.toString({ bounceable: false, urlSafe: true })), deps);
       }
       // Deposits that arrived from this wallet before it was verified now belong to this user.
       const claimed = await claimUnmatchedDeposits(getPool(), user.uid, raw);
@@ -201,6 +204,8 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
           raw: w.address,
           address: w.chain === 'TON' ? Address.parseRaw(w.address).toString({ bounceable: false, urlSafe: true }) : w.address,
           verifiedAt: w.verified_at,
+          // payouts to it are instant from this time on
+          readyAt: walletReadyAt(w.verified_at),
         })),
       });
     } catch (err) {
@@ -335,7 +340,11 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         network: body.network === 'BSC' ? 'BSC' : 'TON',
       });
       if (w.status === 'approved') wakeSigner('withdrawal approved automatically');
-      res.json({ withdrawal: publicView(w) });
+      const view = publicView(w);
+      if (w.status === 'pending_delay') {
+        await alertUser(user.uid, heldWithdrawalText(String(body.amount).trim(), w.asset, view.toAddress, new Date(w.available_at)), deps);
+      }
+      res.json({ withdrawal: view });
     } catch (err) {
       fail(res, err, 'Could not create withdrawal');
     }

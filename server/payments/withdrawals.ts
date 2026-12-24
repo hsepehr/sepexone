@@ -2,7 +2,7 @@
  * Withdrawal requests and their lifecycle. Funds are locked in the ledger the moment a request
  * is accepted and leave the ledger only when the chain confirms the payout.
  *
- *   pending_delay --(24h, unverified destination)--> approved | review
+ *   pending_delay --(24h, unverified or newly linked destination)--> approved | review
  *   review --admin--> approved | rejected          approved --signer--> signing --> completed | failed
  *   failed --admin--> approved (retry) | rejected (refund) | completed (paid manually)
  */
@@ -20,6 +20,23 @@ export type Network = 'TON' | 'BSC';
 export const NETWORKS: Network[] = ['TON', 'BSC'];
 
 export const UNVERIFIED_DESTINATION_DELAY_HOURS = 24;
+/** A wallet pays out instantly only this long after it was linked: whoever gets into an account can link their own. */
+export const NEW_WALLET_DELAY_HOURS = 24;
+
+/** When a wallet linked at `verifiedAt` starts to receive instant payouts. */
+export const walletReadyAt = (verifiedAt: Date) => new Date(verifiedAt.getTime() + NEW_WALLET_DELAY_HOURS * 3600_000);
+
+/**
+ * Moves the wallets of one account to another (a Telegram-only account folded into a Google one). They count as
+ * newly linked there; otherwise an old wallet could be carried into someone else's account to skip the wait.
+ */
+export async function moveWalletLinks(fromUid: string, toUid: string, pool: pg.Pool = getPool()): Promise<Array<{ chain: string; address: string }>> {
+  const r = await pool.query<{ chain: string; address: string }>(
+    'UPDATE wallet_links SET uid = $1, verified_at = now() WHERE uid = $2 RETURNING chain, address',
+    [toUid, fromUid],
+  );
+  return r.rows;
+}
 
 export class WithdrawalError extends Error {
   status: number;
@@ -169,22 +186,25 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
         throw new WithdrawalError(400, 'Daily withdrawal limit reached for this asset');
       }
 
-      const verified = await c.query('SELECT 1 FROM wallet_links WHERE uid = $1 AND chain = $2 AND address = $3', [
+      const link = await c.query<{ verified_at: Date }>('SELECT verified_at FROM wallet_links WHERE uid = $1 AND chain = $2 AND address = $3', [
         input.uid,
         network,
         destRaw,
       ]);
-      const toVerified = Boolean(verified.rowCount);
+      const toVerified = Boolean(link.rowCount);
+      const availableAt = toVerified
+        ? walletReadyAt(link.rows[0].verified_at)
+        : new Date(Date.now() + UNVERIFIED_DESTINATION_DELAY_HOURS * 3600_000);
+      const wait = availableAt.getTime() > Date.now();
       const auto =
-        toVerified && (await autoApprovable(c, asset.code, amount - fee, amount, asset.auto_approve_max, asset.hot_daily_cap, network));
-      const status = !toVerified ? 'pending_delay' : auto ? 'approved' : 'review';
-      const availableAt = toVerified ? new Date() : new Date(Date.now() + UNVERIFIED_DESTINATION_DELAY_HOURS * 3600_000);
+        !wait && (await autoApprovable(c, asset.code, amount - fee, amount, asset.auto_approve_max, asset.hot_daily_cap, network));
+      const status = wait ? 'pending_delay' : auto ? 'approved' : 'review';
 
       const publicId = `W${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       const row = await c.query<WithdrawalRow>(
         `INSERT INTO withdrawals (public_id, uid, asset, amount, fee, net_amount, to_address, to_verified, status, available_at, auto_approved_at, network)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
-        [publicId, input.uid, asset.code, amount.toString(), fee.toString(), (amount - fee).toString(), destRaw, toVerified, status, availableAt,
+        [publicId, input.uid, asset.code, amount.toString(), fee.toString(), (amount - fee).toString(), destRaw, toVerified, status, wait ? availableAt : new Date(),
          status === 'approved' ? new Date() : null, network],
       );
       const w = row.rows[0];

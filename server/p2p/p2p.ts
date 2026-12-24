@@ -1851,7 +1851,7 @@ export async function flushTelegram(pool: pg.Pool = getPool(), send: (chatId: st
   return sent;
 }
 
-async function sendTelegram(chatId: string, text: string): Promise<boolean> {
+export async function sendTelegram(chatId: string, text: string): Promise<boolean> {
   const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
   if (!token) return false;
   const ctrl = new AbortController();

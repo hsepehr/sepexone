@@ -34,10 +34,12 @@ import {
   cancelWithdrawal,
   completeWithdrawal,
   parseAmount,
+  moveWalletLinks,
   promoteDelayed,
   requestWithdrawal,
   WithdrawalError,
 } from './withdrawals.ts';
+import { alertUser } from '../auth/securityAlerts.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -206,7 +208,7 @@ function tonTx(opts: { hash?: string; lt: bigint; source?: string | null; value:
 
 describe('deposits (plain transfers, no memo)', () => {
   async function link(uid: string, addr: Address) {
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ($1, 'TON', $2)`, [uid, addr.toRawString()]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ($1, 'TON', $2, now() - interval '2 days')`, [uid, addr.toRawString()]);
   }
 
   test('detection: plain transfers count; bounced, failed, external and op-coded messages do not', () => {
@@ -294,7 +296,7 @@ describe('withdrawals', () => {
   test('to a verified wallet within the auto limit: approved and funds locked', async () => {
     await fund('carol', 'GRAM', 50n * TON);
     const dest = randomAddress();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('carol', 'TON', $1)`, [dest.toRawString()]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('carol', 'TON', $1, now() - interval '2 days')`, [dest.toRawString()]);
     const w = await requestWithdrawal({ uid: 'carol', asset: 'GRAM', amount: '10', toAddress: dest.toString() }, pool);
     assert.equal(w.status, 'approved');
     assert.equal(BigInt(w.net_amount), 10n * TON - 50_000_000n);
@@ -312,6 +314,36 @@ describe('withdrawals', () => {
     assert.equal(await getBalance(userAccount('dan', 'GRAM'), pool), 20n * TON);
     await assert.rejects(cancelWithdrawal('dan', w.public_id, pool), WithdrawalError);
     await assert.rejects(cancelWithdrawal('someone_else', w.public_id, pool), WithdrawalError);
+    await healthy();
+  });
+
+  test('to a newly linked wallet: waits until 24h after linking, then pays automatically', async () => {
+    await fund('newbie', 'GRAM', 50n * TON);
+    const dest = randomAddress();
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('newbie', 'TON', $1, now() - interval '23 hours')`, [dest.toRawString()]);
+    const w = await requestWithdrawal({ uid: 'newbie', asset: 'GRAM', amount: '5', toAddress: dest.toString() }, pool);
+    assert.equal(w.status, 'pending_delay');
+    assert.equal(w.to_verified, true);
+    assert.equal(w.auto_approved_at, null);
+    const left = new Date(w.available_at).getTime() - Date.now();
+    assert.ok(left > 55 * 60_000 && left <= 60 * 60_000, 'one hour is left, not a new 24 hours');
+    assert.equal(await promoteDelayed(pool), 0, 'not before its time');
+    await pool.query(`UPDATE withdrawals SET available_at = now() - interval '1 minute' WHERE id = $1`, [w.id]);
+    assert.equal(await promoteDelayed(pool), 1);
+    // once the wallet is 24 hours old, payouts are instant
+    await pool.query(`UPDATE wallet_links SET verified_at = now() - interval '24 hours 1 second' WHERE uid = 'newbie'`);
+    assert.equal((await requestWithdrawal({ uid: 'newbie', asset: 'GRAM', amount: '5', toAddress: dest.toString() }, pool)).status, 'approved');
+    await healthy();
+  });
+
+  test('an old wallet moved in from another account counts as newly linked', async () => {
+    await fund('victim', 'GRAM', 50n * TON);
+    const dest = randomAddress();
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('tg_999', 'TON', $1, now() - interval '30 days')`, [dest.toRawString()]);
+    assert.deepEqual(await moveWalletLinks('tg_999', 'victim', pool), [{ chain: 'TON', address: dest.toRawString() }]);
+    const w = await requestWithdrawal({ uid: 'victim', asset: 'GRAM', amount: '5', toAddress: dest.toString() }, pool);
+    assert.equal(w.status, 'pending_delay');
+    await cancelWithdrawal('victim', w.public_id, pool);
     await healthy();
   });
 
@@ -378,7 +410,7 @@ const chain = {
 
 async function linked(uid: string) {
   const dest = randomAddress();
-  await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ($1, 'TON', $2)`, [uid, dest.toRawString()]);
+  await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ($1, 'TON', $2, now() - interval '2 days')`, [uid, dest.toRawString()]);
   return dest.toString();
 }
 
@@ -484,7 +516,7 @@ describe('signer', () => {
   test('signs one payout, persists it before broadcast, and settles the ledger on confirmation', async () => {
     await fund('ivy', 'GRAM', 30n * TON);
     const dest = randomAddress();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('ivy', 'TON', $1)`, [dest.toRawString()]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('ivy', 'TON', $1, now() - interval '2 days')`, [dest.toRawString()]);
     const w1 = await requestWithdrawal({ uid: 'ivy', asset: 'GRAM', amount: '10', toAddress: dest.toString() }, pool);
     const w2 = await requestWithdrawal({ uid: 'ivy', asset: 'GRAM', amount: '5', toAddress: dest.toString() }, pool);
 
@@ -537,7 +569,7 @@ describe('signer', () => {
   test('expired message with unchanged seqno is re-signed with the same seqno', async () => {
     await fund('jack', 'GRAM', 10n * TON);
     const dest = randomAddress();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('jack', 'TON', $1)`, [dest.toRawString()]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('jack', 'TON', $1, now() - interval '2 days')`, [dest.toRawString()]);
     await requestWithdrawal({ uid: 'jack', asset: 'GRAM', amount: '2', toAddress: dest.toString() }, pool);
     chain.seqno = 10;
     assert.equal(await signerTick({ pool, client, hot, log: () => {} }), 'signed');
@@ -553,7 +585,7 @@ describe('signer', () => {
   test('only one withdrawal can ever be in signing state (database index)', async () => {
     await fund('kim', 'GRAM', 10n * TON);
     const dest = randomAddress();
-    await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ('kim', 'TON', $1)`, [dest.toRawString()]);
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('kim', 'TON', $1, now() - interval '2 days')`, [dest.toRawString()]);
     const w = await requestWithdrawal({ uid: 'kim', asset: 'GRAM', amount: '2', toAddress: dest.toString() }, pool);
     await assert.rejects(pool.query(`UPDATE withdrawals SET status = 'signing' WHERE public_id = $1`, [w.public_id]), /duplicate key/);
   });
@@ -765,5 +797,33 @@ describe('waking the signer', () => {
     assert.equal(isSignerUrl('https://evil.example.com'), false);
     assert.equal(isSignerUrl('https://run.app.evil.com'), false);
     assert.equal(isSignerUrl('https://x.run.app/path'), false);
+  });
+});
+
+describe('security alerts', () => {
+  const deps = (links: Record<string, string>) =>
+    ({
+      getAdminFirestoreDb: () => ({
+        collection: () => ({
+          where: (_f: string, _op: string, uid: string) => ({
+            get: async () => ({ docs: Object.entries(links).filter(([, u]) => u === uid).map(([id]) => ({ id })) }),
+          }),
+        }),
+      }),
+    }) as unknown as Parameters<typeof alertUser>[2];
+
+  test('go to every Telegram of the account, and a failure never breaks the request', async () => {
+    const sent: string[] = [];
+    const send = async (chat: string) => {
+      sent.push(chat);
+      if (chat === '11') throw new Error('blocked the bot');
+      return true;
+    };
+    await alertUser('google1', 'x', deps({ '11': 'google1', '22': 'google1', '33': 'other' }), send);
+    assert.deepEqual(sent.sort(), ['11', '22']);
+    sent.length = 0;
+    await alertUser('tg_44', 'x', deps({}), send);
+    assert.deepEqual(sent, ['44']);
+    await alertUser('google1', 'x', { getAdminFirestoreDb: () => { throw new Error('down'); } } as never, send).catch(() => assert.fail('must not throw'));
   });
 });
