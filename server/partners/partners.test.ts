@@ -16,7 +16,7 @@ import {
   authenticateKey, CLAIM_DAYS, claimHeldTransfers, createPartnerProject, createPartnerTransfer, deliverWebhooks, expireHeldTransfers, getPartnerTransfer, listPartnerProjects, lookupAccount, MAX_WEBHOOK_ATTEMPTS,
   newApiKey, parseWebhookUrl, partnerInfo, rotatePartnerKey, testPartnerWebhook, updatePartnerProject, type PartnerProject,
 } from './partners.ts';
-import { acceptReturn, createReturn, expireReturns, getReturn, listReturnUsers, listUserReturns, rejectReturn, returnOptions, RETURNS_PER_DAY, setReturnLimit, setReturnUser } from './returns.ts';
+import { acceptReturn, createReturn, expireReturns, getReturn, listProjectReturns, listReturnUsers, listUserReturns, pickTelegramId, rejectReturn, returnOptions, RETURNS_PER_DAY, setReturnLimit, setReturnUser } from './returns.ts';
 import { registerPartnerRoutes } from './routes.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -355,6 +355,20 @@ describe('returns: from Sepex back to the project', () => {
     assert.deepEqual([await bal('tg_720000001'), await locked('tg_720000001'), await bal('proj')], [90n * USDT, 0n, before]);
     assert.equal((await listUserReturns('tg_720000001', 1, pool))[0].reason, 'no_answer');
     assert.equal((await returnOptions('tg_720000001', pool))[0].assets[0].leftToday, '40000000', 'refunded amounts do not use the limit');
+  });
+
+  test('the admin sees which Telegram id was asked for and why it failed', async () => {
+    const rows = await listProjectReturns(id, pool);
+    const r = rows.find((x) => x.reason === 'user_not_found')!;
+    assert.deepEqual([r.telegramId, r.status, r.amount, r.account], ['720000001', 'refunded', '5', await ensureAccountNo(pool, 'tg_720000001')]);
+    assert.deepEqual(await listProjectReturns('nope', pool), []);
+  });
+
+  test('several linked Telegram ids: the one the project already paid is used, never an unlinked one', async () => {
+    assert.equal(await pickTelegramId('google1', [], pool), null);
+    assert.equal(await pickTelegramId('google1', ['799000001'], pool), '799000001');
+    assert.equal(await pickTelegramId('google1', ['799000001', '700000002'], pool), '700000002');
+    assert.equal(await pickTelegramId('google1', ['799000001', '799000002'], pool), '799000001');
   });
 
   test('accept and refund at the same moment: only one wins', async () => {

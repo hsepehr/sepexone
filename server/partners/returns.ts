@@ -61,6 +61,7 @@ export type PartnerReturn = ReturnType<typeof view>;
 const userRow = (r: ReturnRow) => ({
   id: r.public_id,
   project: r.project_name,
+  telegramId: r.telegram_id,
   asset: r.asset,
   decimals: r.decimals,
   amount: r.amount,
@@ -104,6 +105,20 @@ export async function returnOptions(uid: string, pool: pg.Pool = getPool()) {
 export async function listUserReturns(uid: string, limit = 50, pool: pg.Pool = getPool()) {
   const r = await pool.query<ReturnRow>(`${SELECT} WHERE r.from_uid = $1 ORDER BY r.id DESC LIMIT $2`, [uid, limit]);
   return r.rows.map(userRow);
+}
+
+/**
+ * One Sepex account can have several linked Telegram ids. The project knows the one it already paid on Sepex, so that
+ * one is used; otherwise the first of `linked` (newest link first).
+ */
+export async function pickTelegramId(uid: string, linked: string[], pool: pg.Pool = getPool()): Promise<string | null> {
+  if (linked.length < 2) return linked[0] ?? null;
+  const r = await pool.query<{ id: string }>(
+    `SELECT recipient_value AS id FROM partner_transfers
+      WHERE to_uid = $1 AND recipient_type = 'telegram' AND status = 'completed' AND recipient_value = ANY($2) ORDER BY id DESC LIMIT 1`,
+    [uid, linked],
+  );
+  return r.rows[0]?.id ?? linked[0];
 }
 
 /** `telegramId` must come from the server's own record of a verified Telegram sign-in or link, never from the request. */
@@ -281,6 +296,16 @@ export async function setReturnUser(projectId: string, input: { account?: unknow
 export interface ReturnUser {
   account: string;
   name: string | null;
+}
+
+/** Admin: the latest returns of one project, with the Telegram id the project was asked for. */
+export async function listProjectReturns(projectId: string, pool: pg.Pool = getPool()) {
+  const r = await pool.query<ReturnRow & { account_no: string | null }>(
+    `SELECT x.*, (SELECT account_no FROM user_account_numbers WHERE uid = x.from_uid) AS account_no
+       FROM (${SELECT} WHERE r.project_id = $1 ORDER BY r.id DESC LIMIT 10) x`,
+    [projectId],
+  );
+  return r.rows.map((x) => ({ ...view(x), account: x.account_no }));
 }
 
 /** Admin: who is allowed, and who already received tokens from this project and could be (newest first). */

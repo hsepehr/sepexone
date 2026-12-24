@@ -96,7 +96,8 @@ your project in Sepex. Receiving tokens from your project does not allow a user 
    `{"returnId": "R...", "status": "pending", "asset": "PAISA", "amount": "250.5", "telegramId": "123456789", ...}`.
 2. Read it with your own key: `GET /returns/{returnId}`. Find your user by the `telegramId` **Telegram verified**.
 3. `POST /returns/{returnId}/accept` moves the tokens to your Sepex account. Or `POST /returns/{returnId}/reject` with
-   `{"reason": "user_not_found"}` gives them back to the user.
+   `{"reason": "user_not_found"}` gives them back to the user. Use `several_accounts` when
+   more than one of your accounts has this Telegram id.
 4. **Only after `"status": "accepted"`** credit your user, once per `returnId` (make it the unique id of your deposit).
 
 Repeating accept or reject is safe. The opposite decision answers `409` (`return_accepted` or `return_refunded`): follow the

@@ -18,7 +18,7 @@ import {
   updatePartnerProject,
   type PartnerProject,
 } from './partners.ts';
-import { acceptReturn, createReturn, getReturn, listReturnUsers, listUserReturns, rejectReturn, returnOptions, setReturnLimit, setReturnUser } from './returns.ts';
+import { acceptReturn, createReturn, getReturn, listProjectReturns, listReturnUsers, listUserReturns, pickTelegramId, rejectReturn, returnOptions, setReturnLimit, setReturnUser } from './returns.ts';
 
 /** Where a new user signs in with Telegram and receives what is held for them. */
 const signupUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '') || null;
@@ -34,12 +34,12 @@ function apiFail(res: Response, err: unknown) {
   res.status(500).json({ error: { code: 'internal', message: 'Temporary error. Retry with the same externalId.' } });
 }
 
-/** The Telegram id Telegram itself proved for this account: its own sign-in, or the newest link made on this server. */
+/** The Telegram id Telegram itself proved for this account: its own sign-in, or a link made on this server. */
 async function telegramIdOf(uid: string, deps: SecureRouteDeps): Promise<string | null> {
   if (uid.startsWith('tg_')) return uid.slice(3);
   const links = await deps.getAdminFirestoreDb().collection('telegram_links').where('uid', '==', uid).get();
   const at = (d: (typeof links.docs)[number]) => Number(d.get('linkedAt')?.toMillis?.() || 0);
-  return [...links.docs].sort((a, b) => at(b) - at(a))[0]?.id ?? null;
+  return pickTelegramId(uid, [...links.docs].sort((a, b) => at(b) - at(a)).map((d) => d.id));
 }
 
 export function registerPartnerRoutes(app: Express, deps: SecureRouteDeps): void {
@@ -132,7 +132,11 @@ export function registerPartnerRoutes(app: Express, deps: SecureRouteDeps): void
   app.get('/api/admin/partners', admin(async (_uid, _req, res) => void res.json({ projects: await listPartnerProjects() })));
   app.post('/api/admin/partners', admin(async (uid, req, res) => void res.json(await createPartnerProject(req.body || {}, uid, confirmSecret()))));
   app.post('/api/admin/partners/update', admin(async (uid, req, res) => void res.json({ projects: await updatePartnerProject(req.body || {}, uid) })));
-  app.get('/api/admin/partners/return-users', admin(async (_uid, req, res) => void res.json(await listReturnUsers(String(req.query.id ?? '')))));
+  app.get('/api/admin/partners/return-users', admin(async (_uid, req, res) => {
+    const id = String(req.query.id ?? '');
+    const [users, recent] = await Promise.all([listReturnUsers(id), listProjectReturns(id)]);
+    res.json({ ...users, recent });
+  }));
   app.post(
     '/api/admin/partners/return-users',
     admin(async (uid, req, res) => {
