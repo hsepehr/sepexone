@@ -152,7 +152,7 @@ export function sniffType(b: Buffer): string | null {
   return null;
 }
 
-function checkFile(kind: FileKind, data: Buffer): string {
+export function checkFile(kind: FileKind, data: Buffer): string {
   const mime = sniffType(data);
   if (kind === 'selfie') {
     if (!mime?.startsWith('video/')) throw new KycError(400, 'The selfie must be a video (MP4, MOV or WebM)');
@@ -232,9 +232,7 @@ export async function removeStored(ids: string[]) {
 export async function saveDraftFile(uid: string, kind: FileKind, data: Buffer, via: Via, pool: pg.Pool = getPool()) {
   if (!FILE_KINDS.includes(kind)) throw new KycError(400, 'Unknown file');
   const mime = checkFile(kind, data);
-  const { store, key } = need();
-  const id = crypto.randomUUID();
-  await store.put(id, encryptFile(data, id, key));
+  const id = await storeNew(data);
   const client = await pool.connect();
   let old: string[] = [];
   try {
@@ -269,6 +267,25 @@ export async function saveDraftFile(uid: string, kind: FileKind, data: Buffer, v
   }
   await removeStored(old);
   return { kind, mime, size: data.length };
+}
+
+/** Encrypts and stores a file under a new id. The caller writes its row, or removes it again. */
+export async function storeNew(data: Buffer): Promise<string> {
+  const { store, key } = need();
+  const id = crypto.randomUUID();
+  await store.put(id, encryptFile(data, id, key));
+  return id;
+}
+
+/** Deletes one stored file for good. Unlike removeStored, a failure is reported, so nobody is told it is gone when it is not. */
+export async function destroyStored(id: string) {
+  try {
+    await need().store.remove(id);
+  } catch (e) {
+    if (e instanceof KycError) throw e;
+    console.error('[kyc] could not delete stored file', id, e);
+    throw new KycError(502, 'The file could not be deleted from storage. Nothing was changed; please try again.');
+  }
 }
 
 export async function draftKinds(uid: string, pool: pg.Pool = getPool()): Promise<FileKind[]> {

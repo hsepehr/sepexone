@@ -13,6 +13,7 @@ import { AuthBridgeProvider, useAuthBridge } from './context/AuthBridgeContext';
 import { Web3Provider } from './providers/Web3Provider';
 import { FuturesLoading } from './components/futures/FuturesLoading';
 import type { NavSection } from './types/exchange';
+import { KycNotice } from './components/kyc/KycNotice';
 import { ReceivedTransfersNotice } from './components/ReceivedTransfersNotice';
 import { TelegramBrowserNotice } from './components/TelegramBrowserNotice';
 import { isTelegramMiniApp } from './lib/telegram';
@@ -79,6 +80,7 @@ function ExchangeShell() {
 
       <main className="flex-1">
         <ReceivedTransfersNotice onOpenWallet={() => setActiveSection('portfolio')} />
+        {activeSection !== 'profile' && <KycNotice onOpen={() => setActiveSection('profile')} />}
         {activeSection === 'swap' && <SwapView />}
         {activeSection === 'spot' && <SpotView />}
         {activeSection === 'futures' && isTelegramMiniApp() && <TelegramBrowserNotice section="futures" />}

@@ -42,6 +42,8 @@ export interface KycView {
   country?: string | null;
   idType?: string | null;
   idNumberEnd?: string | null;
+  /** In full only after a rejection, for the form. */
+  idNumber?: string | null;
   idExpiry?: string | null;
   birthDate?: string | null;
   residenceCountry?: string | null;
@@ -56,6 +58,10 @@ export interface KycView {
   /** False until the server's private file storage is set up. */
   ready: boolean;
   files: FileKind[];
+  /** After a rejection: only these files are wanted again. Null = the whole form. */
+  resend: FileKind[] | null;
+  /** Files of the rejected request that are used again unless they send new ones. */
+  kept: FileKind[];
   selfieCode: string | null;
   /** The bot's username when it can take documents too. */
   bot?: string | null;
@@ -74,12 +80,17 @@ export async function preparePhoto(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('photo'))), 'image/jpeg', 0.88));
 }
 
-export async function uploadKycFile(kind: FileKind, data: Blob): Promise<void> {
+export const uploadKycFile = (kind: FileKind, data: Blob) => sendFile(`/api/kyc/files/${kind}`, data);
+/** An admin puts in a file for the user; the reason is logged. */
+export const adminUploadKycFile = (uid: string, kind: FileKind, data: Blob, reason: string) =>
+  sendFile(`/api/admin/kyc/users/${encodeURIComponent(uid)}/files/${kind}`, data, { 'X-Reason': encodeURIComponent(reason) });
+
+async function sendFile(url: string, data: Blob, headers: Record<string, string> = {}): Promise<void> {
   const u = auth.currentUser;
   if (!u) throw new Error('Please sign in first.');
-  const res = await fetch(`/api/kyc/files/${kind}`, {
+  const res = await fetch(url, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${await u.getIdToken()}`, 'Content-Type': 'application/octet-stream' },
+    headers: { Authorization: `Bearer ${await u.getIdToken()}`, 'Content-Type': 'application/octet-stream', ...headers },
     body: data,
   });
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || `Upload failed (${res.status})`);
