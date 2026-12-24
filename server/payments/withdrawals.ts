@@ -3,6 +3,7 @@
  * is accepted and leave the ledger only when the chain confirms the payout.
  *
  *   pending_delay --(24h, unverified or newly linked destination)--> approved | review
+ *   (an account's first withdrawal never becomes `approved` by itself: a database trigger turns it into `review`)
  *   review --admin--> approved | rejected          approved --signer--> signing --> completed | failed
  *   failed --admin--> approved (retry) | rejected (refund) | completed (paid manually)
  */
@@ -15,6 +16,7 @@ import { loadAssets } from './deposits.ts';
 import { normalizeEvmAddress } from '../chain/bscClient.ts';
 import { loadBscListings, ownBscAddresses, toOnchain } from './bsc.ts';
 import { assertCanSendOut } from '../kyc/kyc.ts';
+import { kycCheck, KYC_WINDOW_DAYS, loadUsdPrices } from './withdrawalRules.ts';
 
 export type Network = 'TON' | 'BSC';
 export const NETWORKS: Network[] = ['TON', 'BSC'];
@@ -150,6 +152,7 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
   if (!NETWORKS.includes(network)) throw new WithdrawalError(400, 'Unknown network');
   const { raw: destRaw, ton: dest } = parseDestination(network, input.toAddress);
 
+  const prices = await loadUsdPrices(pool, input.uid, input.asset);
   try {
     return await withTx(pool, async (c) => {
       // Serialise all withdrawal requests of one user (daily cap must not be raced).
@@ -186,6 +189,16 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
         throw new WithdrawalError(400, 'Daily withdrawal limit reached for this asset');
       }
 
+      const kyc = await kycCheck(c, input.uid, asset.code, amount, prices);
+      if (kyc.result === 'kyc') {
+        throw new WithdrawalError(
+          403,
+          kyc.limitUsd > 0
+            ? `Withdrawals above $${kyc.limitUsd} in ${KYC_WINDOW_DAYS} days need identity verification. Please complete it in your profile.`
+            : 'Withdrawals need identity verification. Please complete it in your profile.',
+        );
+      }
+
       const link = await c.query<{ verified_at: Date }>('SELECT verified_at FROM wallet_links WHERE uid = $1 AND chain = $2 AND address = $3', [
         input.uid,
         network,
@@ -197,7 +210,7 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
         : new Date(Date.now() + UNVERIFIED_DESTINATION_DELAY_HOURS * 3600_000);
       const wait = availableAt.getTime() > Date.now();
       const auto =
-        !wait && (await autoApprovable(c, asset.code, amount - fee, amount, asset.auto_approve_max, asset.hot_daily_cap, network));
+        !wait && kyc.result === 'ok' && (await autoApprovable(c, asset.code, amount - fee, amount, asset.auto_approve_max, asset.hot_daily_cap, network));
       const status = wait ? 'pending_delay' : auto ? 'approved' : 'review';
 
       const publicId = `W${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -208,7 +221,7 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
          status === 'approved' ? new Date() : null, network],
       );
       const w = row.rows[0];
-      await addEvent(c, w.id, null, status, input.uid);
+      await addEvent(c, w.id, null, w.status, input.uid); // w.status: the first-withdrawal rule may have changed it
       await postTransactionInClient(c, {
         idempotencyKey: `wd_lock:${publicId}`,
         type: 'withdrawal_request',
@@ -331,8 +344,11 @@ export async function promoteDelayed(pool: pg.Pool = getPool()): Promise<number>
     for (const w of due.rows) {
       const auto = await autoApprovable(c, w.asset, BigInt(w.net_amount), BigInt(w.amount), w.auto_approve_max, w.hot_daily_cap, w.network);
       const next = auto ? 'approved' : 'review';
-      await c.query(`UPDATE withdrawals SET status = $2::text, auto_approved_at = CASE WHEN $2::text = 'approved' THEN now() END WHERE id = $1`, [w.id, next]);
-      await addEvent(c, w.id, 'pending_delay', next, 'system', 'security delay passed');
+      const saved = await c.query<{ status: string }>(
+        `UPDATE withdrawals SET status = $2::text, auto_approved_at = CASE WHEN $2::text = 'approved' THEN now() END WHERE id = $1 RETURNING status`,
+        [w.id, next],
+      );
+      await addEvent(c, w.id, 'pending_delay', saved.rows[0].status, 'system', 'security delay passed');
     }
     return due.rowCount || 0;
   });

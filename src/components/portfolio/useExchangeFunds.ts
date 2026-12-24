@@ -89,6 +89,8 @@ export function useExchangeFunds() {
   } | null>(null);
   const [depositUnavailable, setDepositUnavailable] = useState('');
   const [wdAssets, setWdAssets] = useState<AssetInfo[]>([]);
+  /** an admin checks this account's next withdrawal (its first one) */
+  const [needsApproval, setNeedsApproval] = useState(false);
   const [balances, setBalances] = useState<BalanceRow[]>([]);
   const [wallets, setWallets] = useState<LinkedWallet[]>([]);
   const [bscInfo, setBscInfo] = useState<BscInfo | null>(null);
@@ -102,7 +104,7 @@ export function useExchangeFunds() {
     if (!user) return;
     const [dep, cfg, bal, wl, wds, me, trs, bsc] = await Promise.all([
       authedGet<{ address: string; assets: AssetInfo[] }>('/api/deposit/info'),
-      authedGet<{ assets: AssetInfo[] }>('/api/withdrawal/config'),
+      authedGet<{ assets: AssetInfo[]; needsApproval?: boolean }>('/api/withdrawal/config'),
       authedGet<{ balances: BalanceRow[] }>('/api/ledger/balances'),
       authedGet<{ wallets: LinkedWallet[] }>('/api/wallet/links'),
       authedGet<{ withdrawals: Withdrawal[] }>('/api/withdrawals'),
@@ -116,7 +118,10 @@ export function useExchangeFunds() {
       setDepositInfo(dep.data);
       setDepositUnavailable('');
     }
-    if (cfg.ok) setWdAssets(cfg.data.assets || []);
+    if (cfg.ok) {
+      setWdAssets(cfg.data.assets || []);
+      setNeedsApproval(Boolean(cfg.data.needsApproval));
+    }
     if (bal.ok) setBalances(bal.data.balances || []);
     if (wl.ok) setWallets(wl.data.wallets || []);
     if (wds.ok) setWithdrawals(wds.data.withdrawals || []);
@@ -167,6 +172,7 @@ export function useExchangeFunds() {
     depositInfo,
     depositUnavailable,
     wdAssets,
+    needsApproval,
     balances,
     available,
     locked,

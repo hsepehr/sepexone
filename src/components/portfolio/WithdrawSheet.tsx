@@ -25,6 +25,13 @@ export function WithdrawSheet({
   const L = (f: string, e: string) => (fa ? f : e);
   const meta = useAssetMeta();
   const when = (iso: string) => new Date(iso).toLocaleString(fa ? 'fa-IR' : 'en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  const errorText = (m: string) => {
+    if (!fa || !/need identity verification/.test(m)) return m;
+    const limit = /above (\$[\d.]+) in (\d+) days/.exec(m);
+    return limit
+      ? `برای برداشت بیش از ${limit[1]} در ${limit[2]} روز، احراز هویت لازم است. آن را در پروفایل کامل کنید.`
+      : 'برای برداشت، احراز هویت لازم است. آن را در پروفایل کامل کنید.';
+  };
   const { wallets: allWallets, available, bscInfo } = funds;
   const [network, setNetwork] = useState<'TON' | 'BSC'>('TON');
   const bscAssets = useMemo(
@@ -99,14 +106,16 @@ export function WithdrawSheet({
                 'درخواست ثبت شد. چون آدرس مقصد با امضا تأیید نشده، پرداخت بعد از ۲۴ ساعت انجام می‌شود.',
                 'Request saved. The destination is not a verified wallet, so it is paid after a 24-hour delay.'
               )
-            : L('درخواست ثبت شد و در صف پرداخت است.', 'Request saved and queued for payout.'),
+            : r.data.withdrawal.status === 'review'
+              ? L('درخواست ثبت شد. پشتیبانی آن را بررسی می‌کند و بعد پرداخت می‌شود.', 'Request saved. Our team checks it first, then it is paid.')
+              : L('درخواست ثبت شد و در صف پرداخت است.', 'Request saved and queued for payout.'),
       });
       setAmount('');
       void funds.load();
     } catch (err) {
       setMsg({
         kind: 'error',
-        text: err instanceof Error ? err.message : String(err),
+        text: errorText(err instanceof Error ? err.message : String(err)),
       });
     } finally {
       setBusy(false);
@@ -226,6 +235,8 @@ export function WithdrawSheet({
                 address.trim() ? (
                   waitUntil ? (
                     <span className="text-amber-300">{L(`بعد از ${waitUntil} (کیف پول تازه)`, `After ${waitUntil} (new wallet)`)}</span>
+                  ) : linked && funds.needsApproval ? (
+                    <span className="text-amber-300">{L('بعد از بررسی (اولین برداشت)', 'After a check (first withdrawal)')}</span>
                   ) : linked ? (
                     <span className="text-emerald-300">{L('فوری', 'Instant')}</span>
                   ) : (

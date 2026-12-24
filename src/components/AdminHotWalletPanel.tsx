@@ -34,6 +34,7 @@ interface HotInfo {
   updatedAt: string | null;
   balanceError: string | null;
   assets: HotAsset[];
+  rules?: { firstNeedsAdmin: boolean; kycAboveUsd: number | null; windowDays: number };
 }
 
 /** Hot wallet for automatic withdrawals: balances, limits and the emergency stop. The key is never here. */
@@ -65,6 +66,32 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
     setBusy(false);
     setMsg(r.ok ? L('ذخیره شد.', 'Saved.') : (r.data as { error?: string }).error || 'Failed');
     void load();
+  };
+
+  const saveRules = async (firstNeedsAdmin: boolean, kycAboveUsd: number | null) => {
+    setBusy(true);
+    const r = await authedPost('/api/admin/withdrawal-rules', { firstNeedsAdmin, kycAboveUsd });
+    setBusy(false);
+    setMsg(r.ok ? L('قوانین ذخیره شد.', 'Rules saved.') : (r.data as { error?: string }).error || 'Failed');
+    void load();
+  };
+  const toggleFirst = () => {
+    const r = info?.rules;
+    if (!r) return;
+    if (r.firstNeedsAdmin && !window.confirm(L('اولین برداشت حساب‌های تازه دیگر بررسی نشود؟ حساب‌های جعلی راحت‌تر پول بیرون می‌برند.', 'Stop checking the first withdrawal of new accounts? Fake accounts could take money out more easily.'))) return;
+    void saveRules(!r.firstNeedsAdmin, r.kycAboveUsd);
+  };
+  const editKyc = () => {
+    const r = info?.rules;
+    if (!r) return;
+    const v = window.prompt(
+      L('احراز هویت برای برداشت بیش از چند دلار در ۳۰ روز؟ (0 = همیشه، خالی = خاموش)', 'Identity check above how many dollars in 30 days? (0 = always, empty = off)'),
+      r.kycAboveUsd === null ? '' : String(r.kycAboveUsd),
+    );
+    if (v === null) return;
+    const n = v.trim() === '' ? null : Number(v.trim().replace(/,/g, ''));
+    if (n !== null && !Number.isFinite(n)) return setMsg(L('عدد درست نیست.', 'Not a number.'));
+    void saveRules(r.firstNeedsAdmin, n);
   };
 
   // The signer sleeps (zero cost) and runs a pass when woken: by cron-job.org, after an approval, or here.
@@ -156,6 +183,33 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
             </button>
           </div>
           {info.balanceError && <p className="text-rose-300">{L('خطای خواندن موجودی: ', 'Balance error: ')}{info.balanceError}</p>}
+        </div>
+      )}
+      {info?.rules && (
+        <div className="rounded-lg border border-slate-800 p-3 text-xs text-slate-300 space-y-1.5">
+          <p className="font-semibold text-white">{L('قوانین برداشت (TON و BSC)', 'Withdrawal rules (TON and BSC)')}</p>
+          <p>
+            {L('اولین برداشت هر حساب: ', 'First withdrawal of each account: ')}
+            <span className={info.rules.firstNeedsAdmin ? 'text-emerald-300' : 'text-rose-300'}>
+              {info.rules.firstNeedsAdmin ? L('تأیید ادمین لازم است', 'needs admin approval') : L('بدون بررسی', 'not checked')}
+            </span>{' '}
+            <button type="button" disabled={busy} onClick={toggleFirst} className="text-sky-300 cursor-pointer">
+              {info.rules.firstNeedsAdmin ? L('خاموش کردن', 'Turn off') : L('روشن کردن', 'Turn on')}
+            </button>
+          </p>
+          <p>
+            {L('احراز هویت: ', 'Identity check: ')}
+            <span className={info.rules.kycAboveUsd === null ? 'text-rose-300' : 'text-emerald-300'}>
+              {info.rules.kycAboveUsd === null
+                ? L('خاموش', 'off')
+                : info.rules.kycAboveUsd === 0
+                  ? L('برای هر برداشت', 'for every withdrawal')
+                  : L(`برای بیش از ${info.rules.kycAboveUsd} دلار در ${info.rules.windowDays} روز`, `above $${info.rules.kycAboveUsd} in ${info.rules.windowDays} days`)}
+            </span>{' '}
+            <button type="button" disabled={busy} onClick={editKyc} className="text-sky-300 cursor-pointer">
+              {L('تغییر', 'Change')}
+            </button>
+          </p>
         </div>
       )}
       {msg && <p className="text-xs text-slate-300">{msg}</p>}

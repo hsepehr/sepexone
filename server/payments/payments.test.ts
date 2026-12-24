@@ -39,6 +39,7 @@ import {
   requestWithdrawal,
   WithdrawalError,
 } from './withdrawals.ts';
+import { alertReviews, isTrusted, loadRules, saveRules, setWithdrawalUsd } from './withdrawalRules.ts';
 import { alertUser } from '../auth/securityAlerts.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -83,6 +84,8 @@ before(async () => {
   assert.equal((await pool.query(`SELECT paused FROM hot_wallet_settings`)).rows[0].paused, true, 'hot wallet starts paused');
   await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'GRAM'`, [String(100n * TON), String(100_000n * TON)]);
   await pool.query(`UPDATE hot_wallet_settings SET paused = false`);
+  // the account rules of migration 022 have their own tests
+  await pool.query(`UPDATE hot_wallet_settings SET first_needs_admin = false, kyc_above_usd = NULL`);
 });
 after(async () => {
   await pool.end();
@@ -825,5 +828,84 @@ describe('security alerts', () => {
     await alertUser('tg_44', 'x', deps({}), send);
     assert.deepEqual(sent, ['44']);
     await alertUser('google1', 'x', { getAdminFirestoreDb: () => { throw new Error('down'); } } as never, send).catch(() => assert.fail('must not throw'));
+  });
+});
+
+describe('who may withdraw', () => {
+  before(async () => {
+    assert.deepEqual(await saveRules(pool, { firstNeedsAdmin: true, kycAboveUsd: 100 }, 'admin1'), { firstNeedsAdmin: true, kycAboveUsd: 100 });
+    await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2, daily_withdrawal_cap = $2 WHERE code = 'GRAM'`, [String(1000n * TON), String(100_000n * TON)]);
+    setWithdrawalUsd(async () => 1);
+  });
+  after(() => setWithdrawalUsd(null));
+  const ask = (uid: string, amount: string, toAddress: string) => requestWithdrawal({ uid, asset: 'GRAM', amount, toAddress }, pool);
+  const status = async (id: string) => (await pool.query(`SELECT status FROM withdrawals WHERE id = $1`, [id])).rows[0].status;
+
+  test('nothing of a new account is paid until an admin approved one and it was paid', async () => {
+    await fund('fresh', 'GRAM', 90n * TON);
+    const to = await linked('fresh');
+    const a = await ask('fresh', '5', to);
+    const b = await ask('fresh', '5', to);
+    assert.deepEqual([a.status, b.status], ['review', 'review']);
+    assert.equal(a.auto_approved_at, null, 'does not use up the hot wallet daily limit');
+    const ev = await pool.query(`SELECT to_status FROM withdrawal_events WHERE withdrawal_id = $1`, [a.id]);
+    assert.deepEqual(ev.rows, [{ to_status: 'review' }]);
+    await adminDecide(a.public_id, 'approve', 'admin1', 'ok', pool);
+    assert.equal((await ask('fresh', '5', to)).status, 'review', 'approved but not paid yet');
+    await pool.query(`UPDATE withdrawals SET status = 'signing' WHERE id = $1`, [a.id]);
+    await completeWithdrawal(a.id, 'tx-first', pool);
+    assert.equal(await isTrusted(pool, 'fresh'), true);
+    assert.equal((await ask('fresh', '5', to)).status, 'approved');
+    await healthy();
+  });
+
+  test('an older signer that approves by itself is stopped by the database', async () => {
+    await fund('sneaky', 'GRAM', 50n * TON);
+    const w = await ask('sneaky', '5', randomAddress().toString());
+    assert.equal(w.status, 'pending_delay');
+    await pool.query(`UPDATE withdrawals SET status = 'approved', auto_approved_at = now() WHERE id = $1`, [w.id]);
+    assert.equal(await status(w.id), 'review');
+    const w2 = await ask('sneaky', '5', randomAddress().toString());
+    await pool.query(`UPDATE withdrawals SET available_at = now() - interval '1 minute' WHERE id = $1`, [w2.id]);
+    await promoteDelayed(pool);
+    assert.equal(await status(w2.id), 'review');
+    await adminDecide(w2.public_id, 'approve', 'admin1', 'ok', pool);
+    assert.equal(await status(w2.id), 'approved', 'an admin can approve');
+    await adminDecide(w2.public_id, 'reject', 'admin1', 'cleanup', pool);
+  });
+
+  test('above the 30-day total the user must be verified, also in small parts and in parallel', async () => {
+    await fund('big', 'GRAM', 1000n * TON);
+    const to = await linked('big');
+    await assert.rejects(ask('big', '101', to), (e: WithdrawalError) => e.status === 403 && /above \$100 in 30 days need identity verification/.test(e.message));
+    const out = await Promise.allSettled(Array.from({ length: 6 }, () => ask('big', '30', to)));
+    assert.equal(out.filter((r) => r.status === 'fulfilled').length, 3, '3 x 30 fit in 100');
+    await pool.query(`INSERT INTO user_kyc (uid, status, updated_by) VALUES ('big', 'submitted', 'test')`);
+    await assert.rejects(ask('big', '30', to), /identity verification/);
+    await pool.query(`UPDATE user_kyc SET status = 'verified' WHERE uid = 'big'`);
+    assert.equal((await ask('big', '300', to)).status, 'review');
+    await healthy();
+  });
+
+  test('an unknown price means a person looks', async () => {
+    await saveRules(pool, { firstNeedsAdmin: false, kycAboveUsd: 100 }, 'admin1');
+    await fund('noprice', 'GRAM', 50n * TON);
+    const to = await linked('noprice');
+    setWithdrawalUsd(async () => null);
+    assert.equal((await ask('noprice', '5', to)).status, 'review');
+    setWithdrawalUsd(async () => 1);
+    await fund('priced', 'GRAM', 50n * TON);
+    assert.equal((await ask('priced', '5', await linked('priced'))).status, 'approved');
+    assert.equal((await loadRules(pool)).kycAboveUsd, 100);
+  });
+
+  test('the admin chat hears about each waiting withdrawal once', async () => {
+    const said: string[] = [];
+    const n = await alertReviews(pool, async (t) => void said.push(t));
+    assert.ok(n > 0);
+    assert.equal(said.length, 1);
+    assert.match(said[0], /اولین برداشت/);
+    assert.equal(await alertReviews(pool, async (t) => void said.push(t)), 0);
+    assert.equal(said.length, 1);
   });
 });
