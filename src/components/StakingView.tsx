@@ -121,7 +121,7 @@ export function StakingView() {
     user,
     tonAddress,
     jettonBalances,
-    refreshBalances,
+    refreshBalancesAfterTx,
     logTransaction,
     setAuthModalOpen,
     stakingConfig,
@@ -366,7 +366,7 @@ export function StakingView() {
             ? `Deposited ${fmtNum(amountNum)} PAISA. Verified on TON and your position is open.`
             : `Transfer signed. Your position opens automatically once TON indexes it (revisit this page later).`,
       );
-      refreshBalances();
+      refreshBalancesAfterTx();
     } catch (err) {
       setVaultError(err instanceof Error ? err.message : 'Deposit cancelled or failed');
       setVaultStepMsg('');
@@ -596,7 +596,7 @@ export function StakingView() {
       );
       setTimeout(() => {
         loadJvaultPool();
-        refreshBalances();
+        refreshBalancesAfterTx();
       }, 3000);
     } catch (err) {
       setJvaultErr(err instanceof Error ? err.message : 'JVault action failed or cancelled');

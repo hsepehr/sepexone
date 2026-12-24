@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   linkWithPopup,
   onAuthStateChanged,
@@ -21,6 +21,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { useAccount } from 'wagmi';
+import { runWhenVisible } from '../lib/autoRefresh';
 import { isTelegramMiniApp, openInExternalBrowser } from '../lib/telegram';
 import { useTonAddress } from '@tonconnect/ui-react';
 import {
@@ -189,6 +190,8 @@ interface AuthBridgeContextValue {
   orderlyUsdcBalance: number;
   balancesLoading: boolean;
   refreshBalances: () => Promise<void>;
+  /** after a sent transaction: refresh now and again while it confirms */
+  refreshBalancesAfterTx: () => void;
   listedTokens: ListedToken[];
   customPools: CustomPool[];
   stakingPools: StakingPool[];
@@ -406,12 +409,20 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     };
   }, [evmAddress]);
 
-  // Auto-refresh live balances whenever wallets or Orderly session connect/update
+  // Balances load when the page opens and when a wallet or the Orderly session changes (several change together
+  // at start, hence the short wait). They are not polled: afterwards only the refresh buttons and transactions.
   useEffect(() => {
-    refreshBalances();
-    const timer = setInterval(refreshBalances, 20000);
-    return () => clearInterval(timer);
+    const timer = setTimeout(refreshBalances, 400);
+    return () => clearTimeout(timer);
   }, [refreshBalances]);
+
+  // After a transaction: now, and twice more while the blockchain confirms it.
+  const latestRefresh = useRef(refreshBalances);
+  latestRefresh.current = refreshBalances;
+  const refreshBalancesAfterTx = useCallback(() => {
+    void latestRefresh.current();
+    for (const ms of [20_000, 60_000]) runWhenVisible(() => latestRefresh.current(), ms);
+  }, []);
 
   // Firebase Auth listener & User Profile creation/sync
   useEffect(() => {
@@ -978,6 +989,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         orderlyUsdcBalance,
         balancesLoading,
         refreshBalances,
+        refreshBalancesAfterTx,
         listedTokens,
         customPools,
         stakingPools,

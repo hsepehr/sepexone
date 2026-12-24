@@ -44,8 +44,6 @@ function Console({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa
   useEffect(() => {
     if (ready && user) {
       void loadOv();
-      const t = setInterval(loadOv, 30_000);
-      return () => clearInterval(t);
     }
   }, [ready, user, loadOv]);
   useEffect(() => {
@@ -85,6 +83,9 @@ function Console({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa
           <a href="/p2p" className="rounded-full border border-[#1c2742] px-3 py-1.5 text-sm text-slate-400 hover:text-white">
             {L('Open P2P', 'باز کردن پی‌تو‌پی')}
           </a>
+          <button onClick={() => void loadOv()} className="rounded-full border border-[#1c2742] px-3 py-1.5 text-sm text-slate-300 hover:text-white">
+            {L('Refresh', 'تازه کردن')}
+          </button>
           <button onClick={() => setLang(lang === 'fa' ? 'en' : 'fa')} className="rounded-full border border-[#1c2742] px-3 py-1.5 text-sm">
             {lang === 'fa' ? 'EN' : 'فا'}
           </button>

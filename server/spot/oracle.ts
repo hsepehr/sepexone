@@ -9,8 +9,8 @@
  *   - BSC tokens come from DexScreener (the most liquid pair of that contract).
  * A market can instead use a price the admin sets (source 'manual') or none at all ('off').
  *
- * Nothing here writes to the database. Settings are read at most every 30 s, and only while someone is
- * asking for prices, so the database can still go to sleep. Prices are fetched lazily: at most one outside
+ * Nothing here writes to the database. For display (opts.display) the settings kept in memory are enough, so the
+ * database can sleep while people watch prices; for trading they are at most 30 s old and the scale is re-checked. Prices are fetched lazily: at most one outside
  * request per asset every few seconds, however many users are watching.
  *
  * Safety for the house pool: a price is only "tradable" when it is fresh (FRESH_MS) and not a sudden jump.
@@ -19,6 +19,7 @@
  */
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
+import { displayMaxAge } from './marketCache.ts';
 import { toUnits, usdPrice as stonfiUsdPrice } from './mmPrices.ts';
 
 let SAMPLE_MS = 5_000;
@@ -232,8 +233,8 @@ export async function assetUsdPrice(a: OracleAsset): Promise<{ usd: number; sour
 let cfgCache: { at: number; map: Map<string, FeedConfig> } | null = null;
 let cfgLoading: Promise<Map<string, FeedConfig>> | null = null;
 
-export async function loadFeedConfigs(db: pg.Pool | pg.PoolClient = getPool(), force = false): Promise<Map<string, FeedConfig>> {
-  if (!force && cfgCache && Date.now() - cfgCache.at < CFG_MS) return cfgCache.map;
+export async function loadFeedConfigs(db: pg.Pool | pg.PoolClient = getPool(), force = false, maxAgeMs = CFG_MS): Promise<Map<string, FeedConfig>> {
+  if (!force && cfgCache && Date.now() - cfgCache.at < maxAgeMs) return cfgCache.map;
   if (!force && cfgLoading) return cfgLoading;
   const run = (async () => {
     const r = await db.query<{
@@ -341,10 +342,11 @@ async function sample(cfg: FeedConfig, st: MarketState) {
 /**
  * The live price of a market, or null when it has none (source off, or never priced).
  * Waits for an outside request only when there is no usable price yet; otherwise refreshes in the background.
+ * display: for showing only, never for trading. Skips the database check of the price scale.
  */
-export async function livePrice(symbol: string, db: pg.Pool | pg.PoolClient = getPool(), opts: { wait?: boolean } = {}): Promise<LivePrice | null> {
-  let cfg = (await loadFeedConfigs(db)).get(symbol);
-  if (cfg) {
+export async function livePrice(symbol: string, db: pg.Pool | pg.PoolClient = getPool(), opts: { wait?: boolean; display?: boolean } = {}): Promise<LivePrice | null> {
+  let cfg = (await loadFeedConfigs(db, false, opts.display ? displayMaxAge() : CFG_MS)).get(symbol);
+  if (cfg && !opts.display) {
     // another server instance may have changed this market's price scale (price decimals) since the settings
     // were cached: a price on the old scale must never be used on the new one
     const cur = await db.query<{ price_decimals: number }>('SELECT price_decimals FROM markets WHERE symbol = $1', [symbol]);
@@ -580,7 +582,7 @@ export async function marketCandles(
 ): Promise<{ candles: Candle[]; source: string } | null> {
   const sec = INTERVAL_SEC[interval];
   if (!sec) throw new Error('Unsupported interval');
-  const cfg = (await loadFeedConfigs(db)).get(symbol);
+  const cfg = (await loadFeedConfigs(db, false, displayMaxAge())).get(symbol);
   if (!cfg || cfg.source !== 'auto') return null;
   const n = Math.max(10, Math.min(1000, limit));
   let candles: Candle[] = [];
@@ -604,7 +606,7 @@ export async function marketCandles(
     candles = tickCandles(symbol, interval);
     source = 'live';
   }
-  const live = await livePrice(symbol, db).catch(() => null);
+  const live = await livePrice(symbol, db, { display: true }).catch(() => null);
   const fromExchange = isNative(cfg.base) && STABLES.has(cfg.quote.code);
   if (live && source === 'market' && candles.length && fromExchange) {
     // exchange history that does not end near the live price is the wrong (e.g. renamed) market: do not draw it
@@ -673,7 +675,7 @@ function chartLeg(a: OracleAsset): ChartLeg | null {
 
 /** How the browser draws this market's chart, or null when it follows no outside market. */
 export async function chartFeed(symbol: string, db: pg.Pool | pg.PoolClient = getPool()): Promise<{ base: ChartLeg; quote: ChartLeg } | null> {
-  const cfg = (await loadFeedConfigs(db)).get(symbol);
+  const cfg = (await loadFeedConfigs(db, false, displayMaxAge())).get(symbol);
   if (!cfg || cfg.source !== 'auto') return null;
   const base = chartLeg(cfg.base);
   const quote = chartLeg(cfg.quote);

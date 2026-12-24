@@ -6,6 +6,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { SPOT_CHART_BG as CHART_BG, loadTradingView, TRADINGVIEW_LIBRARY_PATH, type TvWidget } from '../../lib/tradingview';
+import { startAutoRefresh } from '../../lib/autoRefresh';
 import { INTERVAL_SEC, pairBars, type Bar, type ChartFeed, type Interval } from './chartData';
 import { SpotChart } from './SpotChart';
 import { TradingViewAttribution } from './TradingViewAttribution';
@@ -122,8 +123,7 @@ function makeDatafeed(markets: { current: Markets }) {
       const dex = !!m.feed && [m.feed.base, m.feed.quote].some((l) => l.kind === 'dex');
       let busy = false;
       const poll = async () => {
-        // nothing is fetched while the tab is hidden
-        if (busy || document.visibilityState !== 'visible') return;
+        if (busy) return;
         busy = true;
         try {
           const { bars } = await pairBars({ symbol, feed: m.feed, interval: iv, toSec: Math.floor(Date.now() / 1000) + sec, count: 3 });
@@ -140,13 +140,7 @@ function makeDatafeed(markets: { current: Markets }) {
           busy = false;
         }
       };
-      const id = setInterval(poll, Math.max(POLL_MS[iv], dex ? DEX_MIN_POLL_MS : 0));
-      const onVisible = () => document.visibilityState === 'visible' && void poll();
-      document.addEventListener('visibilitychange', onVisible);
-      subs.set(guid, () => {
-        clearInterval(id);
-        document.removeEventListener('visibilitychange', onVisible);
-      });
+      subs.set(guid, startAutoRefresh(poll, Math.max(POLL_MS[iv], dex ? DEX_MIN_POLL_MS : 0)));
     },
     unsubscribeBars(guid: string) {
       subs.get(guid)?.();

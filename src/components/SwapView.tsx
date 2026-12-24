@@ -3,6 +3,7 @@ import { ArrowDownUp, ChevronDown, RefreshCw, Settings2, Shuffle, Wallet } from 
 import { useTonConnectUI } from '@tonconnect/ui-react';
 import { useAccount, usePublicClient, useSendTransaction, useSignTypedData, useSwitchChain, useWriteContract } from 'wagmi';
 import { erc20Abi, parseSignature, parseUnits } from 'viem';
+import { startAutoRefresh, useAutoRefresh } from '../lib/autoRefresh';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { TokenIcon } from './swap/TokenIcon';
 import { TokenPickerModal, type PickerRow } from './swap/TokenPickerModal';
@@ -127,7 +128,7 @@ export function SwapView() {
     tonBalance,
     jettonBalances,
     evmBalances,
-    refreshBalances,
+    refreshBalancesAfterTx,
     listedTokens,
     logTransaction,
     setAuthModalOpen,
@@ -297,10 +298,10 @@ export function SwapView() {
         })
         .catch(() => {});
     load();
-    const id = setInterval(load, 60_000);
+    const stop = startAutoRefresh(load, 60_000);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      stop();
     };
   }, [evmChainId, evmPriceAddrs]);
 
@@ -435,11 +436,7 @@ export function SwapView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chain, evmChainId, offerAsset?.address, askAsset?.address, units, slippage, refreshTick]);
 
-  useEffect(() => {
-    if (!quote) return;
-    const id = setTimeout(() => setRefreshTick((n) => n + 1), QUOTE_REFRESH_MS);
-    return () => clearTimeout(id);
-  }, [quote]);
+  useAutoRefresh(() => setRefreshTick((n) => n + 1), QUOTE_REFRESH_MS, { enabled: !!quote });
 
   const handleFlip = () => {
     setOfferAddress(askAddress);
@@ -726,7 +723,7 @@ export function SwapView() {
       setAmountIn('');
       setAmountOut('');
       setExactOut(false);
-      refreshBalances();
+      refreshBalancesAfterTx();
     } catch (err) {
       setExecMessage('');
       setExecError(err instanceof Error ? err.message.slice(0, 200) : 'Swap cancelled');

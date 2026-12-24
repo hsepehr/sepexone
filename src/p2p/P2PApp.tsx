@@ -57,6 +57,8 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
   const { alerts, reload: reloadAlerts, markAllRead } = useAlerts({
     enabled: trading,
     everyMs: 20_000,
+    // merchants wait on this page for orders
+    idleMs: 30 * 60_000,
     fa,
     currentOrder: route.page === 'order' ? route.id : null,
     openOrder: (id) => go(`order/${id}`),

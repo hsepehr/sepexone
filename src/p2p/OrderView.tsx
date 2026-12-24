@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BadgeCheck, ImagePlus, Lock, Send, ShieldAlert } from 'lucide-react';
+import { IDLE_MS, startAutoRefresh, useAutoRefresh } from '../lib/autoRefresh';
 import { api, authedImage, compressImage, fmtAsset, fmtFiat, fmtPrice, timeLeft, useNow, when, type Message, type Order } from './lib';
 import { Avatar, Badge, Btn, Card, CopyBtn, Empty, ErrorText, Field, MethodTags, Modal, Notice, Num, Presence, TextArea, cx, useL } from './ui';
 
@@ -103,9 +104,9 @@ export function Chat({ base, me, closed, header }: { base: string; me: 'buyer' |
     last.current = '0';
     setMsgs([]);
     void poll();
-    const t = setInterval(poll, closed ? 30_000 : 4_000);
-    return () => clearInterval(t);
   }, [poll, closed]);
+  // an open trade keeps refreshing while visible: the other side's payment or message must not be missed
+  useAutoRefresh(poll, closed ? 30_000 : 4_000, { idleMs: closed ? IDLE_MS : null });
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight });
   }, [msgs.length]);
@@ -214,9 +215,9 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
   }, [id]);
   useEffect(() => {
     void load();
-    const t = setInterval(load, 5_000);
-    return () => clearInterval(t);
   }, [load]);
+  const live = !o || ['pending_payment', 'paid', 'appeal'].includes(o.status);
+  useAutoRefresh(load, live ? 5_000 : 30_000, { idleMs: live ? null : IDLE_MS });
 
   const act = async (path: string, body: unknown = {}) => {
     setBusy(path);
@@ -563,8 +564,7 @@ export function OrdersList({ onOpen, unread = {} }: { onOpen: (id: string) => vo
         .then((r) => setOrders(r.orders))
         .catch((e) => setError((e as Error).message));
     void load();
-    const t = setInterval(load, 15_000);
-    return () => clearInterval(t);
+    return startAutoRefresh(load, 15_000);
   }, [filter]);
   return (
     <div>

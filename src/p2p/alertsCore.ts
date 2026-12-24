@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { auth } from '../firebase';
+import { startAutoRefresh } from '../lib/autoRefresh';
 
 export type AlertKind = 'order_new' | 'paid' | 'released' | 'cancelled' | 'appeal' | 'resolved' | 'message';
 export interface Alert {
@@ -110,10 +111,10 @@ async function fetchAlerts(): Promise<Alerts | null> {
 }
 
 /**
- * Polls alerts. New unread alerts (not for the order already on screen) ring a chime, show a system notification
+ * Polls alerts while the tab is visible (a hidden tab makes no requests; Telegram alerts still arrive). New unread alerts (not for the order already on screen) ring a chime, show a system notification
  * when allowed, and are handed to `onNew` for an in-app toast.
  */
-export function useAlerts(opts: { enabled: boolean; everyMs: number; fa: boolean; currentOrder?: string | null; openOrder: (id: string) => void; onNew?: (a: Alert) => void }) {
+export function useAlerts(opts: { enabled: boolean; everyMs: number; idleMs?: number; fa: boolean; currentOrder?: string | null; openOrder: (id: string) => void; onNew?: (a: Alert) => void }) {
   const [alerts, setAlerts] = useState<Alerts | null>(null);
   const lastId = useRef<bigint | null>(null);
   const live = useRef(opts);
@@ -156,16 +157,14 @@ export function useAlerts(opts: { enabled: boolean; everyMs: number; fa: boolean
       return;
     }
     void load();
-    const t = window.setInterval(() => {
-      if (!document.hidden || opts.everyMs <= 20_000) void load();
-    }, opts.everyMs);
+    const stop = startAutoRefresh(load, opts.everyMs, { idleMs: opts.idleMs });
     const vis = () => !document.hidden && void load();
     document.addEventListener('visibilitychange', vis);
     return () => {
-      window.clearInterval(t);
+      stop();
       document.removeEventListener('visibilitychange', vis);
     };
-  }, [opts.enabled, opts.everyMs, load]);
+  }, [opts.enabled, opts.everyMs, opts.idleMs, load]);
 
   const markAllRead = useCallback(async () => {
     const u = auth.currentUser;
