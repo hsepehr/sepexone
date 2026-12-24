@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPost } from '../firebase';
+import { authedImage } from '../p2p/lib';
+import { countryLabel, idTypeLabel, type FileKind } from './kyc/kycApi';
 
 interface KycRecord {
   uid: string;
@@ -11,8 +13,17 @@ interface KycRecord {
   country: string | null;
   idType: string | null;
   idNumber: string | null;
+  idExpiry: string | null;
   birthDate: string | null;
+  residenceCountry: string | null;
+  address: string | null;
+  phone: string | null;
   contact: string | null;
+  userNote: string | null;
+  verifiedUntil: string | null;
+  submittedVia: 'web' | 'telegram' | null;
+  files: Array<{ id: string; kind: FileKind; mime: string; size: number; code: string | null }>;
+  sameId: string[];
   submittedAt: string | null;
   reviewNote: string | null;
 }
@@ -34,6 +45,75 @@ const whole = (units: string, decimals: number) => {
   return `${v / b}${frac ? '.' + frac : ''}`;
 };
 
+interface BotStatus {
+  configured: boolean;
+  username: string | null;
+  connected: boolean;
+  otherHost: string | null;
+  lastError: string | null;
+}
+
+/** The documents of one request. They are loaded only when the admin asks, and every view is recorded on the server. */
+function Documents({ record, fa }: { record: KycRecord; fa: boolean }) {
+  const L = (f: string, e: string) => (fa ? f : e);
+  const [urls, setUrls] = useState<Record<string, string> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => () => void (urls && Object.values(urls).forEach((u) => URL.revokeObjectURL(u))), [urls]);
+  const names: Record<FileKind, string> = { id_front: L('روی مدرک', 'Front'), id_back: L('پشت مدرک', 'Back'), selfie: L('ویدیوی سلفی', 'Selfie video') };
+
+  if (!record.files.length) return record.status === 'submitted' ? <p className="text-amber-300">{L('بدون مدرک فرستاده شده (نسخه قدیمی). رد کنید تا دوباره بفرستد.', 'Sent without documents (old version). Reject it so the user sends it again.')}</p> : null;
+  const open = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      const list = await Promise.all(record.files.map(async (f) => [f.id, await authedImage(`/api/admin/kyc/files/${f.id}`)] as const));
+      setUrls(Object.fromEntries(list));
+    } catch {
+      setErr(L('مدارک باز نشد.', 'The documents could not be opened.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!urls)
+    return (
+      <div className="flex items-center gap-3">
+        <button type="button" disabled={busy} onClick={() => void open()} className={`${btn} bg-sky-700 hover:bg-sky-600`}>
+          {busy ? L('در حال باز کردن…', 'Opening…') : L(`دیدن مدارک (${record.files.length.toLocaleString('fa')})`, `View documents (${record.files.length})`)}
+        </button>
+        {err && <span className="text-rose-300">{err}</span>}
+      </div>
+    );
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-3">
+        {record.files.map((f) => (
+          <figure key={f.id} className="overflow-hidden rounded-lg border border-slate-700 bg-black">
+            {f.kind === 'selfie' ? (
+              <video src={urls[f.id]} controls playsInline className="h-56 w-full object-contain" />
+            ) : (
+              <a href={urls[f.id]} target="_blank" rel="noreferrer">
+                <img src={urls[f.id]} alt={names[f.kind]} className="h-56 w-full object-contain" />
+              </a>
+            )}
+            <figcaption className="bg-slate-900 px-2 py-1.5 text-slate-300">
+              {names[f.kind]}
+              {f.code && (
+                <>
+                  {' · '}
+                  {L('باید بگوید: ', 'must say: ')}
+                  <bdi className="font-mono-num font-bold text-white">{f.code}</bdi>
+                </>
+              )}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      <button type="button" onClick={() => setUrls(null)} className="text-slate-400 hover:text-white cursor-pointer">{L('بستن مدارک', 'Close documents')}</button>
+    </div>
+  );
+}
+
 /** Admin: optional KYC (queue, ask a user to verify) and project payout senders. */
 export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
   const L = (f: string, e: string) => (fa ? f : e);
@@ -44,7 +124,28 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
   const [busy, setBusy] = useState(false);
   const [req, setReq] = useState({ user: '', reason: '' });
   const [snd, setSnd] = useState({ user: '', label: '', maxPerDay: '1000', asset: 'USDT', dailyCap: '' });
+  const [until, setUntil] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+
+  const [bot, setBot] = useState<BotStatus | null>(null);
+  useEffect(() => {
+    authedGet<{ bot: BotStatus }>('/api/admin/kyc/bot')
+      .then((r) => r.ok && setBot(r.data.bot))
+      .catch(() => {});
+  }, []);
+  const connectBot = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const r = await authedPost<{ bot: BotStatus }>('/api/admin/kyc/bot', {});
+      if (!r.ok) throw new Error(r.data.error || 'Failed');
+      setBot(r.data.bot);
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const load = useCallback(async () => {
     const [k, s] = await Promise.all([
@@ -104,12 +205,37 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
         </button>
       </div>
 
+      {bot?.configured && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-300">
+          <span>
+            {L('احراز هویت در تلگرام', 'Verification in Telegram')} <bdi>@{bot.username}</bdi>:{' '}
+            {bot.connected ? (
+              <span className="text-emerald-300">{L('روشن', 'on')}</span>
+            ) : bot.otherHost ? (
+              <span className="text-amber-300">
+                {L('پیام‌های این ربات به جای دیگری می‌رود: ', 'this bot already sends its messages to ')}
+                <bdi>{bot.otherHost}</bdi>
+              </span>
+            ) : (
+              <span className="text-amber-300">{L('خاموش', 'off')}</span>
+            )}
+            {bot.lastError && <span className="ms-2 text-rose-300">{bot.lastError}</span>}
+          </span>
+          {!bot.connected && !bot.otherHost && (
+            <button type="button" disabled={busy} onClick={() => void connectBot()} className={`ms-auto ${btn} bg-sky-700 hover:bg-sky-600`}>
+              {L('روشن کردن', 'Turn on')}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="flex items-center gap-2">
         <select className={`${input} w-auto`} value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="">{L('نیاز به اقدام', 'Needs action')}</option>
           <option value="submitted">{L('ارسال‌شده', 'Submitted')}</option>
           <option value="required">{L('درخواست‌شده', 'Asked to verify')}</option>
           <option value="verified">{L('تأییدشده', 'Verified')}</option>
+          <option value="expired">{L('ختم‌شده', 'Expired')}</option>
           <option value="rejected">{L('ردشده', 'Rejected')}</option>
         </select>
       </div>
@@ -131,14 +257,44 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                 {r.requiredReason && <span className="text-slate-400">{r.requiredReason}</span>}
               </div>
               {r.fullName && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 text-slate-300">
-                  <span>{r.fullName}</span>
-                  <span>{r.country}</span>
-                  <span dir="ltr" className="font-mono-num">{r.idType}: {r.idNumber}</span>
-                  {r.birthDate && <span className="font-mono-num">{r.birthDate}</span>}
-                  {r.contact && <span>{r.contact}</span>}
-                </div>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-slate-200 sm:grid-cols-4">
+                  {(
+                    [
+                      [L('نام', 'Name'), r.fullName],
+                      [L('مدرک', 'Document'), `${idTypeLabel(r.idType, fa)} · ${countryLabel(r.country, fa)}`],
+                      [L('شماره', 'Number'), r.idNumber],
+                      [L('ختم اعتبار', 'Expires'), r.idExpiry],
+                      [L('تاریخ تولد', 'Born'), r.birthDate],
+                      [L('موبایل', 'Mobile'), r.phone || r.contact],
+                      [L('آدرس', 'Address'), r.address && `${r.address}, ${countryLabel(r.residenceCountry, fa)}`],
+                      [L('تأیید معتبر تا', 'Verified until'), r.verifiedUntil],
+                      [L('فرستاده از', 'Sent from'), r.submittedVia === 'telegram' ? L('تلگرام', 'Telegram') : r.submittedVia ? L('وب', 'Web') : null],
+                    ] as Array<[string, string | null]>
+                  ).map(([label, value]) =>
+                    value ? (
+                      <div key={label} className="min-w-0">
+                        <dt className="text-[11px] text-slate-500">{label}</dt>
+                        <dd className="break-words">
+                          <bdi>{value}</bdi>
+                        </dd>
+                      </div>
+                    ) : null,
+                  )}
+                </dl>
               )}
+              {r.userNote && (
+                <p className="rounded-md bg-slate-800/60 p-2 text-slate-200">
+                  <span className="text-slate-400">{L('یادداشت کاربر: ', 'User’s note: ')}</span>
+                  <bdi>{r.userNote}</bdi>
+                </p>
+              )}
+              {r.sameId.length > 0 && (
+                <p className="rounded-md border border-rose-500/30 bg-rose-500/10 p-2 text-rose-200">
+                  {L('همین شماره مدرک در حساب دیگر هم هست: ', 'The same document number is on another account: ')}
+                  <bdi className="font-mono-num">{r.sameId.join(', ')}</bdi>
+                </p>
+              )}
+              <Documents key={r.files.map((f) => f.id).join()} record={r} fa={fa} />
               <div className="flex flex-wrap items-center gap-2">
                 {r.status === 'submitted' && (
                   <>
@@ -148,7 +304,11 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                       value={notes[r.uid] || ''}
                       onChange={(e) => setNotes({ ...notes, [r.uid]: e.target.value })}
                     />
-                    <button type="button" disabled={busy} onClick={() => call('/api/admin/kyc/review', { uid: r.uid, decision: 'verified', note: notes[r.uid] || null }, L('تأیید شد.', 'Verified.'))} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
+                    <label className="flex items-center gap-2 text-slate-400">
+                      {L('معتبر تا', 'Valid until')}
+                      <input type="date" dir="ltr" className={`${input} w-36`} max={r.idExpiry || undefined} value={until[r.uid] ?? r.idExpiry ?? ''} onChange={(e) => setUntil({ ...until, [r.uid]: e.target.value })} />
+                    </label>
+                    <button type="button" disabled={busy} onClick={() => call('/api/admin/kyc/review', { uid: r.uid, decision: 'verified', note: notes[r.uid] || null, validUntil: until[r.uid] || null }, L('تأیید شد.', 'Verified.'))} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
                       {L('تأیید', 'Verify')}
                     </button>
                     <button type="button" disabled={busy || !notes[r.uid]} onClick={() => call('/api/admin/kyc/review', { uid: r.uid, decision: 'rejected', note: notes[r.uid] }, L('رد شد.', 'Rejected.'))} className={`${btn} bg-rose-700 hover:bg-rose-600`}>

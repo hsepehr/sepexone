@@ -5,12 +5,16 @@
  */
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { Address } from '@ton/core';
 import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import { getKyc, KycError, listKyc, reviewKyc, setRequired, submitKyc, userView } from '../kyc/kyc.ts';
+import { saveDraftFile } from '../kyc/files.ts';
 import { requestWithdrawal, WithdrawalError } from '../payments/withdrawals.ts';
 import { confirmPayout, listPayoutBatches, parseCsv, payoutInfo, previewPayout, setPayoutSender } from './payouts.ts';
 import { ensureAccountNo, listTransfers, previewTransfer, TransferError, updateSettings, type DirectoryUser, type UserDirectory } from './transfers.ts';
@@ -46,6 +50,17 @@ async function fund(uid: string, asset: string, amount: bigint) {
   );
 }
 
+process.env.KYC_FILE_KEY = 'ab'.repeat(32);
+process.env.KYC_LOCAL_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'kyc-'));
+delete process.env.KYC_BUCKET;
+const DETAILS = { fullName: 'Ahmad Khan', country: 'AF', idType: 'passport', idNumber: 'P123456', birthDate: '1990-01-02', idExpiry: '2090-01-01', residenceCountry: 'AF', address: 'Street 4, Kabul', phone: '+93700000001' };
+/** Uploads the files a passport needs, then sends the request. */
+async function sendKyc(uid: string, more: Record<string, unknown> = {}) {
+  await saveDraftFile(uid, 'id_front', Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(40)]), 'web', pool);
+  await saveDraftFile(uid, 'selfie', Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(40)]), 'web', pool);
+  return submitKyc(uid, { ...DETAILS, ...more }, 'web', pool);
+}
+
 const status = async (p: Promise<unknown>, code: number, re?: RegExp) =>
   assert.rejects(p, (err: unknown) => {
     assert.equal((err as { status?: number }).status, code, String(err));
@@ -77,16 +92,16 @@ describe('optional KYC', () => {
   });
 
   test('a user can verify whenever they like; admin verifies or rejects with a note', async () => {
-    await status(submitKyc('u1', { fullName: 'Ahmad', country: 'AF', idType: 'x', idNumber: '1' }, pool), 400, /ID type/);
-    const v = await submitKyc('u1', { fullName: 'Ahmad Khan', country: 'Afghanistan', idType: 'passport', idNumber: 'P123456', contact: '@ahmad' }, pool);
+    await status(submitKyc('u1', { ...DETAILS, idType: 'x' }, 'web', pool), 400, /ID type/);
+    const v = await sendKyc('u1');
     assert.equal(v.status, 'submitted');
     assert.equal(v.idNumberEnd, '456');
     assert.ok((await listKyc(null, pool)).some((r) => r.uid === 'u1'));
     await status(reviewKyc('u1', 'rejected', '', 'admin', pool), 400, /Note/);
     await reviewKyc('u1', 'rejected', 'Name does not match', 'admin', pool);
-    await submitKyc('u1', { fullName: 'Ahmad Khan', country: 'Afghanistan', idType: 'passport', idNumber: 'P123456' }, pool);
+    await sendKyc('u1');
     await reviewKyc('u1', 'verified', null, 'admin', pool);
-    await status(submitKyc('u1', { fullName: 'X', country: 'Y', idType: 'passport', idNumber: '1' }, pool), 409);
+    await status(submitKyc('u1', DETAILS, 'web', pool), 409);
     await status(reviewKyc('u1', 'verified', null, 'admin', pool), 409);
   });
 
@@ -105,7 +120,7 @@ describe('optional KYC', () => {
     );
     // receiving still works
     await fund('u3', 'USDT', 10n * USDT);
-    await submitKyc('u2', { fullName: 'Bibi Gul', country: 'Pakistan', idType: 'national_id', idNumber: '12345-1234567-1' }, pool);
+    await sendKyc('u2', { fullName: 'Bibi Gul', idNumber: 'P654321' });
     assert.equal(userView(await getKyc('u2', pool)).blocked, true, 'still blocked until an admin verifies');
     await reviewKyc('u2', 'verified', null, 'admin', pool);
     assert.equal(userView(await getKyc('u2', pool)).blocked, false);

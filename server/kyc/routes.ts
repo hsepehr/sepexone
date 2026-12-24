@@ -1,11 +1,15 @@
-import type { Express, Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { uidFromAccount } from '../transfers/payouts.ts';
-import { getKyc, listKyc, reviewKyc, setRequired, submitKyc, userView, type KycRow } from './kyc.ts';
+import { alertAdminChat } from '../p2p/p2p.ts';
+import { botStatus, connectBot, isFromTelegram, telegram } from '../telegram/api.ts';
+import { handleUpdate, tellResult, type TgUpdate } from './bot.ts';
+import { FILE_KINDS, KycError, limitUploads, MAX_VIDEO_BYTES, openForAdmin, saveDraftFile, withUploadSlot, type FileKind } from './files.ts';
+import { listKyc, myKyc, reviewKyc, setRequired, submitKyc, type AdminKycRow, type KycRow } from './kyc.ts';
 
-const adminView = (k: KycRow & { account_no?: string | null }) => ({
+const adminView = (k: KycRow & Partial<AdminKycRow>) => ({
   uid: k.uid,
   accountNo: k.account_no ?? null,
   status: k.status,
@@ -15,15 +19,51 @@ const adminView = (k: KycRow & { account_no?: string | null }) => ({
   country: k.country,
   idType: k.id_type,
   idNumber: k.id_number,
+  idExpiry: k.id_expiry,
   birthDate: k.birth_date,
+  residenceCountry: k.residence_country,
+  address: k.address,
+  phone: k.phone,
   contact: k.contact,
+  submittedVia: k.submitted_via,
+  userNote: k.user_note,
+  verifiedAt: k.verified_at,
+  verifiedUntil: k.verified_until,
+  files: k.files ?? [],
+  sameId: k.same_id ?? [],
   submittedAt: k.submitted_at,
   reviewNote: k.review_note,
   reviewedBy: k.reviewed_by,
   reviewedAt: k.reviewed_at,
 });
 
+const readBody = express.raw({ type: () => true, limit: MAX_VIDEO_BYTES });
+/** The raw file of an upload. Read only after the sender is known and allowed. */
+const fileBody = (req: Request, res: Response) =>
+  new Promise<Buffer>((resolve, reject) =>
+    readBody(req, res, (err?: unknown) => {
+      if (err) return reject((err as { status?: number }).status === 413 ? new KycError(413, 'The file is too large (max 25 MB)') : new KycError(400, 'The upload was interrupted. Please try again.'));
+      if (!Buffer.isBuffer(req.body) || !req.body.length) return reject(new KycError(400, 'The file is empty'));
+      resolve(req.body);
+    }),
+  );
+
 export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
+  // telegram_links and tg_ account ids are written by the server only, so nobody can point them at someone else.
+  const uidFor = async (tgId: string) => {
+    const link = await deps.getAdminFirestoreDb().doc(`telegram_links/${tgId}`).get();
+    return (link.exists && String(link.get('uid') || '')) || `tg_${tgId}`;
+  };
+  const telegramOf = async (uid: string): Promise<string | null> => {
+    if (uid.startsWith('tg_')) return uid.slice(3);
+    const r = await deps.getAdminFirestoreDb().collection('telegram_links').where('uid', '==', uid).limit(1).get();
+    return r.empty ? null : r.docs[0].id;
+  };
+  /** The page must not wait for Telegram. */
+  const quickBotStatus = () => Promise.race([botStatus().catch(() => null), new Promise<null>((r) => setTimeout(r, 2500, null))]);
+  // no name or number in the message: the admin opens the panel to see them
+  const onSubmitted = () => alertAdminChat('🪪 A new identity verification is waiting for review.', '/').catch(() => {});
+
   const needLedger = (res: Response) => {
     if (isLedgerConfigured()) return true;
     res.status(503).json({ error: 'Exchange is not configured yet' });
@@ -34,7 +74,9 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
     try {
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
-      res.json({ kyc: userView(await getKyc(user.uid)) });
+      const [kyc, bot, tgId] = await Promise.all([myKyc(user.uid), quickBotStatus(), telegramOf(user.uid).catch(() => null)]);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ kyc: { ...kyc, bot: bot?.connected ? bot.username : null, telegramLinked: Boolean(tgId) } });
     } catch (err) {
       fail(res, err, 'Could not load verification');
     }
@@ -44,9 +86,74 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
     try {
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
-      res.json({ kyc: await submitKyc(user.uid, req.body || {}) });
+      const kyc = await submitKyc(user.uid, req.body || {});
+      await onSubmitted();
+      res.json({ kyc });
     } catch (err) {
       fail(res, err, 'Could not send verification');
+    }
+  });
+
+  // one file, as the raw request body: id_front, id_back or selfie
+  app.post('/api/kyc/files/:kind', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const kind = req.params.kind as FileKind;
+      if (!FILE_KINDS.includes(kind)) throw new KycError(404, 'Unknown file');
+      limitUploads(user.uid);
+      res.json({ file: await withUploadSlot(user.uid, Number(req.headers['content-length']), async () => saveDraftFile(user.uid, kind, await fileBody(req, res), 'web')) });
+    } catch (err) {
+      fail(res, err, 'Could not save the file');
+    }
+  });
+
+  /* ---------------- Telegram bot ---------------- */
+  app.post('/api/telegram/webhook', async (req, res) => {
+    if (!isFromTelegram(req.headers['x-telegram-bot-api-secret-token'])) return void res.status(401).end();
+    try {
+      if (isLedgerConfigured()) await handleUpdate(req.body as TgUpdate, { tg: telegram, uidFor, onSubmitted });
+    } catch (err) {
+      console.error('[kyc bot]', err);
+    }
+    res.json({ ok: true }); // always 200, or Telegram would send the same message again and again
+  });
+
+  app.get('/api/admin/kyc/bot', async (req, res) => {
+    try {
+      await requireAdmin(req, deps);
+      res.json({ bot: await botStatus(true) });
+    } catch (err) {
+      fail(res, err, 'Could not reach Telegram');
+    }
+  });
+
+  app.post('/api/admin/kyc/bot', async (req, res) => {
+    try {
+      await requireAdmin(req, deps);
+      res.json({ bot: await connectBot() });
+    } catch (err) {
+      fail(res, err, 'Could not connect the bot');
+    }
+  });
+
+  /* ---------------- admin ---------------- */
+  // a document, decrypted for this admin; every view is recorded
+  app.get('/api/admin/kyc/files/:id', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const f = await openForAdmin(String(req.params.id), admin.uid);
+      res.set({
+        'Content-Type': f.mime,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Content-Disposition': 'inline',
+      });
+      res.send(f.data);
+    } catch (err) {
+      fail(res, err, 'Could not open the file');
     }
   });
 
@@ -80,7 +187,14 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
       if (!needLedger(res)) return;
       const admin = await requireAdmin(req, deps);
       const b = req.body || {};
-      const row = await reviewKyc(String(b.uid || ''), b.decision, b.note, admin.uid);
+      const row = await reviewKyc(String(b.uid || ''), b.decision, b.note, admin.uid, undefined, b.validUntil);
+      if (row && (row.status === 'verified' || row.status === 'rejected')) {
+        const { status, review_note } = row;
+        // waited for: the server may be paused as soon as it has answered
+        await telegramOf(row.uid)
+          .then((tgId) => (tgId ? tellResult(telegram, tgId, status, review_note) : undefined))
+          .catch((e: Error) => console.warn('[kyc] result not sent to Telegram:', e.message)); // e.g. never opened the bot
+      }
       res.json({ record: row ? adminView(row) : null });
     } catch (err) {
       fail(res, err, 'Could not save the review');

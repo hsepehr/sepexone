@@ -231,7 +231,7 @@ async function getProfile(db: Db, uid: string): Promise<ProfileRow | null> {
 
 async function getKycLite(db: Db, uid: string) {
   const r = await db.query<{ status: string; full_name: string | null; country: string | null }>(
-    'SELECT status, full_name, country FROM user_kyc WHERE uid = $1',
+    'SELECT status, full_name, country FROM user_identity WHERE uid = $1',
     [uid],
   );
   return r.rows[0] ?? { status: 'none', full_name: null, country: null };
@@ -1304,10 +1304,10 @@ export async function getOrder(uid: string | null, publicId: string, pool: pg.Po
   const s = (await pool.query<{ appeal_after_minutes: number }>('SELECT appeal_after_minutes FROM p2p_settings WHERE id')).rows[0];
   const view = orderView(o, uid, dec.get(o.asset) ?? 6, names);
   // the seller sees the buyer's verified name, to check the payment came from the buyer's own account
-  const kyc = await pool.query<{ uid: string; full_name: string | null; status: string }>('SELECT uid, full_name, status FROM user_kyc WHERE uid = ANY($1::text[])', [
+  const kyc = await pool.query<{ uid: string; full_name: string | null; status: string }>('SELECT uid, full_name, status FROM user_identity WHERE uid = ANY($1::text[])', [
     [o.buyer_uid, o.seller_uid],
   ]);
-  const nameOf = new Map(kyc.rows.map((k) => [k.uid, k.status === 'verified' ? k.full_name : null]));
+  const nameOf = new Map(kyc.rows.map((k) => [k.uid, k.status === 'verified' || k.status === 'expired' ? k.full_name : null]));
   const feedback = await pool.query<{ from_uid: string; positive: boolean; comment: string | null }>('SELECT from_uid, positive, comment FROM p2p_feedback WHERE order_id = $1', [o.id]);
   return {
     ...view,
@@ -1478,7 +1478,7 @@ export async function adminProfiles(filter: { which?: string; q?: string }, pool
   }
   const r = await pool.query<ProfileRow & { kyc_status: string | null; kyc_name: string | null; kyc_country: string | null }>(
     `SELECT p.*, k.status AS kyc_status, k.full_name AS kyc_name, k.country AS kyc_country
-       FROM p2p_profiles p LEFT JOIN user_kyc k ON k.uid = p.uid
+       FROM p2p_profiles p LEFT JOIN user_identity k ON k.uid = p.uid
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY p.updated_at DESC LIMIT 200`,
     vals,
   );
@@ -1870,10 +1870,10 @@ async function sendTelegram(chatId: string, text: string): Promise<boolean> {
 }
 
 /** Admin chat alert for a new appeal (same bot and admin chat the hot wallet alerts use). */
-export async function alertAdminChat(text: string) {
+export async function alertAdminChat(text: string, page = '/p2p/admin') {
   const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
   const chat = (process.env.ADMIN_TELEGRAM_CHAT_ID || '').trim();
   if (!token || !chat) return;
   const base = (process.env.APP_URL || '').replace(/\/+$/, '');
-  await sendTelegram(chat, text + (base ? `\n${base}/p2p/admin` : '')).catch(() => false);
+  await sendTelegram(chat, text + (base ? `\n${base}${page}` : '')).catch(() => false);
 }
