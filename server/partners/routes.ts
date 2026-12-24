@@ -18,7 +18,7 @@ import {
   updatePartnerProject,
   type PartnerProject,
 } from './partners.ts';
-import { acceptReturn, createReturn, getReturn, listUserReturns, rejectReturn, returnOptions, setReturnLimit } from './returns.ts';
+import { acceptReturn, createReturn, getReturn, listReturnUsers, listUserReturns, rejectReturn, returnOptions, setReturnLimit, setReturnUser } from './returns.ts';
 
 /** Where a new user signs in with Telegram and receives what is held for them. */
 const signupUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '') || null;
@@ -98,7 +98,7 @@ export function registerPartnerRoutes(app: Express, deps: SecureRouteDeps): void
   app.get(
     '/api/returns',
     user('Could not load transfers', async (uid, _req, res) => {
-      const [projects, recent] = await Promise.all([returnOptions(), listUserReturns(uid, 5)]);
+      const [projects, recent] = await Promise.all([returnOptions(uid), listUserReturns(uid, 5)]);
       res.json({ telegramId: projects.length ? await telegramIdOf(uid, deps) : null, projects, recent });
       // The project may have missed the first call; do not wait for the hourly run while the user is looking.
       if (recent.some((r) => r.status === 'pending')) void deliverWebhooks().catch((err) => console.error('[partners] webhooks', err));
@@ -132,6 +132,14 @@ export function registerPartnerRoutes(app: Express, deps: SecureRouteDeps): void
   app.get('/api/admin/partners', admin(async (_uid, _req, res) => void res.json({ projects: await listPartnerProjects() })));
   app.post('/api/admin/partners', admin(async (uid, req, res) => void res.json(await createPartnerProject(req.body || {}, uid, confirmSecret()))));
   app.post('/api/admin/partners/update', admin(async (uid, req, res) => void res.json({ projects: await updatePartnerProject(req.body || {}, uid) })));
+  app.get('/api/admin/partners/return-users', admin(async (_uid, req, res) => void res.json(await listReturnUsers(String(req.query.id ?? '')))));
+  app.post(
+    '/api/admin/partners/return-users',
+    admin(async (uid, req, res) => {
+      await setReturnUser(String(req.body?.id ?? ''), req.body || {}, uid);
+      res.json(await listReturnUsers(String(req.body?.id ?? '')));
+    }),
+  );
   app.post(
     '/api/admin/partners/return-limit',
     admin(async (uid, req, res) => {

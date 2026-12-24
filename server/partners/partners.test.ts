@@ -16,7 +16,7 @@ import {
   authenticateKey, CLAIM_DAYS, claimHeldTransfers, createPartnerProject, createPartnerTransfer, deliverWebhooks, expireHeldTransfers, getPartnerTransfer, listPartnerProjects, lookupAccount, MAX_WEBHOOK_ATTEMPTS,
   newApiKey, parseWebhookUrl, partnerInfo, rotatePartnerKey, testPartnerWebhook, updatePartnerProject, type PartnerProject,
 } from './partners.ts';
-import { acceptReturn, createReturn, expireReturns, getReturn, listUserReturns, rejectReturn, returnOptions, RETURNS_PER_DAY, setReturnLimit } from './returns.ts';
+import { acceptReturn, createReturn, expireReturns, getReturn, listReturnUsers, listUserReturns, rejectReturn, returnOptions, RETURNS_PER_DAY, setReturnLimit, setReturnUser } from './returns.ts';
 import { registerPartnerRoutes } from './routes.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -289,16 +289,38 @@ describe('returns: from Sepex back to the project', () => {
   });
 
   test('off until the admin sets a limit; needs a proved Telegram id', async () => {
-    assert.deepEqual(await returnOptions(pool), []);
+    assert.deepEqual(await returnOptions('tg_720000001', pool), []);
     await code(send('1'), 400, 'not_available');
     await assert.rejects(setReturnLimit('nope', { asset: 'USDT', dailyLimit: '1' }, 'admin', pool), /not found/);
     await setReturnLimit(id, { asset: 'USDT', dailyLimit: '50' }, 'admin', pool);
-    assert.deepEqual(await returnOptions(pool), [{ id, name: 'Kabuli Paisa', assets: [{ code: 'USDT', decimals: 6, leftToday: '50000000' }] }]);
+    assert.deepEqual(await returnOptions('tg_720000001', pool), [], 'a limit alone shows it to nobody');
+    await code(send('1'), 400, 'not_available');
+    for (const uid of ['tg_720000001', 'tg_720000002', 'proj']) await setReturnUser(id, { account: await ensureAccountNo(pool, uid), allowed: true }, 'admin', pool);
+    assert.deepEqual(await returnOptions('tg_720000001', pool), [{ id, name: 'Kabuli Paisa', assets: [{ code: 'USDT', decimals: 6, leftToday: '50000000' }] }]);
     await code(send('1', 'tg_720000001', { telegramId: null }), 400, 'telegram_required');
     for (const amount of ['0', '-1', '1.00001', 'x', '']) await code(send(amount), 400, 'invalid_amount');
     await code(send('1000', 'tg_720000001'), 400, 'daily_amount_limit');
     await code(send('1', 'proj', { telegramId: '720000009' }), 400, 'invalid_request');
     assert.equal(await bal('tg_720000001'), 100n * USDT);
+  });
+
+  test('only users an admin allowed see it or can use it', async () => {
+    const no = await ensureAccountNo(pool, 'tg_700000001'); // received tokens from the project, not allowed
+    assert.deepEqual(await returnOptions('tg_700000001', pool), []);
+    await code(send('1', 'tg_700000001'), 400, 'not_available');
+    assert.ok((await listReturnUsers(id, pool)).candidates.some((u) => u.account === no && u.name === 'Ah***d'));
+    await setReturnUser(id, { account: no, allowed: true }, 'admin', pool);
+    assert.equal((await returnOptions('tg_700000001', pool)).length, 1);
+    let list = await listReturnUsers(id, pool);
+    assert.ok(list.allowed.some((u) => u.account === no) && !list.candidates.some((u) => u.account === no));
+    await setReturnUser(id, { account: no, allowed: false }, 'admin', pool);
+    list = await listReturnUsers(id, pool);
+    assert.ok(!list.allowed.some((u) => u.account === no) && list.candidates.some((u) => u.account === no));
+    assert.deepEqual(await returnOptions('tg_700000001', pool), []);
+    await code(send('1', 'tg_700000001'), 400, 'not_available');
+    await assert.rejects(setReturnUser(id, { account: '99999999', allowed: true }, 'admin', pool), /No account/);
+    await assert.rejects(setReturnUser(id, { account: 'tg_700000001', allowed: true }, 'admin', pool), /8-digit/);
+    await assert.rejects(setReturnUser('nope', { account: no, allowed: true }, 'admin', pool), /Project not found/);
   });
 
   test('one request locks once; accepting pays the project once; it cannot be refunded afterwards', async () => {
@@ -316,7 +338,7 @@ describe('returns: from Sepex back to the project', () => {
     assert.ok(done.every((d) => d.status === 'accepted'));
     assert.deepEqual([await bal('tg_720000001'), await locked('tg_720000001'), await bal('proj')], [90n * USDT, 0n, before + 10n * USDT]);
     await code(rejectReturn(project, rid, 'x', pool), 409, 'return_accepted');
-    assert.equal((await returnOptions(pool))[0].assets[0].leftToday, '40000000');
+    assert.equal((await returnOptions('tg_720000001', pool))[0].assets[0].leftToday, '40000000');
   });
 
   test('a refusal or no answer gives the tokens back, and it can no longer be accepted', async () => {
@@ -332,7 +354,7 @@ describe('returns: from Sepex back to the project', () => {
     await code(acceptReturn(project, b, pool), 409, 'return_refunded');
     assert.deepEqual([await bal('tg_720000001'), await locked('tg_720000001'), await bal('proj')], [90n * USDT, 0n, before]);
     assert.equal((await listUserReturns('tg_720000001', 1, pool))[0].reason, 'no_answer');
-    assert.equal((await returnOptions(pool))[0].assets[0].leftToday, '40000000', 'refunded amounts do not use the limit');
+    assert.equal((await returnOptions('tg_720000001', pool))[0].assets[0].leftToday, '40000000', 'refunded amounts do not use the limit');
   });
 
   test('accept and refund at the same moment: only one wins', async () => {
@@ -355,7 +377,7 @@ describe('returns: from Sepex back to the project', () => {
     for (let i = made.length; i < RETURNS_PER_DAY; i++) await send('1', 'tg_720000002');
     await code(send('1', 'tg_720000002'), 400, 'daily_count_limit');
     await setReturnLimit(id, { asset: 'USDT', dailyLimit: '0' }, 'admin', pool);
-    assert.deepEqual(await returnOptions(pool), []);
+    assert.deepEqual(await returnOptions('tg_720000001', pool), []);
     assert.deepEqual((await listPartnerProjects(pool))[0].returnLimits, []);
   });
 });
@@ -377,7 +399,7 @@ test('HTTP: no or wrong key is 401 in the documented shape, admin routes need si
     const ok = await fetch(`${base}/api/partner/v1/transfers/w1`, { headers: { Authorization: `Bearer ${keys.apiKey}` } });
     assert.equal(ok.status, 200);
     assert.equal(((await ok.json()) as { transfer: { externalId: string } }).transfer.externalId, 'w1');
-    assert.equal((await fetch(`${base}/api/admin/partners`)).status, 401);
+    for (const path of ['partners', 'partners/return-users?id=x']) assert.equal((await fetch(`${base}/api/admin/${path}`)).status, 401);
     for (const method of ['GET', 'POST']) assert.equal((await fetch(`${base}/api/returns`, { method })).status, 401);
   } finally {
     server.close();

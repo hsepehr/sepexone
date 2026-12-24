@@ -89,6 +89,9 @@ A Sepex user can send tokens back to their account in your project. The recipien
 Telegram user; nobody types an address. It is off until the Sepex admin saves a **return limit** for a token (Admin →
 Project API; all users together, rolling 24 hours). It needs a webhook address.
 
+Only users the Sepex admin allowed for your project (same place, by account number) can use it. Everyone else never sees
+your project in Sepex. Receiving tokens from your project does not allow a user by itself.
+
 1. The user confirms in Sepex. The amount is locked and you get the webhook `return.created` with
    `{"returnId": "R...", "status": "pending", "asset": "PAISA", "amount": "250.5", "telegramId": "123456789", ...}`.
 2. Read it with your own key: `GET /returns/{returnId}`. Find your user by the `telegramId` **Telegram verified**.

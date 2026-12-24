@@ -2,7 +2,7 @@
 -- The amount leaves the user's available balance and is locked under 'partner_return'. The project's server then
 -- accepts it (it moves to the project's own Sepex account, which is what backs the credit there) or rejects it, or
 -- expires_at passes; in both of those cases it goes back to the user.
--- Off until an admin sets a daily limit for a token.
+-- Off until an admin sets a daily limit for a token, and only for the users an admin allowed: nobody else sees it.
 
 CREATE TABLE partner_return_limits (
   project_id  text NOT NULL REFERENCES partner_projects (id),
@@ -12,6 +12,16 @@ CREATE TABLE partner_return_limits (
   updated_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (project_id, asset)
 );
+
+CREATE TABLE partner_return_users (
+  project_id  text NOT NULL REFERENCES partner_projects (id),
+  uid         text NOT NULL,
+  allowed     boolean NOT NULL,                                      -- false = permission taken back (kept as a record)
+  updated_by  text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, uid)
+);
+CREATE INDEX partner_return_users_uid_idx ON partner_return_users (uid) WHERE allowed;
 
 CREATE TABLE partner_returns (
   id           bigserial PRIMARY KEY,

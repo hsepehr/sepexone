@@ -5,6 +5,7 @@
  *   accepted  the project's server took it: the amount is in the project's Sepex account, so its credit is backed
  *   refunded  the project refused it (e.g. it does not know this Telegram user) or did not answer in RETURN_HOURS
  *
+ * Sepex is independent of its projects: only users an admin allowed for a project can use this, or even see it.
  * The user never types a recipient: the Telegram id is the one Telegram proved at sign-in or linking.
  * Each step has its own ledger key and runs under the row lock, so a return is settled exactly once.
  */
@@ -14,6 +15,7 @@ import { getPool } from '../ledger/db.ts';
 import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { assertCanSendOut } from '../kyc/kyc.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
+import { uidFromAccount } from '../transfers/payouts.ts';
 import { TransferError, type UserDirectory } from '../transfers/transfers.ts';
 import { human, queueWebhook, type PartnerProject } from './partners.ts';
 
@@ -78,15 +80,16 @@ async function usedToday(db: pg.Pool | pg.PoolClient, projectId: string, asset: 
   return BigInt(r.rows[0].total);
 }
 
-/** Projects a user can send to now, with the tokens and what is left of today's limit. */
-export async function returnOptions(pool: pg.Pool = getPool()) {
+/** Projects this user may send to now, with the tokens and what is left of today's limit. Empty for everyone an admin did not allow. */
+export async function returnOptions(uid: string, pool: pg.Pool = getPool()) {
   const r = await pool.query<{ id: string; name: string; asset: string; decimals: number; daily_cap: string; used: string }>(
     `SELECT p.id, s.label AS name, l.asset, a.decimals, l.daily_cap::text,
             (SELECT coalesce(sum(t.amount), 0) FROM partner_returns t WHERE t.project_id = p.id AND t.asset = l.asset
                AND t.status <> 'refunded' AND t.created_at > now() - interval '24 hours')::text AS used
        FROM partner_return_limits l JOIN partner_projects p ON p.id = l.project_id JOIN payout_senders s ON s.uid = p.sender_uid
-       JOIN assets a ON a.code = l.asset
+       JOIN assets a ON a.code = l.asset JOIN partner_return_users u ON u.project_id = p.id AND u.uid = $1 AND u.allowed
       WHERE l.daily_cap > 0 AND p.enabled AND p.key_hash IS NOT NULL AND p.webhook_url IS NOT NULL ORDER BY p.created_at, l.asset`,
+    [uid],
   );
   const out: { id: string; name: string; assets: { code: string; decimals: number; leftToday: string }[] }[] = [];
   for (const x of r.rows) {
@@ -148,8 +151,9 @@ export async function createReturn(
     await assertCanSendOut(c, uid, (status, msg) => new TransferError(status, msg, 'sender_blocked'));
     const p = await c.query<{ sender_uid: string; daily_cap: string }>(
       `SELECT p.sender_uid, l.daily_cap::text FROM partner_projects p JOIN partner_return_limits l ON l.project_id = p.id AND l.asset = $2
+         JOIN partner_return_users u ON u.project_id = p.id AND u.uid = $3 AND u.allowed
         WHERE p.id = $1 AND p.enabled AND p.key_hash IS NOT NULL AND p.webhook_url IS NOT NULL AND l.daily_cap > 0`,
-      [projectId, asset],
+      [projectId, asset, uid],
     );
     if (!p.rowCount) throw new TransferError(400, 'This transfer is not available now', 'not_available');
     if (p.rows[0].sender_uid === uid) throw new TransferError(400, 'This is the project account itself', 'invalid_request');
@@ -258,6 +262,48 @@ export async function expireReturns(pool: pg.Pool = getPool()): Promise<number> 
     }
   }
   return n;
+}
+
+/** Admin: lets one user send back to this project, or takes that permission away. What is already on its way still settles. */
+export async function setReturnUser(projectId: string, input: { account?: unknown; allowed?: unknown }, adminUid: string, pool: pg.Pool = getPool()) {
+  const account = String(input.account ?? '').trim();
+  if (!/^\d{8}$/.test(account)) throw new TransferError(400, 'Enter the 8-digit Sepex account number');
+  if (typeof input.allowed !== 'boolean') throw new TransferError(400, 'allowed must be true or false');
+  const uid = await uidFromAccount(pool, account);
+  if (!(await pool.query('SELECT 1 FROM partner_projects WHERE id = $1', [projectId])).rowCount) throw new TransferError(404, 'Project not found');
+  await pool.query(
+    `INSERT INTO partner_return_users (project_id, uid, allowed, updated_by) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (project_id, uid) DO UPDATE SET allowed = EXCLUDED.allowed, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+    [projectId, uid, input.allowed, adminUid],
+  );
+}
+
+export interface ReturnUser {
+  account: string;
+  name: string | null;
+}
+
+/** Admin: who is allowed, and who already received tokens from this project and could be (newest first). */
+export async function listReturnUsers(projectId: string, pool: pg.Pool = getPool()): Promise<{ allowed: ReturnUser[]; candidates: ReturnUser[] }> {
+  const [allowed, candidates] = await Promise.all([
+    pool.query<ReturnUser>(
+      `SELECT n.account_no AS account,
+              (SELECT recipient_label FROM partner_transfers t WHERE t.project_id = u.project_id AND t.to_uid = u.uid ORDER BY t.id DESC LIMIT 1) AS name
+         FROM partner_return_users u JOIN user_account_numbers n ON n.uid = u.uid
+        WHERE u.project_id = $1 AND u.allowed ORDER BY u.updated_at DESC LIMIT 500`,
+      [projectId],
+    ),
+    pool.query<ReturnUser>(
+      `SELECT n.account_no AS account, x.name FROM (
+         SELECT to_uid, max(id) AS last, (array_agg(recipient_label ORDER BY id DESC))[1] AS name
+           FROM partner_transfers WHERE project_id = $1 AND status = 'completed' GROUP BY to_uid) x
+         JOIN user_account_numbers n ON n.uid = x.to_uid
+        WHERE NOT EXISTS (SELECT 1 FROM partner_return_users u WHERE u.project_id = $1 AND u.uid = x.to_uid AND u.allowed)
+        ORDER BY x.last DESC LIMIT 50`,
+      [projectId],
+    ),
+  ]);
+  return { allowed: allowed.rows, candidates: candidates.rows };
 }
 
 /** Admin: the daily limit of one token; 0 turns it off. */
