@@ -10,7 +10,7 @@ set -euo pipefail
 
 PROJECT=sepex-one
 REGION=us-central1
-BUCKET=sepex-one-db-backups
+BUCKET=sepex-backup-603972953698 # in the Google project of the same name
 REPO=https://github.com/hsepehr/sepexone.git
 
 gcloud config set project "$PROJECT" >/dev/null 2>&1
