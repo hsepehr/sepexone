@@ -88,7 +88,7 @@ export async function identityOf(db: Db, uid: string): Promise<Identity> {
     : { status: 'none', required: false, fullName: null, country: null, verifiedUntil: null, ended: false };
 }
 
-/** Is this user verified right now? An ended verification does not count. */
+/** Is this user verified right now? The one place the withdrawal limit asks; an ended verification does not count. */
 export async function isVerified(db: Db, uid: string): Promise<boolean> {
   return (await identityOf(db, uid)).status === 'verified';
 }

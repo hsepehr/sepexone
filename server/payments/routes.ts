@@ -21,10 +21,12 @@ import {
   promoteDelayed,
   publicView,
   requestWithdrawal,
+  walletReadyAt,
   WithdrawalError,
   type WithdrawalRow,
 } from './withdrawals.ts';
-
+import { alertReviews, isTrusted, KYC_WINDOW_DAYS, loadRules, saveRules } from './withdrawalRules.ts';
+import { alertUser, heldWithdrawalText, newWalletText } from '../auth/securityAlerts.ts';
 
 export function fail(res: Response, err: unknown, fallback: string) {
   const status = (err as { status?: number }).status;
@@ -156,6 +158,8 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!ins.rowCount) {
         const owner = await getPool().query<{ uid: string }>(`SELECT uid FROM wallet_links WHERE chain = 'TON' AND address = $1`, [raw]);
         if (owner.rows[0]?.uid !== user.uid) throw new WithdrawalError(409, 'This wallet is already linked to another account');
+      } else {
+        await alertUser(user.uid, newWalletText('TON', result.address.toString({ bounceable: false, urlSafe: true })), deps);
       }
       // Deposits that arrived from this wallet before it was verified now belong to this user.
       const claimed = await claimUnmatchedDeposits(getPool(), user.uid, raw);
@@ -201,6 +205,8 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
           raw: w.address,
           address: w.chain === 'TON' ? Address.parseRaw(w.address).toString({ bounceable: false, urlSafe: true }) : w.address,
           verifiedAt: w.verified_at,
+          // payouts to it are instant from this time on
+          readyAt: walletReadyAt(w.verified_at),
         })),
       });
     } catch (err) {
@@ -304,9 +310,11 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
   app.get('/api/withdrawal/config', async (req, res) => {
     try {
       if (!needLedger(res)) return;
-      await requireUser(req, deps);
-      const assets = await loadAssets(getPool());
+      const user = await requireUser(req, deps);
+      const [assets, rules, trusted] = await Promise.all([loadAssets(getPool()), loadRules(getPool()), isTrusted(getPool(), user.uid)]);
       res.json({
+        // this account's next withdrawal is checked by an admin
+        needsApproval: rules.firstNeedsAdmin && !trusted,
         assets: assets
           .filter((a) => a.withdrawals_enabled)
           .map((a) => ({
@@ -335,7 +343,12 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         network: body.network === 'BSC' ? 'BSC' : 'TON',
       });
       if (w.status === 'approved') wakeSigner('withdrawal approved automatically');
-      res.json({ withdrawal: publicView(w) });
+      if (w.status === 'review') await alertReviews(getPool()).catch((err: unknown) => console.error('[payments] review alert', err));
+      const view = publicView(w);
+      if (w.status === 'pending_delay') {
+        await alertUser(user.uid, heldWithdrawalText(String(body.amount).trim(), w.asset, view.toAddress, new Date(w.available_at)), deps);
+      }
+      res.json({ withdrawal: view });
     } catch (err) {
       fail(res, err, 'Could not create withdrawal');
     }
@@ -369,11 +382,13 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!needLedger(res)) return;
       await requireAdmin(req, deps);
       const status = String(req.query.status || 'review');
-      const r = await getPool().query<WithdrawalRow & { decimals: number }>(
-        `SELECT w.*, a.decimals FROM withdrawals w JOIN assets a ON a.code = w.asset WHERE w.status = $1 ORDER BY w.id LIMIT 200`,
+      const r = await getPool().query<WithdrawalRow & { decimals: number; first: boolean; kyc: string | null }>(
+        `SELECT w.*, a.decimals, k.status AS kyc,
+                NOT EXISTS (SELECT 1 FROM withdrawals d WHERE d.uid = w.uid AND d.status = 'completed' AND d.reviewed_by IS NOT NULL) AS first
+           FROM withdrawals w JOIN assets a ON a.code = w.asset LEFT JOIN user_identity k ON k.uid = w.uid WHERE w.status = $1 ORDER BY w.id LIMIT 200`,
         [status],
       );
-      res.json({ withdrawals: r.rows.map((w) => ({ ...publicView(w), uid: w.uid, error: w.error, decimals: w.decimals })) });
+      res.json({ withdrawals: r.rows.map((w) => ({ ...publicView(w), uid: w.uid, error: w.error, decimals: w.decimals, first: w.first, kycVerified: w.kyc === 'verified' })) });
     } catch (err) {
       fail(res, err, 'Could not load withdrawals');
     }
@@ -476,6 +491,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         updatedAt: settings.rows[0]?.updated_at || null,
         balanceError,
         assets,
+        rules: { ...(await loadRules(pool)), windowDays: KYC_WINDOW_DAYS },
       });
     } catch (err) {
       fail(res, err, 'Could not load hot wallet');
@@ -488,10 +504,27 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!needLedger(res)) return;
       await requireAdmin(req, deps);
       const promoted = await promoteDelayed(getPool());
+      await alertReviews(getPool()).catch((err: unknown) => console.error('[payments] review alert', err));
       const run = await runSigner('admin pressed Run now');
       res.status(run.ok ? 200 : 502).json({ promoted, ...run });
     } catch (err) {
       fail(res, err, 'Could not run the signer');
+    }
+  });
+
+  app.post('/api/admin/withdrawal-rules', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const b = req.body as { firstNeedsAdmin?: unknown; kycAboveUsd?: unknown };
+      if (typeof b.firstNeedsAdmin !== 'boolean') throw new WithdrawalError(400, 'firstNeedsAdmin must be true or false');
+      const usd = b.kycAboveUsd;
+      if (usd !== null && !(typeof usd === 'number' && Number.isFinite(usd) && usd >= 0 && usd <= 1_000_000)) {
+        throw new WithdrawalError(400, 'kycAboveUsd must be null or a number from 0 to 1,000,000');
+      }
+      res.json({ rules: await saveRules(getPool(), { firstNeedsAdmin: b.firstNeedsAdmin, kycAboveUsd: usd }, admin.uid) });
+    } catch (err) {
+      fail(res, err, 'Could not save the withdrawal rules');
     }
   });
 
@@ -522,6 +555,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!needLedger(res)) return;
       const scan = await scanDeposits(getPool(), tonClient(), depositAddress());
       const promoted = await promoteDelayed(getPool());
+      await alertReviews(getPool()).catch((err: unknown) => console.error('[payments] review alert', err));
       // Wake the (sleeping) signer only when a payout is waiting, so an empty queue costs nothing more.
       const queued = Number(
         (await getPool().query<{ n: string }>(`SELECT count(*)::text AS n FROM withdrawals WHERE status IN ('approved', 'signing')`)).rows[0]?.n || 0,
