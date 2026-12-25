@@ -207,7 +207,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
             return {
               ...marketView(m),
               pool: !!p?.enabled,
-              // someone to trade with: the house pool, or orders in the book. The Spot page lists only these pairs.
+              // someone to trade with: the house pool, or orders in the book. The Spot page lists every pair and warns on the others.
               tradable: !!p?.enabled || !!t?.bestBid || !!t?.bestAsk,
               priceMode: p?.enabled ? p.priceMode : null,
               // the price users see: live market price, else the virtual pool's price, else last trade / best bid / ask
