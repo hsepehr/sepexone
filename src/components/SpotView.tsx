@@ -20,7 +20,7 @@ interface Ticker {
 }
 interface Market {
   symbol: string;
-  /** false = nobody to trade with yet (no pool, no orders) */
+  /** false = nobody to trade with yet (no pool, no orders): listed for its price, the form shows a notice */
   tradable?: boolean;
   base: string;
   quote: string;
@@ -197,8 +197,8 @@ export function SpotView() {
       const r = await fetch('/api/spot/markets');
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'error');
-      // pairs with no pool and no orders stay hidden until there is someone to trade with
-      const list: Market[] = (d.markets || []).filter((x: Market) => x.tradable !== false);
+      // every pair the admin lists is shown, for its price too; the order form says when nobody trades it yet
+      const list: Market[] = d.markets || [];
       setMarkets(list);
       setSymbol((s) => (list.some((x) => x.symbol === s) ? s : list[0]?.symbol || ''));
       setLoadError('');
@@ -620,7 +620,18 @@ export function SpotView() {
             )}
           </div>
         )}
-        {preview?.error && <div className="text-amber-400">{preview.error}</div>}
+        {m?.tradable === false && (
+          <div data-no-liquidity dir={fa ? 'rtl' : 'ltr'} className="rounded-lg bg-amber-500/10 p-2 text-amber-300">
+            {L(
+              `نقدینگی برای ${m.base} هنوز موجود نیست؛ فعلاً خرید و فروش فوری ممکن نیست.`,
+              `No liquidity for ${m.base} yet; it cannot be bought or sold instantly for now.`,
+            )}
+          </div>
+        )}
+        {/* the notice above already says it, in the user's language */}
+        {preview?.error && !(m?.tradable === false && preview.error.startsWith('No liquidity')) && (
+          <div className="text-amber-400">{preview.error}</div>
+        )}
         {m && (
           <div className="flex justify-between">
             <span>{L('کارمزد', 'Fee')}</span>
