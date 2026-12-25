@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedDelete, authedGet, authedPatch, authedPost } from '../firebase';
-import { formatUnits, parseUnits, plainNumber } from '../lib/units';
+import { fitLot, fitTick, formatUnits, parseUnits, plainNumber, toInput } from '../lib/units';
 import { AdminMarketMakerPanel } from './AdminMarketMakerPanel';
 
 interface AssetRow {
@@ -48,6 +48,8 @@ interface MarketRow {
   qtyStep: string;
   minOrder: string;
   minNotional: string;
+  /** "0" = no limit */
+  maxOrder?: string;
   makerFeeBps: number;
   takerFeeBps: number;
   status: 'active' | 'cancel_only' | 'halted';
@@ -89,6 +91,8 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
   const [markets, setMarkets] = useState<MarketRow[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** market whose lot and order limits are being edited */
+  const [sizing, setSizing] = useState<MarketRow | null>(null);
   const [na, setNa] = useState({ network: 'TON' as 'TON' | 'BSC', code: '', name: '', decimals: '9', contractAddress: '' });
   const [nm, setNm] = useState({ base: '', quote: 'USDT', priceTick: '0.000001', priceDecimals: '', qtyStep: '1', minOrder: '100', minNotional: '0.1', makerFeeBps: '10', takerFeeBps: '20' });
 
@@ -255,42 +259,6 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
     }, L('دقت بازار تنظیم شد', 'Market precision set'));
   };
 
-  const editLot = (mk: MarketRow) => {
-    if (mk.status !== 'halted') {
-      window.alert(L('برای تغییر گام مقدار (Lot)، اول بازار را halted کنید.', 'Halt the market first to change the lot size.'));
-      return;
-    }
-    const plain = (v: string, d: number) => formatUnits(v, d).replace(/,/g, '');
-    const qtyStep = window.prompt(`${L('گام مقدار (Lot)', 'Lot size')} (${mk.base})`, plain(mk.qtyStep, mk.baseDecimals));
-    if (qtyStep === null || !qtyStep.trim()) return;
-    const minOrder = window.prompt(
-      `${L('حداقل مقدار سفارش (باید مضرب Lot باشد)', 'Min order (a multiple of the lot)')} (${mk.base})`,
-      plain(mk.minOrder, mk.baseDecimals),
-    );
-    if (minOrder === null || !minOrder.trim()) return;
-    void run(
-      () => authedPatch('/api/admin/spot/markets', { symbol: mk.symbol, qtyStep: qtyStep.trim(), minOrder: minOrder.trim() }),
-      L('گام مقدار ذخیره شد', 'Lot size saved'),
-    );
-  };
-
-  const editMarketLimits = (mk: MarketRow & { maxOrder?: string }) => {
-    const plain = (v: string, d: number) => formatUnits(v, d).replace(/,/g, '');
-    const minOrder = window.prompt(`${L('حداقل مقدار سفارش', 'Min order')} (${mk.base})`, plain(mk.minOrder, mk.baseDecimals));
-    if (minOrder === null) return;
-    const minNotional = window.prompt(`${L('حداقل ارزش سفارش', 'Min order value')} (${mk.quote})`, plain(mk.minNotional, mk.quoteDecimals));
-    if (minNotional === null) return;
-    const maxOrder = window.prompt(
-      `${L('حداکثر مقدار سفارش (0 = بدون سقف)', 'Max order (0 = no limit)')} (${mk.base})`,
-      plain(mk.maxOrder || '0', mk.baseDecimals),
-    );
-    if (maxOrder === null) return;
-    void run(
-      () => authedPatch('/api/admin/spot/markets', { symbol: mk.symbol, minOrder, minNotional, maxOrder }),
-      L('محدودیت‌های بازار ذخیره شد', 'Market limits saved'),
-    );
-  };
-
   const editLimits = (a: AssetRow) => {
     const f = (k: keyof AssetRow, label: string) => window.prompt(`${label} (${a.code})`, formatUnits(String(a[k]), a.decimals).replace(/,/g, ''));
     const min_deposit = f('min_deposit', L('حداقل واریز', 'Min deposit'));
@@ -454,6 +422,21 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
       </div>
 
       {/* markets */}
+      {/* the same message as at the top of the panel, which is off screen from here */}
+      {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
+      {sizing && (
+        <MarketSizeForm
+          key={sizing.symbol}
+          fa={fa}
+          mk={sizing}
+          onClose={() => setSizing(null)}
+          onSaved={() => {
+            setSizing(null);
+            setMsg({ ok: true, text: `${sizing.symbol}: ${L('ذخیره شد', 'Saved')}` });
+            void load();
+          }}
+        />
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-xs" dir="ltr">
           <thead className="text-slate-500">
@@ -492,12 +475,12 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
                   )}
                 </td>
                 <td className="pr-2">
-                  <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => editLot(mk)}>
+                  <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => setSizing(mk)}>
                     {formatUnits(mk.qtyStep, mk.baseDecimals)}
                   </button>
                 </td>
                 <td className="pr-2">
-                  <button className="text-sky-400 hover:underline" onClick={() => editMarketLimits(mk)}>
+                  <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => setSizing(mk)}>
                     {formatUnits(mk.minOrder, mk.baseDecimals)} · {formatUnits(mk.minNotional, mk.quoteDecimals)} {mk.quote}
                   </button>
                 </td>
@@ -549,6 +532,107 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
             {L('ساخت بازار', 'Create market')}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Lot, minimum and maximum of one market in one form. The minimum must be a multiple of the lot, so typing a smaller
+ * minimum makes the lot (and, if needed, the price tick) follow; what will change is shown before saving.
+ */
+function MarketSizeForm({ fa, mk, onClose, onSaved }: { fa: boolean; mk: MarketRow; onClose: () => void; onSaved: () => void }) {
+  const L = (f: string, e: string) => (fa ? f : e);
+  const pd = mk.priceDecimals ?? mk.quoteDecimals;
+  const [min, setMin] = useState(toInput(BigInt(mk.minOrder), mk.baseDecimals));
+  const [value, setValue] = useState(toInput(BigInt(mk.minNotional), mk.quoteDecimals));
+  const [max, setMax] = useState(toInput(BigInt(mk.maxOrder || '0'), mk.baseDecimals));
+  /** null = follows the minimum */
+  const [lotTyped, setLotTyped] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const minU = parseUnits(min, mk.baseDecimals);
+  const valueU = parseUnits(value, mk.quoteDecimals);
+  const maxU = parseUnits(max, mk.baseDecimals);
+  const oldLot = BigInt(mk.qtyStep);
+  const lotU = lotTyped === null ? fitLot(minU ?? 0n, oldLot) : parseUnits(lotTyped, mk.baseDecimals);
+  const oldTick = BigInt(mk.priceTick);
+  // the tick is touched only together with the lot
+  const tickU = lotU === null || lotU === oldLot ? oldTick : fitTick(oldTick, lotU, mk.baseDecimals + pd - mk.quoteDecimals);
+
+  const problem =
+    minU === null || minU <= 0n
+      ? L(`حداقل مقدار باید عددی بزرگ‌تر از صفر با حداکثر ${mk.baseDecimals} رقم اعشار باشد.`, `The minimum amount must be above zero, with up to ${mk.baseDecimals} decimals.`)
+      : valueU === null
+        ? L(`حداقل ارزش باید عدد با حداکثر ${mk.quoteDecimals} رقم اعشار باشد.`, `The minimum value must be a number with up to ${mk.quoteDecimals} decimals.`)
+        : lotU === null || lotU <= 0n
+          ? L('Lot باید عددی بزرگ‌تر از صفر باشد.', 'The lot must be above zero.')
+          : minU % lotU !== 0n
+            ? L('حداقل مقدار باید مضرب Lot باشد.', 'The minimum amount must be a multiple of the lot.')
+            : maxU === null || maxU % lotU !== 0n || (maxU > 0n && maxU < minU)
+              ? L('حداکثر باید 0 یا مضرب Lot و بزرگ‌تر از حداقل باشد.', 'The maximum must be 0, or a multiple of the lot above the minimum.')
+              : '';
+
+  const save = async () => {
+    if (problem || minU === null || valueU === null || maxU === null || lotU === null) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await authedPatch<{ error?: string }>('/api/admin/spot/markets', {
+        symbol: mk.symbol,
+        minOrder: toInput(minU, mk.baseDecimals),
+        minNotional: toInput(valueU, mk.quoteDecimals),
+        maxOrder: toInput(maxU, mk.baseDecimals),
+        ...(lotU !== oldLot ? { qtyStep: toInput(lotU, mk.baseDecimals) } : {}),
+        ...(tickU !== oldTick ? { priceTick: toInput(tickU, pd) } : {}),
+      });
+      if (r.ok) onSaved();
+      else setError(r.data.error || 'Failed');
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const field = (label: string, v: string, on: (x: string) => void) => (
+    <label className="block">
+      <span className="mb-0.5 block text-[11px] text-slate-500">{label}</span>
+      <input dir="ltr" inputMode="decimal" className={input} value={v} onChange={(e) => on(e.target.value)} />
+    </label>
+  );
+  const change = (name: string, from: bigint, to: bigint, d: number) => (
+    <div>
+      {name}: <bdi dir="ltr">{formatUnits(from, d)}</bdi> {L('می‌شود', 'becomes')} <bdi dir="ltr">{formatUnits(to, d)}</bdi>
+    </div>
+  );
+
+  return (
+    <div data-market-size className="space-y-2 rounded-lg border border-sky-500/40 bg-slate-900/60 p-3">
+      <div className="text-xs font-semibold text-slate-200">
+        {L('حداقل و حداکثر سفارش', 'Order limits')} <bdi dir="ltr">{mk.symbol}</bdi>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {field(`${L('حداقل مقدار', 'Min amount')} (${mk.base})`, min, setMin)}
+        {field(`${L('حداقل ارزش', 'Min value')} (${mk.quote})`, value, setValue)}
+        {field(`${L('حداکثر مقدار، 0 = بدون سقف', 'Max amount, 0 = no limit')} (${mk.base})`, max, setMax)}
+        {field(`${L('گام مقدار (Lot)', 'Lot size')} (${mk.base})`, lotTyped ?? (lotU === null ? '' : toInput(lotU, mk.baseDecimals)), setLotTyped)}
+      </div>
+      {!problem && lotU !== null && (lotU !== oldLot || tickU !== oldTick) && (
+        <div className="text-[11px] text-amber-300">
+          {lotU !== oldLot && change('Lot', oldLot, lotU, mk.baseDecimals)}
+          {tickU !== oldTick && change(L('گام قیمت (Tick)', 'Price tick'), oldTick, tickU, pd)}
+        </div>
+      )}
+      {(problem || error) && <div className="text-xs text-rose-400">{problem || error}</div>}
+      <div className="flex gap-2">
+        <button className={btn} disabled={busy || !!problem} onClick={() => void save()}>
+          {L('ذخیره', 'Save')}
+        </button>
+        <button className="px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200" disabled={busy} onClick={onClose}>
+          {L('انصراف', 'Cancel')}
+        </button>
       </div>
     </div>
   );
