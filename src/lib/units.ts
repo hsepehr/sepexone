@@ -32,3 +32,24 @@ export function plainNumber(n: number, sig = 4): string {
   if (Math.abs(n) >= 1) return n.toLocaleString('en-US', { maximumFractionDigits: 4, useGrouping: false });
   return n.toLocaleString('en-US', { maximumSignificantDigits: sig, useGrouping: false });
 }
+
+/**
+ * Lot size that allows this minimum order: the current lot when it already divides the minimum, else the largest
+ * finer one (e.g. lot 1, minimum 0.00001 -> 0.00001). It always divides the current lot, so open orders stay valid.
+ */
+export function fitLot(minOrder: bigint, lot: bigint): bigint {
+  if (minOrder <= 0n || lot <= 0n || minOrder % lot === 0n) return lot;
+  let a = lot;
+  let b = 1n;
+  while (minOrder % (b * 10n) === 0n) b *= 10n;
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+
+/** Price tick for this lot: one lot at one tick must be worth at least 1 quote unit (the server refuses less). */
+export function fitTick(tick: bigint, lot: bigint, priceBaseDecimals: number): bigint {
+  if (tick <= 0n || lot <= 0n) return tick;
+  let t = tick;
+  while (t * lot < 10n ** BigInt(priceBaseDecimals)) t *= 10n;
+  return t;
+}

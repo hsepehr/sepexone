@@ -331,8 +331,8 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
 /**
  * patch keys: status ('active' | 'cancel_only' | 'halted'), makerFeeBps, takerFeeBps, minOrder, maxOrder,
  * minNotional, maxOpenOrders, displayOrder, priceTick (finer any time; coarser only without open orders),
- * priceDecimals (raise only, market halted; see rescaleMarketPrices), qtyStep (lot size: only while the market
- * is halted, because resting orders were validated against it). Halting cancels every resting order and unlocks funds.
+ * priceDecimals (raise only, market halted; see rescaleMarketPrices), qtyStep (lot size: finer any time;
+ * otherwise only while the market is halted, because resting orders were validated against it). Halting cancels every resting order and unlocks funds.
  */
 export async function updateMarket(symbol: string, patch: Record<string, unknown>, adminUid: string, pool: pg.Pool = getPool()) {
   if (patch.priceDecimals !== undefined && patch.priceDecimals !== '') {
@@ -373,11 +373,14 @@ export async function updateMarket(symbol: string, patch: Record<string, unknown
     const v = units(patch.qtyStep, bd, 'qtyStep');
     if (v <= 0n) throw new SpotError(400, 'Lot size must be positive');
     if (v !== step) {
-      if (m.rows[0].status !== 'halted' || patch.status !== undefined) {
-        throw new SpotError(409, 'Halt the market first: the lot size can only change while the market is halted');
+      // a finer lot that divides the old one keeps every resting order valid, so it may change any time
+      if (step % v !== 0n) {
+        if (m.rows[0].status !== 'halted' || patch.status !== undefined) {
+          throw new SpotError(409, 'Halt the market first: a larger lot size can only be set while the market is halted');
+        }
+        const live = await pool.query(`SELECT 1 FROM orders WHERE market = $1 AND status IN ('open', 'partially_filled') LIMIT 1`, [symbol]);
+        if (live.rowCount) throw new SpotError(409, 'The market still has open orders');
       }
-      const live = await pool.query(`SELECT 1 FROM orders WHERE market = $1 AND status IN ('open', 'partially_filled') LIMIT 1`, [symbol]);
-      if (live.rowCount) throw new SpotError(409, 'The market still has open orders');
       step = v;
       add('qty_step', v.toString());
       // the minimum (and maximum) must stay multiples of the lot size

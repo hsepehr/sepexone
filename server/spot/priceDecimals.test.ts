@@ -11,6 +11,7 @@ import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import { autoPrecision, createAsset, createMarket, setPriceFeed, updateMarket } from './admin.ts';
+import { fitLot, fitTick } from '../../src/lib/units.ts';
 import { livePrice } from './oracle.ts';
 import { runnerOutdated } from './marketMaker.ts';
 import { getMarket, placeOrder, spotHealth, SpotError, type MarketRow } from './engine.ts';
@@ -67,6 +68,7 @@ before(async () => {
   await createAsset({ code: 'FIXM', name: 'Fix me', decimals: 9, contractAddress: jetton() }, 'admin', pool);
   await createAsset({ code: 'AUTO', name: 'Auto', decimals: 9, contractAddress: jetton() }, 'admin', pool);
   await createAsset({ code: 'LOTT', name: 'Lots', decimals: 9, contractAddress: jetton() }, 'admin', pool);
+  await createAsset({ code: 'FINE', name: 'Fine', decimals: 9, contractAddress: jetton() }, 'admin', pool);
 });
 after(async () => {
   await pool.end();
@@ -167,6 +169,23 @@ describe('price decimals', () => {
     assert.equal(m.qty_step, (10_000n * ONE).toString());
     assert.equal(m.min_order_base, (100_000n * ONE).toString());
     assert.equal(m.price_tick, '100');
+  });
+
+  test('a finer lot may be set while trading, so the minimum can go below the old lot', async () => {
+    await createMarket({ base: 'FINE', quote: 'USDT', priceTick: '0.01', qtyStep: '1', minOrder: '1' }, 'admin', pool);
+    await updateMarket('FINE/USDT', { status: 'active' }, 'admin', pool);
+    await rejects(updateMarket('FINE/USDT', { minOrder: '0.001' }, 'admin', pool), 400, /multiple of the lot/);
+    await rejects(updateMarket('FINE/USDT', { qtyStep: '0.3', minOrder: '0.3' }, 'admin', pool), 409, /Halt/);
+    // the edit form sends these together: lot fitted to the minimum, tick fitted to the lot
+    const lot = fitLot(ONE / 1000n, ONE);
+    assert.equal(lot, ONE / 1000n);
+    assert.equal(fitLot(ONE * 5n, ONE), ONE);
+    assert.equal(fitLot((ONE * 12n) / 1000n, ONE), ONE / 1000n);
+    assert.equal(fitTick(10_000n, lot, 9), 10_000n);
+    assert.equal(fitTick(10n, ONE / 100_000n, 9), 100_000n);
+    await updateMarket('FINE/USDT', { qtyStep: '0.001', minOrder: '0.001', maxOrder: '0', minNotional: '0.1' }, 'admin', pool);
+    const m = (await getMarket('FINE/USDT', pool)) as MarketRow;
+    assert.deepEqual([m.qty_step, m.min_order_base, m.status], [lot.toString(), lot.toString(), 'active']);
   });
 
   test('a tick finer than the quote token sets the price decimals by itself', async () => {
