@@ -12,6 +12,7 @@ import {
   KeyRound,
   ListChecks,
   LogOut,
+  Pencil,
   Pickaxe,
   RefreshCw,
   ShieldCheck,
@@ -24,6 +25,7 @@ import { SignInButtons, useAccountActions, WalletRow } from './account/AccountSh
 import { OrderlyKeyCard } from './account/OrderlyKeyCard';
 import { KycCard } from './account/KycCard';
 import { PayoutCard } from './account/PayoutCard';
+import { ProfileEditor } from './account/ProfileEditor';
 
 function fmt(n: number, max = 4) {
   return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: max }) : '0';
@@ -300,6 +302,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
   const actions = useAccountActions();
   const accountNo = useAccountNumber();
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const L = (fa: string, en: string) => pick(language, fa, en);
 
   const memberSince = user?.metadata.creationTime
@@ -319,6 +322,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
 
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 pb-28 md:pb-10 space-y-5">
+      {editing && accountKind === 'member' && <ProfileEditor onClose={() => setEditing(false)} />}
       {/* Hero */}
       <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#111827]">
         <div className="h-24 sm:h-32 bg-[radial-gradient(circle_at_20%_20%,rgba(16,185,129,0.45),transparent_55%),radial-gradient(circle_at_85%_30%,rgba(14,165,233,0.4),transparent_50%),linear-gradient(135deg,#0f172a,#111827)]" />
@@ -372,14 +376,24 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
             )}
           </div>
           {accountKind === 'member' && (
-            <button
-              type="button"
-              onClick={() => void signOutUser()}
-              className="self-start sm:self-end inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-rose-700 text-xs text-slate-300 hover:text-rose-200 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-              {L('خروج', 'Sign out')}
-            </button>
+            <div className="flex gap-2 self-start sm:self-end">
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white cursor-pointer"
+              >
+                <Pencil className="w-4 h-4" />
+                {L('ویرایش پروفایل', 'Edit profile')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-rose-700 text-xs text-slate-300 hover:text-rose-200 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                {L('خروج', 'Sign out')}
+              </button>
+            </div>
           )}
         </div>
         {accountKind !== 'member' && (
@@ -390,7 +404,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
         )}
       </section>
 
-      <div className="grid lg:grid-cols-5 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
         {/* Wallets */}
         <div className="lg:col-span-3 space-y-5">
           <Card
