@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPatch, authedPost } from '../firebase';
+import { usePager } from './admin/ui';
 import { checkText, fmtUsd, shortAddr, type CheckResult } from './listings/labels';
 
 interface Suggested {
@@ -75,6 +76,7 @@ export function AdminListingsPanel({ fa }: { fa: boolean }) {
     load();
   }, [load]);
 
+  const { rows: shown, pager } = usePager(rows, 10);
   const saveDefaultFee = async () => {
     setBusy(true);
     setMsg('');
@@ -130,9 +132,10 @@ export function AdminListingsPanel({ fa }: { fa: boolean }) {
         <p className="text-xs text-slate-500">{fa ? 'درخواستی نیست.' : 'No applications.'}</p>
       ) : (
         <div className="space-y-3">
-          {rows.map((l) => (
+          {shown.map((l) => (
             <ListingItem key={l.id} l={l} fa={fa} onChanged={(m) => { setMsg(m); load(); }} />
           ))}
+          {pager}
         </div>
       )}
     </section>

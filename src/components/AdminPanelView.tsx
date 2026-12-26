@@ -6,17 +6,7 @@ import { useAuthBridge } from '../context/AuthBridgeContext';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { t } from '../i18n/translations';
 import type { StakingPlan, StakingWithdrawal } from '../types/exchange';
-import { AdminSpotPanel } from './AdminSpotPanel';
-import { AdminListingsPanel } from './AdminListingsPanel';
-import { AdminKycPayoutsPanel } from './AdminKycPayoutsPanel';
-import { AdminSecurityPanel } from './AdminSecurityPanel';
-import { AdminProfilePanel } from './AdminProfilePanel';
-import { AdminPartnerApiPanel } from './AdminPartnerApiPanel';
-import { AdminHotWalletPanel } from './AdminHotWalletPanel';
-import { AdminBscPanel } from './AdminBscPanel';
-import { AdminWithdrawalsPanel } from './AdminWithdrawalsPanel';
-import { AdminTransfersPanel } from './AdminTransfersPanel';
-import { AdminCrossChainPanel } from './AdminCrossChainPanel';
+import { usePager } from './admin/ui';
 import { AdminStakingPoolPanel } from './AdminStakingPoolPanel';
 
 const DEFAULT_PAISA_MASTER = 'EQAu7zBy4Th0fZ5qe8jRZhFn0bh_XV1CFEdUQqEhUfwKy9LY';
@@ -29,7 +19,8 @@ const EVM_LISTING_CHAINS = [
   { id: 10, name: 'Optimism' },
 ] as const;
 
-export function AdminPanelView() {
+/** Staking, and the older token and STON.fi pool forms (part "swap"). */
+export function AdminPanelView({ part }: { part: 'staking' | 'swap' }) {
   const {
     language,
     user,
@@ -47,7 +38,7 @@ export function AdminPanelView() {
   const labels = t(language).admin;
   const [tonConnectUI] = useTonConnectUI();
 
-  const [tab, setTab] = useState<'token' | 'pool' | 'staking'>('token');
+  const [tab, setTab] = useState(part === 'swap' ? 'token' : 'queue');
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -131,6 +122,9 @@ export function AdminPanelView() {
     () => stakingWithdrawals.filter((w) => w.status === 'pending'),
     [stakingWithdrawals],
   );
+
+  const positionPage = usePager(activePositions, 15);
+  const queuePage = usePager(pendingWithdrawals, 10);
 
   if (!isAdmin || !user) {
     return (
@@ -769,46 +763,33 @@ export function AdminPanelView() {
     }
   };
 
+  const tabs: Array<[string, string, number?]> =
+    part === 'swap'
+      ? [['token', labels.tabToken], ['pool', labels.tabPool]]
+      : [
+          ['queue', language === 'fa' ? 'صف پرداخت' : 'Payout queue', pendingWithdrawals.length],
+          ['profit', language === 'fa' ? 'سود روزانه' : 'Daily profit'],
+          ['plans', language === 'fa' ? 'پلان‌ها' : 'Plans'],
+          ['config', language === 'fa' ? 'تنظیمات صندوق' : 'Vault settings'],
+        ];
   return (
-    <div className="max-w-4xl mx-auto px-4 lg:px-6 py-8 pb-24 md:pb-10 space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-white">{labels.title}</h1>
-        <p className="text-xs text-slate-400 mt-1">{labels.subtitle}</p>
-      </div>
-
-      <AdminHotWalletPanel fa={language === 'fa'} />
-      <AdminBscPanel fa={language === 'fa'} />
-      <AdminWithdrawalsPanel fa={language === 'fa'} />
-      <AdminSecurityPanel fa={language === 'fa'} />
-      <AdminTransfersPanel fa={language === 'fa'} />
-      <AdminListingsPanel fa={language === 'fa'} />
-      <AdminKycPayoutsPanel fa={language === 'fa'} />
-      <AdminProfilePanel fa={language === 'fa'} />
-      <AdminPartnerApiPanel fa={language === 'fa'} />
-      <AdminSpotPanel fa={language === 'fa'} />
-      <AdminCrossChainPanel fa={language === 'fa'} />
-
-      <div className="flex flex-wrap gap-1 p-1 bg-[#111827] border border-slate-800 rounded-lg w-fit">
-        {(
-          [
-            { id: 'token', label: labels.tabToken },
-            { id: 'pool', label: labels.tabPool },
-            { id: 'staking', label: labels.tabStaking },
-          ] as const
-        ).map((item) => (
+    <div className="space-y-6">
+      <div className="flex max-w-full gap-1 overflow-x-auto p-1 bg-[#0d1424] border border-[#1c2742] rounded-xl w-fit">
+        {tabs.map(([id, label, n]) => (
           <button
-            key={item.id}
+            key={id}
             type="button"
             onClick={() => {
-              setTab(item.id);
+              setTab(id);
               setErrorMsg('');
               setStatusMsg('');
             }}
-            className={`px-4 py-2 text-xs font-semibold rounded-md cursor-pointer ${
-              tab === item.id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+            className={`flex-none px-4 py-2 text-xs font-semibold rounded-lg cursor-pointer ${
+              tab === id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
-            {item.label}
+            {label}
+            {n ? <span className="ms-1.5 rounded-md bg-amber-500/20 px-1.5 text-amber-200">{n}</span> : null}
           </button>
         ))}
       </div>
@@ -1098,9 +1079,9 @@ export function AdminPanelView() {
         </form>
       )}
 
-      {tab === 'staking' && (
+      {part === 'staking' && (
         <div className="space-y-6">
-          {/* 1. Global Vault & Emission Config */}
+          {tab === 'config' && (
           <form
             onSubmit={handleSaveStakingConfig}
             className="bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4"
@@ -1108,7 +1089,7 @@ export function AdminPanelView() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-white">
-                  1. PAISA Profit-Share Vault &amp; JVault Pool Configuration
+                  PAISA Profit-Share Vault &amp; JVault Pool Configuration
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   Configure public Treasury address (cold wallet — no private keys stored), daily emission budget, and JVault contract address.
@@ -1206,12 +1187,13 @@ export function AdminPanelView() {
               {labels.createStakingBtn}
             </button>
           </form>
+          )}
 
-          {/* 2. Lock Plans & Multipliers */}
+          {tab === 'plans' && (
           <div className="bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold text-white">2. Lock Plans &amp; Power Multipliers</h3>
+                <h3 className="text-sm font-semibold text-white">Lock Plans &amp; Power Multipliers</h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   Define lock durations and power weights (e.g., 30d ×1.0, 90d ×1.5).
                 </p>
@@ -1322,13 +1304,15 @@ export function AdminPanelView() {
             )}
           </div>
 
-          <AdminStakingPoolPanel fa={language === 'fa'} />
+          )}
 
-          {/* 3. Distribute Daily Profit Epoch */}
+          {tab === 'profit' && (
+          <>
+          <AdminStakingPoolPanel fa={language === 'fa'} />
           <div className="bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-semibold text-white">3. Distribute Daily Mudarabah Profit Epoch</h3>
+                <h3 className="text-sm font-semibold text-white">Distribute Daily Mudarabah Profit Epoch</h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   Credits accrued rewards to all active PAISA positions: (User Power ÷ Network Power) × Daily Emission.
                 </p>
@@ -1416,7 +1400,7 @@ export function AdminPanelView() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
-                    {activePositions.slice(0, 20).map((pos) => {
+                    {positionPage.rows.map((pos) => {
                       const v = verifiedTxMap[pos.depositTxHash];
                       return (
                         <tr key={pos.id}>
@@ -1441,15 +1425,19 @@ export function AdminPanelView() {
                     })}
                   </tbody>
                 </table>
+                {positionPage.pager}
               </div>
             )}
           </div>
 
-          {/* 4. Withdrawal & Unstake Requests Queue */}
+          </>
+          )}
+
+          {tab === 'queue' && (
           <div className="bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-white">4. Cold-Wallet Withdrawal &amp; Unstake Queue</h3>
+                <h3 className="text-sm font-semibold text-white">Cold-Wallet Withdrawal &amp; Unstake Queue</h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   Sign payouts directly via Admin TON Connect cold wallet or paste a manual cold-wallet tx hash.
                 </p>
@@ -1463,7 +1451,7 @@ export function AdminPanelView() {
               </div>
             ) : (
               <div className="space-y-3">
-                {pendingWithdrawals.map((req) => (
+                {queuePage.rows.map((req) => (
                   <div
                     key={req.id}
                     className="p-4 bg-[#0B0F19] border border-slate-800 rounded-lg space-y-3"
@@ -1533,9 +1521,11 @@ export function AdminPanelView() {
                     </div>
                   </div>
                 ))}
+                {queuePage.pager}
               </div>
             )}
           </div>
+          )}
         </div>
       )}
     </div>

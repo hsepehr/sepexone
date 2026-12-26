@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { AdminPanelView } from './components/AdminPanelView';
+import { AdminConsole } from './components/admin/AdminConsole';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PoolsView } from './components/PoolsView';
 import { PortfolioView } from './components/PortfolioView';
@@ -94,7 +94,7 @@ function ExchangeShell() {
         {activeSection === 'staking' && <StakingView />}
         {activeSection === 'portfolio' && <PortfolioView />}
         {activeSection === 'profile' && <ProfileView onNavigate={setActiveSection} />}
-        {activeSection === 'admin' && <AdminPanelView />}
+        {activeSection === 'admin' && <AdminConsole />}
       </main>
 
       <SecondFactorDialog language={language} />

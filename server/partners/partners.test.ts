@@ -9,6 +9,7 @@ import { after, before, describe, test } from 'node:test';
 import express from 'express';
 import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
+import { listTransactions } from '../admin/transactions.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import { setPayoutSender } from '../transfers/payouts.ts';
 import { ensureAccountNo, type DirectoryUser, type UserDirectory } from '../transfers/transfers.ts';
@@ -16,7 +17,7 @@ import {
   authenticateKey, CLAIM_DAYS, claimHeldTransfers, createPartnerProject, createPartnerTransfer, deliverWebhooks, expireHeldTransfers, getPartnerTransfer, listPartnerProjects, lookupAccount, MAX_WEBHOOK_ATTEMPTS,
   newApiKey, parseWebhookUrl, partnerInfo, rotatePartnerKey, testPartnerWebhook, updatePartnerProject, type PartnerProject,
 } from './partners.ts';
-import { acceptReturn, createReturn, expireReturns, getReturn, listProjectReturns, listReturnUsers, listUserReturns, pickTelegramId, rejectReturn, returnOptions, RETURNS_PER_DAY, setReturnLimit, setReturnUser } from './returns.ts';
+import { acceptReturn, createReturn, expireReturns, getReturn, listReturnUsers, listUserReturns, pickTelegramId, rejectReturn, returnOptions, RETURNS_PER_DAY, setReturnLimit, setReturnUser } from './returns.ts';
 import { registerPartnerRoutes } from './routes.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -358,10 +359,10 @@ describe('returns: from Sepex back to the project', () => {
   });
 
   test('the admin sees which Telegram id was asked for and why it failed', async () => {
-    const rows = await listProjectReturns(id, pool);
-    const r = rows.find((x) => x.reason === 'user_not_found')!;
-    assert.deepEqual([r.telegramId, r.status, r.amount, r.account], ['720000001', 'refunded', '5', await ensureAccountNo(pool, 'tg_720000001')]);
-    assert.deepEqual(await listProjectReturns('nope', pool), []);
+    const { rows } = await listTransactions({ kind: 'return', project: id }, pool);
+    const r = rows.find((x) => x.note === 'user_not_found')!;
+    assert.deepEqual([r.address, r.status, r.amount, r.from?.accountNo], ['720000001', 'refunded', (5n * USDT).toString(), await ensureAccountNo(pool, 'tg_720000001')]);
+    assert.deepEqual((await listTransactions({ kind: 'return', project: 'nope' }, pool)).rows, []);
   });
 
   test('several linked Telegram ids: the one the project already paid is used, never an unlinked one', async () => {

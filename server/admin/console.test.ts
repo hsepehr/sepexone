@@ -1,0 +1,186 @@
+/**
+ * Admin console tests. Needs an EMPTY throwaway PostgreSQL database (the schema is dropped):
+ *   TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/sepex_test npm run test:console
+ */
+import assert from 'node:assert/strict';
+import { after, before, describe, test } from 'node:test';
+import pg from 'pg';
+import { postTransaction, reconcile, SYSTEM, userAccount, type Leg } from '../ledger/ledger.ts';
+import { runMigrations } from '../ledger/migrate.ts';
+import { ensureAccountNo } from '../transfers/transfers.ts';
+import { accountBalances, activity, holders, openWork, statement, treasury } from './stats.ts';
+import { findTransactions, forUser, hashForms, listTransactions, searchText, transactionDetail } from './transactions.ts';
+
+const url = process.env.TEST_DATABASE_URL || '';
+if (!url || /prod/i.test(url)) {
+  console.error('TEST_DATABASE_URL must point to an empty throwaway database.');
+  process.exit(1);
+}
+const pool = new pg.Pool({ connectionString: url, max: 10 });
+const USDT = 1_000_000n;
+const HEX = 'ab'.repeat(31) + 'ff';
+const B64 = Buffer.from(HEX, 'hex').toString('base64');
+const BSC = `0x${'cd'.repeat(32)}`;
+let n = 0;
+
+const post = (type: 'deposit' | 'internal_transfer' | 'withdrawal_request', legs: Leg[], key = `test:${type}:${++n}`) =>
+  postTransaction({ idempotencyKey: key, type, createdBy: 'test', legs }, pool).then((t) => t.txId);
+
+async function deposit(uid: string, amount: bigint, chain: 'TON' | 'BSC', hash: string) {
+  const tx = await post('deposit', [{ account: SYSTEM.deposits('USDT'), amount: -amount }, { account: userAccount(uid, 'USDT'), amount }]);
+  await pool.query(
+    `INSERT INTO chain_deposits (chain, tx_hash, asset, amount, from_address, uid, status, ledger_tx_id) VALUES ($1, $2, 'USDT', $3, '0:aa', $4, 'credited', $5)`,
+    [chain, hash, amount.toString(), uid, tx],
+  );
+}
+async function transfer(id: string, from: string, to: string, amount: bigint, fee = 0n) {
+  const legs: Leg[] = [{ account: userAccount(from, 'USDT'), amount: -amount - fee }, { account: userAccount(to, 'USDT'), amount }];
+  if (fee) legs.push({ account: SYSTEM.fees('USDT'), amount: fee });
+  const tx = await post('internal_transfer', legs);
+  await pool.query(
+    `INSERT INTO internal_transfers (public_id, from_uid, to_uid, asset, amount, recipient_via, from_label, to_label, from_account_no, to_account_no, note, ledger_tx_id)
+     VALUES ($1, $2, $3, 'USDT', $4, 'account', $5, $6, $7, $8, 'hi', $9)`,
+    [id, from, to, amount.toString(), `${from[0]}***`, `${to[0]}***`, await ensureAccountNo(pool, from), await ensureAccountNo(pool, to), tx],
+  );
+}
+
+before(async () => {
+  await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await runMigrations(pool, () => {});
+  await deposit('alice', 1000n * USDT, 'TON', B64);
+  await deposit('bob', 50n * USDT, 'BSC', `${BSC}:7`);
+  for (let i = 0; i < 60; i++) await transfer(`TAAAAAAAAAAAA${String(i).padStart(3, '0')}`, 'alice', 'bob', USDT, i === 0 ? USDT / 2n : 0n);
+  await transfer('TBBBBBBBBBBBBBB', 'bob', 'carol', 5n * USDT);
+  await post('withdrawal_request', [{ account: userAccount('alice', 'USDT'), amount: -10n * USDT }, { account: userAccount('alice', 'USDT', 'locked', 'withdrawal'), amount: 10n * USDT }], 'wd_lock:WAAAAAAAAAAAA');
+  await pool.query(
+    `INSERT INTO withdrawals (public_id, uid, asset, amount, fee, net_amount, to_address, to_verified, status, tx_hash, error)
+     VALUES ('WAAAAAAAAAAAA', 'alice', 'USDT', 10000000, 300000, 9700000, '0:bb', true, 'review', $1, 'internal reason')`,
+    [B64],
+  );
+});
+after(() => pool.end());
+
+describe('lists', () => {
+  test('pages follow each other without gaps or repeats', async () => {
+    for (const kind of ['transfer', 'all'] as const) {
+      const seen: string[] = [];
+      let before: string | undefined;
+      do {
+        const r = await listTransactions({ kind, before }, pool);
+        assert.ok(r.rows.length <= 25);
+        seen.push(...r.rows.map((x) => x.row));
+        before = r.next ?? undefined;
+      } while (before);
+      assert.equal(new Set(seen).size, seen.length);
+      assert.equal(seen.length, kind === 'transfer' ? 61 : 64);
+      assert.deepEqual(seen, [...seen].sort((a, b) => Number(b) - Number(a)));
+    }
+  });
+  test('filters by user, token and status', async () => {
+    assert.equal((await listTransactions({ kind: 'transfer', uid: 'carol' }, pool)).rows.length, 1);
+    assert.equal((await listTransactions({ kind: 'all', uid: 'carol' }, pool)).rows.length, 1);
+    assert.equal((await listTransactions({ kind: 'transfer', asset: 'PAISA' }, pool)).rows.length, 0);
+    assert.equal((await listTransactions({ kind: 'withdrawal', status: 'review' }, pool)).rows.length, 1);
+    assert.equal((await listTransactions({ kind: 'withdrawal', status: 'completed' }, pool)).rows.length, 0);
+  });
+  test('every kind of list runs, with every filter', async () => {
+    for (const kind of ['deposit', 'withdrawal', 'project', 'return', 'trade', 'p2p'] as const) {
+      await listTransactions({ kind, uid: 'alice', asset: 'USDT', status: 'completed', project: 'x', before: '99' }, pool);
+    }
+  });
+  test('a fee does not hide the amount that was sent', async () => {
+    const r = await listTransactions({ kind: 'all', uid: 'alice', limit: 100 }, pool);
+    const first = r.rows.find((x) => x.row === '3')!;
+    assert.equal(first.amount, USDT.toString());
+    assert.equal(first.to?.uid, 'bob');
+  });
+});
+
+describe('search', () => {
+  test('explorer links and hash spellings', async () => {
+    assert.equal(searchText(`https://tonviewer.com/transaction/${HEX}`), HEX);
+    assert.equal(searchText(`https://tonscan.org/tx/${encodeURIComponent(B64)}`), B64);
+    assert.equal(searchText(`https://bscscan.com/tx/${BSC}#eventlog`), BSC);
+    assert.ok(hashForms(HEX).includes(B64));
+    assert.deepEqual(hashForms('TBBBBBBBBBBBBBB'), []);
+  });
+  for (const [name, q] of [['hex', HEX], ['HEX', HEX.toUpperCase()], ['base64', B64], ['base64url', Buffer.from(HEX, 'hex').toString('base64url')], ['tonviewer', `https://tonviewer.com/transaction/${HEX}`], ['tonscan', `https://tonscan.org/tx/${encodeURIComponent(B64)}`]]) {
+    test(`a TON hash as ${name} finds the deposit and the withdrawal`, async () => {
+      assert.deepEqual((await findTransactions(q, {}, pool)).map((t) => t.kind).sort(), ['deposit', 'withdrawal']);
+    });
+  }
+  test('a bscscan link, also with a tab in it', async () => {
+    for (const q of [`https://bscscan.com/tx/${BSC}`, `https://bscscan.com/tx/${BSC}#eventlog`, BSC.toUpperCase().replace('0X', '0x')]) {
+      assert.deepEqual((await findTransactions(q, {}, pool)).map((t) => t.hash), [BSC], q);
+    }
+  });
+  test('numbers of transfers, withdrawals and ledger lines', async () => {
+    assert.equal((await findTransactions(' tbbbbbbbbbbbbbb ', {}, pool))[0].amount, (5n * USDT).toString());
+    assert.equal((await findTransactions('WAAAAAAAAAAAA', {}, pool))[0].status, 'review');
+    assert.equal((await findTransactions('#1', {}, pool))[0].kind, 'all');
+    assert.deepEqual(await findTransactions('nothing here', {}, pool), []);
+    assert.deepEqual(await findTransactions('', {}, pool), []);
+  });
+  test('a user finds only their own transactions, without the other side’s private data', async () => {
+    assert.equal((await findTransactions('TBBBBBBBBBBBBBB', { onlyUid: 'alice' }, pool)).length, 0);
+    assert.equal((await findTransactions(B64, { onlyUid: 'bob' }, pool)).length, 0);
+    assert.equal((await findTransactions('#1', { onlyUid: 'alice' }, pool)).length, 0);
+    const mine = (await findTransactions('TBBBBBBBBBBBBBB', { onlyUid: 'carol' }, pool)).map((t) => forUser(t, 'carol'));
+    assert.equal(mine[0].direction, 'in');
+    assert.equal(mine[0].counterparty?.label, 'b***');
+    assert.ok(!JSON.stringify(mine).includes('"bob"'));
+    const wd = (await findTransactions('WAAAAAAAAAAAA', { onlyUid: 'alice' }, pool)).map((t) => forUser(t, 'alice'));
+    assert.equal(wd.length, 1);
+    assert.ok(!JSON.stringify(wd).includes('internal reason'));
+  });
+  test('details show the balance moves', async () => {
+    const w = (await findTransactions('WAAAAAAAAAAAA', {}, pool))[0];
+    const d = await transactionDetail('withdrawal', w.row, pool);
+    assert.equal(d.ledger.length, 1);
+    assert.deepEqual(d.ledger[0].legs.map((l) => l.amount), ['-10000000', '10000000']);
+  });
+});
+
+describe('treasury', () => {
+  test('users + exchange = everything deposited, and the books balance', async () => {
+    const t = await treasury(pool, async () => 1);
+    const a = t.assets.find((x) => x.asset === 'USDT')!;
+    assert.equal(a.total, (1050n * USDT).toString());
+    assert.equal(a.exchange, (USDT / 2n).toString());
+    assert.equal(BigInt(a.users) + BigInt(a.exchange), BigInt(a.total));
+    assert.deepEqual(a.locked, [{ reason: 'withdrawal', amount: (10n * USDT).toString() }]);
+    assert.equal(a.holders, 3);
+    assert.equal(a.balanced, true);
+    assert.deepEqual(t.system.map((s) => s.owner), ['fees']);
+    assert.equal((await reconcile(pool)).ok, true);
+  });
+  test('holders are sorted by size and count locked money', async () => {
+    const { rows, more } = await holders('USDT', 0, pool);
+    assert.deepEqual(rows.map((r) => r.uid), ['alice', 'bob', 'carol']);
+    assert.equal(rows[0].locked, (10n * USDT).toString());
+    assert.match(rows[0].accountNo ?? '', /^\d{8}$/);
+    assert.equal(more, false);
+    assert.deepEqual((await holders('USDT', 1, pool, 2)).rows.map((r) => r.uid), ['carol']);
+  });
+  test('a statement pages through every change and ends at the balance', async () => {
+    const all: Array<{ id: string; amount: string }> = [];
+    let before: string | undefined;
+    do {
+      const s = await statement({ type: 'user', id: 'alice', before }, pool);
+      all.push(...s.rows);
+      before = s.next ?? undefined;
+    } while (before);
+    assert.equal(all.length, 63); // deposit, 60 transfers, and the withdrawal on both of its accounts
+    const { balances } = await accountBalances({ type: 'user', id: 'alice' }, pool);
+    assert.equal(all.reduce((s, x) => s + BigInt(x.amount), 0n), balances.reduce((s, b) => s + BigInt(b.balance), 0n));
+  });
+  test('overview counts', async () => {
+    assert.equal((await openWork(pool)).withdrawals_review, 1);
+    const a = await activity('day', pool);
+    assert.deepEqual(a.transfers, [{ asset: 'USDT', decimals: 6, count: 61, amount: (65n * USDT).toString() }]);
+    assert.equal(a.deposits[0].count, 2);
+    assert.equal(a.fees[0].amount, (USDT / 2n).toString());
+    assert.equal(a.users.total, 3);
+    await activity('month', pool);
+  });
+});

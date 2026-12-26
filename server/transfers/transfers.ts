@@ -500,14 +500,3 @@ export async function updateSettings(input: AdminSettingsInput, adminUid: string
   }
   return loadSettings(pool);
 }
-
-export async function recentTransfers(limit = 100, pool: pg.Pool = getPool()) {
-  const r = await pool.query<TransferRow & { decimals: number }>(
-    `SELECT t.public_id, t.from_uid, t.to_uid, t.asset, t.amount::text AS amount, t.recipient_via, t.from_label, t.to_label,
-            t.from_account_no, t.to_account_no, t.note, t.created_at, a.decimals
-       FROM internal_transfers t JOIN assets a ON a.code = t.asset
-      ORDER BY t.created_at DESC, t.id DESC LIMIT $1`,
-    [Math.min(Math.max(limit, 1), 500)],
-  );
-  return r.rows;
-}
