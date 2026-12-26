@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPost } from '../firebase';
 import { authedImage } from '../p2p/lib';
-import { AdminKycEditor, fieldLabel } from './kyc/AdminKycEditor';
+import { AdminKycEditor, AdminKycWithdraw, fieldLabel } from './kyc/AdminKycEditor';
 import { countryLabel, idTypeLabel, type FileKind } from './kyc/kycApi';
 
 interface KycRecord {
@@ -28,8 +28,9 @@ interface KycRecord {
   submittedVia: 'web' | 'telegram' | null;
   files: Array<{ id: string; kind: FileKind; mime: string; size: number; code: string | null; previous: boolean; byAdmin: boolean; replaced: boolean }>;
   edits: Array<{ field: string; from: string | null; to: string | null; by: string; reason: string; at: string }>;
-  /** Not approved yet, so an admin may still correct it. */
-  canCorrect: boolean;
+  verifiedAt: string | null;
+  /** An admin took the verification back and nothing new was sent yet. */
+  revoked: boolean;
   deletions: Array<{ kind: FileKind; reason: string; at: string }>;
   sameId: string[];
   submittedAt: string | null;
@@ -156,6 +157,7 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
   const [until, setUntil] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
+  const [withdrawing, setWithdrawing] = useState<string | null>(null);
   const [resend, setResend] = useState<Record<string, FileKind[]>>({});
 
   const [bot, setBot] = useState<BotStatus | null>(null);
@@ -268,6 +270,7 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
           <option value="verified">{L('تأییدشده', 'Verified')}</option>
           <option value="expired">{L('ختم‌شده', 'Expired')}</option>
           <option value="rejected">{L('ردشده', 'Rejected')}</option>
+          <option value="revoked">{L('لغوشده', 'Withdrawn')}</option>
         </select>
       </div>
 
@@ -285,6 +288,7 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                   {fa ? { none: 'ارسال نکرده', submitted: 'ارسال‌شده', verified: 'تأییدشده', rejected: 'ردشده' }[r.status] : r.status}
                 </span>
                 {r.required && r.status !== 'verified' && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-300">{L('برداشت متوقف', 'Sending paused')}</span>}
+                {r.revoked && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-rose-300">{L('تأیید لغو شد', 'Withdrawn')}</span>}
                 {r.requiredReason && <span className="text-slate-400">{r.requiredReason}</span>}
               </div>
               {r.fullName && (
@@ -356,7 +360,7 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                   </ul>
                 </details>
               )}
-              {editing === r.uid && r.canCorrect && (
+              {editing === r.uid && r.status !== 'none' && (
                 <AdminKycEditor
                   uid={r.uid}
                   fa={fa}
@@ -366,6 +370,17 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                     setMsg(m);
                     await load();
                   }}
+                />
+              )}
+              {withdrawing === r.uid && (
+                <AdminKycWithdraw
+                  canRevoke={r.status === 'verified' || Boolean(r.verifiedAt)}
+                  busy={busy}
+                  fa={fa}
+                  onClose={() => setWithdrawing(null)}
+                  onSend={(mode, reason, block) =>
+                    void call('/api/admin/kyc/withdraw', { uid: r.uid, mode, reason, block }, mode === 'revoke' ? L('تأیید لغو شد.', 'Verification withdrawn.') : L('فورم برای ثبت نو باز شد.', 'The form is open for a new request.')).then(() => setWithdrawing(null))
+                  }
                 />
               )}
               {r.status === 'submitted' && r.files.some((f) => !f.previous) && (
@@ -403,9 +418,14 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                     </button>
                   </>
                 )}
-                {r.canCorrect && editing !== r.uid && (
+                {r.status !== 'none' && editing !== r.uid && (
                   <button type="button" disabled={busy} onClick={() => setEditing(r.uid)} className={`${btn} bg-sky-700 hover:bg-sky-600`}>
                     {L('اصلاح عکس یا مشخصات', 'Correct photo or details')}
+                  </button>
+                )}
+                {(r.status === 'verified' || r.status === 'rejected' || r.verifiedAt) && withdrawing !== r.uid && (
+                  <button type="button" disabled={busy} onClick={() => setWithdrawing(r.uid)} className={`${btn} bg-rose-700 hover:bg-rose-600`}>
+                    {r.status === 'verified' || r.verifiedAt ? L('لغو تأیید یا ثبت از نو', 'Withdraw or start over') : L('ثبت از نو', 'Start over')}
                   </button>
                 )}
                 {r.required && (

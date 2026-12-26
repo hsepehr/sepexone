@@ -6,6 +6,8 @@ import { useAutoRefresh } from '../../lib/autoRefresh';
 
 interface Notice {
   status: 'none' | 'submitted' | 'verified' | 'rejected';
+  /** An admin took the verification back. */
+  revoked: boolean;
   note: string | null;
   at: string | null;
 }
@@ -36,10 +38,10 @@ export function KycNotice({ onOpen }: { onOpen: () => void }) {
     if (member) void load();
   }, [member, load]);
   // asks again only while something can change: a request that waits for review, or one the user is correcting
-  useAutoRefresh(load, 60_000, { enabled: member && (notice?.status === 'submitted' || notice?.status === 'rejected') });
+  useAutoRefresh(load, 60_000, { enabled: member && (notice?.status === 'submitted' || notice?.status === 'rejected' || notice?.revoked) });
 
   if (!member || !notice?.at || wasSeen(notice)) return null;
-  const refused = notice.status === 'rejected';
+  const refused = notice.status === 'rejected' || notice.revoked;
   if (!refused && (notice.status !== 'verified' || Date.now() - Date.parse(notice.at) > 7 * 86_400_000)) return null;
   const fa = language === 'fa';
   const close = () => {
@@ -56,7 +58,7 @@ export function KycNotice({ onOpen }: { onOpen: () => void }) {
         {refused ? <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" /> : <BadgeCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />}
         <div className="min-w-0 flex-1">
           <p className="font-semibold">
-            {refused ? (fa ? 'احراز هویت شما رد شد' : 'Your verification was not accepted') : fa ? 'هویت شما تأیید شد' : 'Your identity is verified'}
+            {notice.revoked ? (fa ? 'تأیید هویت شما لغو شد' : 'Your verification was withdrawn') : refused ? (fa ? 'احراز هویت شما رد شد' : 'Your verification was not accepted') : fa ? 'هویت شما تأیید شد' : 'Your identity is verified'}
           </p>
           {refused && notice.note && (
             <p className="break-words text-xs leading-5 text-rose-200">
@@ -74,7 +76,7 @@ export function KycNotice({ onOpen }: { onOpen: () => void }) {
             }}
             className="shrink-0 cursor-pointer rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
           >
-            {fa ? 'اصلاح' : 'Correct it'}
+            {notice.revoked ? (fa ? 'ثبت دوباره' : 'Verify again') : fa ? 'اصلاح' : 'Correct it'}
           </button>
         )}
         <button type="button" aria-label={fa ? 'بستن' : 'Close'} onClick={close} className="shrink-0 cursor-pointer p-1 opacity-70 hover:opacity-100">

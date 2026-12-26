@@ -45,6 +45,8 @@ export interface KycRow {
   user_note: string | null;
   /** Files asked for again when the request was rejected; null = the whole form again. */
   resend: FileKind[] | null;
+  /** An admin took the verification back, and no new request was sent since. */
+  revoked: boolean;
   verified_at: Date | null;
   verified_until: string | null;
   verified_submission: string | null;
@@ -70,7 +72,7 @@ export interface Identity {
 export const RENEW_DAYS = 60;
 
 const COLS = `uid, status, required, required_reason, full_name, country, id_type, id_number, to_char(id_expiry, 'YYYY-MM-DD') AS id_expiry,
-  to_char(birth_date, 'YYYY-MM-DD') AS birth_date, residence_country, address, phone, email, email_verified, nationality, contact, submission, submitted_via, user_note, resend,
+  to_char(birth_date, 'YYYY-MM-DD') AS birth_date, residence_country, address, phone, email, email_verified, nationality, contact, submission, submitted_via, user_note, resend, revoked,
   verified_at, to_char(verified_until, 'YYYY-MM-DD') AS verified_until, verified_submission, submitted_at, review_note, reviewed_by, reviewed_at, updated_at`;
 
 export const KYC_ENDED_MESSAGE =
@@ -138,6 +140,7 @@ export function userView(k: KycRow | null) {
     /** What happened to the last documents they sent (a renewal can be under review while status is verified). */
     request: k.status,
     canSend: canSend(k),
+    revoked: k.revoked,
     verifiedUntil: k.verified_at || k.status === 'verified' ? k.verified_until : null,
     required: k.required,
     requiredReason: k.required_reason,
@@ -330,7 +333,7 @@ export async function submitKyc(uid: string, input: Record<string, unknown>, via
          id_type = EXCLUDED.id_type, id_number = EXCLUDED.id_number, id_expiry = EXCLUDED.id_expiry, birth_date = EXCLUDED.birth_date,
          residence_country = EXCLUDED.residence_country, address = EXCLUDED.address, phone = EXCLUDED.phone, contact = NULL,
          submission = EXCLUDED.submission, submitted_via = EXCLUDED.submitted_via, user_note = EXCLUDED.user_note, email = EXCLUDED.email,
-         email_verified = EXCLUDED.email_verified, nationality = EXCLUDED.nationality, submitted_at = now(), resend = NULL,
+         email_verified = EXCLUDED.email_verified, nationality = EXCLUDED.nationality, submitted_at = now(), resend = NULL, revoked = false,
          review_note = NULL, reviewed_by = NULL, reviewed_at = NULL, updated_by = EXCLUDED.updated_by, updated_at = now()`,
       [uid, v.fullName, v.country, v.idType, v.idNumber, v.idExpiry, v.birthDate, v.residence, v.address, v.phone, submission, via, `user:${uid}`, v.note, v.email, v.email === signInEmail?.toLowerCase(), v.nationality],
     );
@@ -364,7 +367,7 @@ export async function resendFiles(uid: string, via: Via = 'web', pool: pg.Pool =
     ).rows.map((r) => r.id);
     await client.query('UPDATE kyc_files SET submission = $3 WHERE uid = $1 AND (submission IS NULL OR submission = $2)', [uid, cur.submission, submission]);
     await client.query(
-      `UPDATE user_kyc SET status = 'submitted', submission = $2, submitted_via = $3, submitted_at = now(), resend = NULL,
+      `UPDATE user_kyc SET status = 'submitted', submission = $2, submitted_via = $3, submitted_at = now(), resend = NULL, revoked = false,
          review_note = NULL, reviewed_by = NULL, reviewed_at = NULL, updated_by = $4, updated_at = now() WHERE uid = $1`,
       [uid, submission, via, `user:${uid}`],
     );
@@ -458,7 +461,7 @@ export async function reviewKyc(uid: string, decision: unknown, note: unknown, a
       if (neededFiles(k.id_type || '').some((kind) => !have.includes(kind))) throw new KycError(409, 'A document of this request is missing. Add it, or reject and ask the user for it.');
       if (until && until < today()) throw new KycError(409, 'This document has expired since it was sent. Reject it and ask for a valid one.');
       await client.query(
-        `UPDATE user_kyc SET status = 'verified', review_note = $2, reviewed_by = $3, reviewed_at = now(), verified_at = now(), verified_until = $4::date,
+        `UPDATE user_kyc SET status = 'verified', revoked = false, review_note = $2, reviewed_by = $3, reviewed_at = now(), verified_at = now(), verified_until = $4::date,
            verified_submission = submission, verified_name = full_name, verified_country = country, updated_by = $5, updated_at = now() WHERE uid = $1`,
         [uid, n, adminUid, until, by],
       );
@@ -475,7 +478,7 @@ export async function reviewKyc(uid: string, decision: unknown, note: unknown, a
         old.push(...gone.map((f) => f.id));
       }
       await client.query(
-        `UPDATE user_kyc SET status = 'rejected', review_note = $2, reviewed_by = $3, reviewed_at = now(), resend = $5, updated_by = $4, updated_at = now() WHERE uid = $1`,
+        `UPDATE user_kyc SET status = 'rejected', revoked = false, review_note = $2, reviewed_by = $3, reviewed_at = now(), resend = $5, updated_by = $4, updated_at = now() WHERE uid = $1`,
         [uid, n, adminUid, by, again.length ? again : null],
       );
     }
@@ -511,6 +514,7 @@ export async function deleteKycFile(fileId: string, reason: unknown, adminUid: s
     if (!f) throw new KycError(404, 'File not found');
     if (k?.status === 'submitted' && f.submission === k.submission) throw new KycError(409, 'This request is waiting for review. Reject it and choose the file to send again.');
     await logDeletion(client, f, uid, adminUid, why);
+    await client.query('UPDATE user_kyc SET updated_by = $2, updated_at = now() WHERE uid = $1', [uid, `admin:${adminUid}`]); // for user_kyc_history
     await destroyStored(f.id); // before COMMIT: if storage refuses, the document stays listed
     await client.query('COMMIT');
   } catch (e) {
@@ -536,26 +540,31 @@ const EDITABLE = {
   email: ['email', check.email],
 } as const;
 
-/** Runs one admin correction. Only before approval; a rejected request goes back to the queue, so the user need not send it again. */
-async function correct(uid: string, reason: unknown, adminUid: string, pool: pg.Pool, change: (c: pg.PoolClient, k: KycRow, log: (field: string, from: string | null, to: string | null) => Promise<unknown>) => Promise<void>) {
+type Log = (field: string, from: string | null, to: string | null) => Promise<unknown>;
+
+/**
+ * Runs one admin change in a transaction, with its log. Records from before documents were kept get a submission here,
+ * so files and log entries can belong to it.
+ */
+async function adminChange(uid: string, reason: unknown, adminUid: string, pool: pg.Pool, change: (c: pg.PoolClient, k: KycRow & { submission: string }, log: Log, why: string) => Promise<string[]>) {
   const why = text(reason, 300, 'Reason')!;
   const client = await pool.connect();
-  let drafts: string[] = [];
+  let gone: string[] = [];
   try {
     await client.query('BEGIN');
     await lockUser(client, uid);
     const k = await getKyc(uid, client);
-    if (!k?.submission || (k.status !== 'submitted' && k.status !== 'rejected')) throw new KycError(409, 'Only a request that is not approved yet can be corrected');
-    await change(client, k, (field, from, to) =>
-      client.query('INSERT INTO kyc_admin_edits (uid, submission, field, old_value, new_value, admin_uid, reason) VALUES ($1, $2, $3, $4, $5, $6, $7)', [uid, k.submission, field, from, to, adminUid, why]),
+    if (!k || (k.status === 'none' && !k.verified_at)) throw new KycError(409, 'This user has no verification request');
+    const submission = k.submission ?? crypto.randomUUID();
+    // always writes the row, so every admin change is in user_kyc_history
+    await client.query(
+      `UPDATE user_kyc SET submission = $2::uuid, verified_submission = CASE WHEN status = 'verified' THEN $2::uuid ELSE verified_submission END,
+         updated_by = $3, updated_at = now() WHERE uid = $1`,
+      [uid, submission, `admin:${adminUid}`],
     );
-    if (k.status === 'rejected') {
-      await client.query(
-        `UPDATE user_kyc SET status = 'submitted', resend = NULL, review_note = NULL, reviewed_by = NULL, reviewed_at = NULL, updated_by = $2, updated_at = now() WHERE uid = $1`,
-        [uid, `admin:${adminUid}`],
-      );
-      drafts = (await client.query<{ id: string }>('DELETE FROM kyc_files WHERE uid = $1 AND submission IS NULL RETURNING id', [uid])).rows.map((r) => r.id);
-    }
+    const log: Log = (field, from, to) =>
+      client.query('INSERT INTO kyc_admin_edits (uid, submission, field, old_value, new_value, admin_uid, reason) VALUES ($1, $2, $3, $4, $5, $6, $7)', [uid, submission, field, from, to, adminUid, why]);
+    gone = await change(client, { ...k, submission }, log, why);
     await client.query('COMMIT');
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
@@ -563,7 +572,59 @@ async function correct(uid: string, reason: unknown, adminUid: string, pool: pg.
   } finally {
     client.release();
   }
-  await removeStored(drafts);
+  await removeStored(gone);
+}
+
+/**
+ * One admin correction. A rejected request goes back to the queue, so the user need not send it again; an approved one
+ * stays approved.
+ */
+const correct = (uid: string, reason: unknown, adminUid: string, pool: pg.Pool, change: (c: pg.PoolClient, k: KycRow & { submission: string }, log: Log) => Promise<void>) =>
+  adminChange(uid, reason, adminUid, pool, async (c, k, log) => {
+    await change(c, k, log);
+    if (k.status !== 'rejected') return [];
+    await c.query("UPDATE user_kyc SET status = 'submitted', revoked = false, resend = NULL, review_note = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE uid = $1", [uid]);
+    return (await c.query<{ id: string }>('DELETE FROM kyc_files WHERE uid = $1 AND submission IS NULL RETURNING id', [uid])).rows.map((r) => r.id);
+  });
+
+/**
+ * An admin takes a verification back. The user is told the reason and can send a new request at once.
+ *   revoke  the details and documents stay, so the user only corrects what was wrong
+ *   reset   details and documents are deleted, so the user starts from an empty form (user_kyc_history keeps the text)
+ * block: funds may not leave the account until it is verified again. Always so when the document had already ended,
+ * because the account was blocked for that and must not get free by this.
+ */
+export async function withdrawKyc(uid: string, mode: unknown, reason: unknown, block: boolean, adminUid: string, pool: pg.Pool = getPool()) {
+  if (mode !== 'revoke' && mode !== 'reset') throw new KycError(400, "mode must be 'revoke' or 'reset'");
+  await adminChange(uid, reason, adminUid, pool, async (c, k, log, why) => {
+    const wasVerified = k.status === 'verified' || Boolean(k.verified_at);
+    if (mode === 'revoke' && !wasVerified) throw new KycError(409, 'This user is not verified');
+    // a renewal that waits for review is not touched by a revoke
+    const pending = mode === 'revoke' && k.status === 'submitted';
+    await c.query(
+      `UPDATE user_kyc SET verified_at = NULL, verified_until = NULL, verified_submission = NULL, verified_name = NULL, verified_country = NULL,
+         required_reason = CASE WHEN $2 AND NOT required THEN $3 ELSE required_reason END, required = required OR $2 WHERE uid = $1`,
+      [uid, block || (wasVerified && !isVerifiedNow(k)), why],
+    );
+    if (!pending) {
+      await c.query(`UPDATE user_kyc SET status = $2, revoked = $5, resend = NULL, review_note = $3, reviewed_by = $4, reviewed_at = now() WHERE uid = $1`, [uid, mode === 'revoke' ? 'rejected' : 'none', why, adminUid, true]);
+    }
+    if (mode === 'reset') {
+      await c.query(
+        `UPDATE user_kyc SET full_name = NULL, country = NULL, id_type = NULL, id_number = NULL, id_expiry = NULL, birth_date = NULL, residence_country = NULL,
+           address = NULL, phone = NULL, email = NULL, email_verified = false, nationality = NULL, contact = NULL, user_note = NULL WHERE uid = $1`,
+        [uid],
+      );
+    }
+    await log(mode, null, null);
+    // reset: every file. revoke: only those of an older verification next to a newer request
+    const files = (
+      await c.query<{ id: string; kind: FileKind; submission: string | null }>('DELETE FROM kyc_files WHERE uid = $1 AND ($2 OR (submission IS NOT NULL AND submission <> $3)) RETURNING id, kind, submission', [uid, mode === 'reset', k.submission])
+    ).rows;
+    for (const f of files) if (f.submission) await logDeletion(c, f, uid, adminUid, why);
+    return files.map((f) => f.id);
+  });
+  return getKyc(uid, pool);
 }
 
 /** An admin corrects written details of a request. Every changed field is logged with its old and new value. */
@@ -588,11 +649,18 @@ export async function editKycDetails(uid: string, changes: unknown, reason: unkn
       changed++;
     }
     if (!changed) throw new KycError(400, 'Nothing to change');
-    if (idType === 'passport' && !idExpiry) throw new KycError(400, 'Write the expiry date of the passport');
+    if (idType === 'passport' && !idExpiry && (k.id_type !== 'passport' || k.id_expiry)) throw new KycError(400, 'Write the expiry date of the passport');
+    if (k.status === 'verified') {
+      // the approved record is what P2P and withdrawals read; an earlier last day that an admin chose stays
+      await c.query('UPDATE user_kyc SET verified_name = full_name, verified_country = country WHERE uid = $1', [uid]);
+      if (idExpiry !== k.id_expiry && (!k.verified_until || k.verified_until === k.id_expiry || (idExpiry && idExpiry < k.verified_until))) {
+        await c.query('UPDATE user_kyc SET verified_until = $2::date WHERE uid = $1', [uid, idExpiry]);
+      }
+    }
   });
 }
 
-/** An admin puts in a photo or video the user sent another way, e.g. by chat. The user's own file stays until the decision. */
+/** An admin puts in a photo or video the user sent another way, e.g. by chat. The user's own file stays next to it until the next decision. */
 export async function replaceKycFile(uid: string, kind: FileKind, data: Buffer, reason: unknown, adminUid: string, pool: pg.Pool = getPool()) {
   if (!FILE_KINDS.includes(kind)) throw new KycError(404, 'Unknown file');
   const mime = checkFile(kind, data);
@@ -625,7 +693,9 @@ export async function replaceKycFile(uid: string, kind: FileKind, data: Buffer, 
 /** Admin queue: submitted records and users asked to verify; or one filter. */
 export async function listKyc(filter: string | null, pool: pg.Pool = getPool()) {
   const where =
-    filter === 'required'
+    filter === 'revoked'
+      ? 'revoked'
+      : filter === 'required'
       ? 'required'
       : filter === 'expired'
         ? 'verified_until < current_date'

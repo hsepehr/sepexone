@@ -57,8 +57,10 @@ export function KycCard() {
               : s === 'expired'
                 ? L('ختم شده', 'Expired')
                 : s === 'rejected'
-                ? L('رد شد', 'Rejected')
-                : L('انجام نشده', 'Not done')}
+                ? kyc.revoked ? L('لغو شد', 'Withdrawn') : L('رد شد', 'Rejected')
+                : kyc.revoked
+                  ? L('نیاز به ثبت دوباره', 'Verify again')
+                  : L('انجام نشده', 'Not done')}
         </span>
       </div>
 
@@ -105,7 +107,7 @@ export function KycCard() {
       {s === 'submitted' && (
         <p className="text-xs text-sky-200">{L('اطلاعات شما رسید و ادمین بررسی می‌کند.', 'Your details arrived; an admin will review them.')}</p>
       )}
-      {kyc.request === 'rejected' && kyc.reviewNote && (
+      {(kyc.request === 'rejected' || kyc.revoked) && kyc.reviewNote && (
         <p className="text-xs text-rose-200">
           {L('یادداشت ادمین: ', 'Admin note: ')}
           {kyc.reviewNote}

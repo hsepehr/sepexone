@@ -394,7 +394,7 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
 }
 
 /** Tells the person the admin's decision in Telegram, in the language they used with the bot. */
-export async function tellResult(tg: Tg, tgId: string, status: 'verified' | 'rejected', note: string | null, pool: pg.Pool = getPool()) {
+export async function tellResult(tg: Tg, tgId: string, status: 'verified' | 'rejected' | 'revoked' | 'reset', note: string | null, pool: pg.Pool = getPool()) {
   const lang = (await pool.query<{ lang: Lang }>('SELECT lang FROM kyc_bot_sessions WHERE tg_id = $1', [tgId])).rows[0]?.lang ?? 'en';
   const fa = lang === 'fa';
   const text =
@@ -402,6 +402,10 @@ export async function tellResult(tg: Tg, tgId: string, status: 'verified' | 'rej
       ? fa
         ? '✅ هویت شما در سپکس تأیید شد.'
         : '✅ Your identity is verified on Sepex.'
+      : status !== 'rejected'
+        ? fa
+          ? `⚠️ تأیید هویت شما در سپکس لغو شد.\nدلیل: ${note}\n\nبرای ثبت دوباره: /kyc`
+          : `⚠️ Your verification on Sepex was withdrawn.\nReason: ${note}\n\nTo verify again: /kyc`
       : fa
         ? `❌ احراز هویت شما قبول نشد.\nدلیل: ${note}\n\nبرای ارسال دوباره: /kyc`
         : `❌ Your verification was not accepted.\nReason: ${note}\n\nTo send it again: /kyc`;
