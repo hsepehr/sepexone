@@ -187,7 +187,7 @@ export function ProfilePage({ me, onChanged }: { me: Me; onChanged: () => void }
           </div>
         </div>
         <p className="mb-3 text-xs leading-6 text-slate-500">
-          {L(`Accounts must be in your verified name (${me.kyc.name || '—'}). Buyers pay you directly; Sepex never receives the money.`, `حساب‌ها باید به نام احراز شده شما (${me.kyc.name || '—'}) باشد. خریدار مستقیم به شما پرداخت می‌کند و سیپکس پول را دریافت نمی‌کند.`)}
+          {L(`Accounts must be in your verified name (${me.kyc.name || '—'}). Buyers pay you directly; Sepex never receives the money.`, `حساب‌ها باید به نام احراز شده شما (${me.kyc.name || '—'}) باشد. خریدار مستقیم به شما پرداخت می‌کند و سیپیکس پول را دریافت نمی‌کند.`)}
         </p>
         <ErrorText>{error}</ErrorText>
         <div className="divide-y divide-[#151f36]">

@@ -113,7 +113,7 @@ export async function ownBscAddresses(db: pg.Pool | pg.PoolClient): Promise<stri
 
 export function evmVerifyMessage(address: string, payload: string): string {
   return [
-    'Sepex One: prove that you own this wallet.',
+    'Sepex: prove that you own this wallet.',
     'This signature costs nothing and does not allow any transaction.',
     '',
     `Wallet: ${address.toLowerCase()}`,

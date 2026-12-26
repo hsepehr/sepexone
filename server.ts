@@ -352,7 +352,7 @@ export async function createApp() {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.json({
       url: origin,
-      name: 'Sepex One',
+      name: 'Sepex',
       // wallets need a PNG icon (public/apple-touch-icon.png, 180 px)
       iconUrl: `${origin}/apple-touch-icon.png`,
     });
@@ -2422,11 +2422,11 @@ if (!process.env.VERCEL) {
   createApp()
     .then((app) => {
       app.listen(PORT, '0.0.0.0', () => {
-        console.log(`Sepex One server listening on http://0.0.0.0:${PORT}`);
+        console.log(`Sepex server listening on http://0.0.0.0:${PORT}`);
       });
     })
     .catch((err) => {
-      console.error('Failed to start Sepex One server:', err);
+      console.error('Failed to start Sepex server:', err);
       process.exit(1);
     });
 }

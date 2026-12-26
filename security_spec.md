@@ -1,4 +1,4 @@
-# Security Specification (Sepex One)
+# Security Specification (Sepex)
 
 ## 1. Data Invariants
 1. A user document in `/users/{userId}` can only be read by `{userId}` or an admin, and cannot self-assign `role: "admin"`.
