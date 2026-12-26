@@ -10,6 +10,7 @@ import { AdminSpotPanel } from './AdminSpotPanel';
 import { AdminListingsPanel } from './AdminListingsPanel';
 import { AdminKycPayoutsPanel } from './AdminKycPayoutsPanel';
 import { AdminSecurityPanel } from './AdminSecurityPanel';
+import { AdminMessagesPanel } from './AdminMessagesPanel';
 import { AdminProfilePanel } from './AdminProfilePanel';
 import { AdminPartnerApiPanel } from './AdminPartnerApiPanel';
 import { AdminHotWalletPanel } from './AdminHotWalletPanel';
@@ -784,6 +785,7 @@ export function AdminPanelView() {
       <AdminListingsPanel fa={language === 'fa'} />
       <AdminKycPayoutsPanel fa={language === 'fa'} />
       <AdminProfilePanel fa={language === 'fa'} />
+      <AdminMessagesPanel fa={language === 'fa'} />
       <AdminPartnerApiPanel fa={language === 'fa'} />
       <AdminSpotPanel fa={language === 'fa'} />
       <AdminCrossChainPanel fa={language === 'fa'} />

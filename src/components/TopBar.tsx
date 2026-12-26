@@ -40,6 +40,7 @@ import type { NavSection } from '../types/exchange';
 import { auth } from '../firebase';
 import { useAlerts } from '../p2p/alertsCore';
 import { tr } from '../i18n';
+import { MessagesBell } from './MessagesBell';
 
 /** Unread P2P alerts on the exchange too (only for people who use P2P; one small request a minute). */
 function useP2PUnread() {
@@ -247,6 +248,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
               Language Switch + Primary Connect / Account Settings */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
             <div id={HEADER_SLOT_ID} className="md:hidden flex items-center empty:hidden" />
+            {accountKind === 'member' && <MessagesBell className={futures ? 'hidden md:block' : ''} />}
             <LanguageMenu language={language} onChange={setLanguage} />
 
             {accountKind === 'member' ? (
