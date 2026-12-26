@@ -79,7 +79,7 @@ export function AdminSecurityPanel({ fa }: { fa: boolean }) {
   };
   const editLimit = async () => {
     const v = window.prompt(
-      L('کد یا تأیید تلگرام برای ارسال بیش از چند دلار در ۲۴ ساعت؟ (0 = همیشه، خالی = خاموش)', 'Code or Telegram confirmation above how many dollars in 24 hours? (0 = always, empty = off)'),
+      L('تأیید تلگرام برای ارسال بیش از چند دلار در ۲۴ ساعت؟ (0 = همیشه، خالی = خاموش)', 'Telegram confirmation above how many dollars in 24 hours? (0 = always, empty = off)'),
       limitUsd === null || limitUsd === undefined ? '' : String(limitUsd),
     );
     if (v === null) return;
@@ -109,12 +109,12 @@ export function AdminSecurityPanel({ fa }: { fa: boolean }) {
       <h2 className="text-sm font-semibold text-white">{L('امنیت حساب‌ها: بستن و باز کردن برداشت (ادمین)', 'Account security: close or open withdrawals (admin)')}</h2>
       {limitUsd !== undefined && (
         <p className="text-xs text-slate-300">
-          {L('کد Google Authenticator یا تأیید تلگرام: ', 'Authenticator code or Telegram confirmation: ')}
+          {L('کاربری که Google Authenticator دارد همیشه کد می‌دهد. برای دیگران تأیید تلگرام: ', 'Users with an authenticator always enter a code. For others, Telegram confirmation: ')}
           <span className={limitUsd === null ? 'text-rose-300' : 'text-emerald-300'}>
             {limitUsd === null
               ? L('خاموش', 'off')
               : limitUsd === 0
-                ? L('برای هر برداشت و ارسال', 'for every withdrawal and send')
+                ? L('برای هر برداشت، ارسال و فروش P2P', 'for every withdrawal, send and P2P sale')
                 : L(`برای بیش از ${limitUsd} دلار در ۲۴ ساعت`, `above $${limitUsd} in 24 hours`)}
           </span>{' '}
           <button type="button" onClick={() => void editLimit()} className="text-sky-300 cursor-pointer">

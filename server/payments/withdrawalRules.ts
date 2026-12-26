@@ -88,7 +88,9 @@ export async function loadUsdPrices(pool: pg.Pool, uid: string, asset: string): 
     `SELECT code, chain, decimals, contract_address FROM assets
       WHERE code = $2 OR code IN (SELECT asset FROM withdrawals WHERE uid = $1 AND created_at > now() - make_interval(days => $3)
          UNION SELECT asset FROM internal_transfers WHERE from_uid = $1 AND created_at > now() - interval '1 day'
-         UNION SELECT asset FROM partner_returns WHERE from_uid = $1 AND created_at > now() - interval '1 day')`,
+         UNION SELECT asset FROM partner_returns WHERE from_uid = $1 AND created_at > now() - interval '1 day'
+         UNION SELECT asset FROM p2p_orders WHERE seller_uid = $1
+            AND (finished_at > now() - interval '1 day' OR status IN ('pending_payment', 'paid', 'appeal')))`,
     [uid, asset, KYC_WINDOW_DAYS],
   );
   return new Map(await Promise.all(r.rows.map(async (a) => [a.code, { usd: await usdOf(a), decimals: a.decimals }] as const)));

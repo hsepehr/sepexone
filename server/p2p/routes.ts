@@ -1,7 +1,8 @@
 import type { Express, Request, Response } from 'express';
-import { isLedgerConfigured } from '../ledger/db.ts';
+import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
+import { canConfirm, confirmable } from '../security/routes.ts';
 import * as p2p from './p2p.ts';
 
 /** Per-instance limiter (no external store, no cost). */
@@ -156,19 +157,21 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
   user('post', '/api/p2p/methods/propose', 'Could not send suggestion', async (req, _res, uid) => ({ method: await p2p.proposeMethod(uid, body(req)) }));
 
   user('get', '/api/p2p/my/ads', 'Could not load your ads', async (_req, _res, uid) => ({ ads: await p2p.myAds(uid) }));
-  user('post', '/api/p2p/ads', 'Could not publish the ad', async (req, _res, uid) => ({ ad: (await p2p.createAd(uid, body(req))).id }));
-  user('post', '/api/p2p/ads/:id', 'Could not save the ad', async (req, _res, uid) => ({ ad: (await p2p.updateAd(uid, String(req.params.id), body(req))).id }));
+  user('post', '/api/p2p/ads', 'Could not publish the ad', async (req, _res, uid) => ({ ad: (await p2p.createAd(uid, body(req), getPool(), canConfirm(deps))).id }));
+  user('post', '/api/p2p/ads/:id', 'Could not save the ad', async (req, _res, uid) => ({ ad: (await p2p.updateAd(uid, String(req.params.id), body(req), getPool(), canConfirm(deps))).id }));
   user('post', '/api/p2p/ads/:id/close', 'Could not close the ad', (req, _res, uid) => p2p.closeAd(uid, String(req.params.id)));
 
   user('get', '/api/p2p/orders', 'Could not load orders', async (req, _res, uid) => ({ orders: await p2p.myOrders(uid, String(req.query.filter || 'all')) }));
   user('post', '/api/p2p/orders', 'Could not create the order', async (req, _res, uid) => {
     limit(`p2p-order:${uid}`, 10, 10 * 60_000);
-    return { order: (await p2p.createOrder(uid, body(req))).public_id };
+    return { order: (await p2p.createOrder(uid, body(req), getPool(), canConfirm(deps))).public_id };
   });
   user('get', '/api/p2p/orders/:id', 'Could not load the order', async (req, _res, uid) => ({ order: await p2p.getOrder(uid, String(req.params.id)) }));
   user('post', '/api/p2p/orders/:id/paid', 'Could not update the order', (req, _res, uid) => p2p.markPaid(uid, String(req.params.id), body(req)));
   user('post', '/api/p2p/orders/:id/cancel', 'Could not cancel the order', (req, _res, uid) => p2p.cancelOrder(uid, String(req.params.id)));
-  user('post', '/api/p2p/orders/:id/release', 'Could not release', (req, _res, uid) => p2p.releaseOrder(uid, String(req.params.id), body(req)));
+  user('post', '/api/p2p/orders/:id/release', 'Could not release', (req, _res, uid) =>
+    confirmable(uid, req.body, deps, (proof) => p2p.releaseOrder(uid, String(req.params.id), body(req), getPool(), proof)),
+  );
   user('post', '/api/p2p/orders/:id/appeal', 'Could not open the appeal', (req, _res, uid) => p2p.appealOrder(uid, String(req.params.id), body(req).reason));
   user('post', '/api/p2p/orders/:id/feedback', 'Could not save feedback', (req, _res, uid) => p2p.leaveFeedback(uid, String(req.params.id), body(req)));
   user('get', '/api/p2p/orders/:id/messages', 'Could not load messages', async (req, _res, uid) => ({

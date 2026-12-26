@@ -14,7 +14,8 @@ import { getPool } from '../ledger/db.ts';
 import { LedgerError, postTransactionInClient, SYSTEM, toLedgerError, userAccount, type Leg } from '../ledger/ledger.ts';
 import { formatUnits, parseUnits } from '../../src/lib/units.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
-import { assertNotBlocked, loadControls } from '../security/controls.ts';
+import { assertNotBlocked, loadControls, SecurityError } from '../security/controls.ts';
+import { canConfirmByCode, guardByCode, guardSale, guardSend, loadSendPrices, type CanConfirm, type Proof } from '../security/guard.ts';
 
 export class P2PError extends Error {
   status: number;
@@ -513,7 +514,7 @@ async function inTx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Pro
     return out;
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
-    if (e instanceof P2PError) throw e;
+    if (e instanceof P2PError || e instanceof SecurityError) throw e;
     const le = e instanceof LedgerError ? e : toLedgerError(e);
     if (le.code === 'insufficient_funds') throw err(400, 'Not enough balance in your exchange account');
     if (le.code === 'duplicate') throw err(409, 'This action was already done');
@@ -544,7 +545,14 @@ function parseAdTerms(input: Record<string, unknown>, assetDec: number, fiat: st
   return out;
 }
 
-export async function createAd(uid: string, input: Record<string, unknown>, pool: pg.Pool = getPool()) {
+/** For guardSale: read before the transaction (network). */
+async function saleCheck(pool: pg.Pool, seller: string, asset: string, canConfirm: CanConfirm) {
+  const [refusal, prices] = await Promise.all([canConfirm(seller), loadSendPrices(pool, seller, asset)]);
+  return { refusal, prices };
+}
+
+export async function createAd(uid: string, input: Record<string, unknown>, pool: pg.Pool = getPool(), canConfirm: CanConfirm = canConfirmByCode(pool)) {
+  const sale = input.side === 'sell' ? await saleCheck(pool, uid, String(input.asset || '').toUpperCase(), canConfirm) : null;
   return inTx(pool, async (c) => {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`p2p-ads:${uid}`]);
     const g = await gate(c, uid);
@@ -592,7 +600,8 @@ export async function createAd(uid: string, input: Record<string, unknown>, pool
       ],
     );
     const row = ad.rows[0];
-    if (side === 'sell') {
+    if (sale) {
+      await guardSale(c, uid, { asset, amount: total }, sale.prices, sale.refusal);
       // Only what the seller really has can be advertised: it is locked now, for this ad.
       await postTransactionInClient(c, {
         idempotencyKey: `p2p:adlock:${row.id}:${crypto.randomUUID()}`,
@@ -618,7 +627,12 @@ async function lockOwnAd(c: pg.PoolClient, uid: string, id: string): Promise<AdR
 }
 
 /** Edit price, limits, methods, terms, online/offline, or the amount (sell ads lock/unlock the difference). */
-export async function updateAd(uid: string, id: string, input: Record<string, unknown>, pool: pg.Pool = getPool()) {
+export async function updateAd(uid: string, id: string, input: Record<string, unknown>, pool: pg.Pool = getPool(), canConfirm: CanConfirm = canConfirmByCode(pool)) {
+  const own =
+    input.amount === undefined
+      ? null
+      : (await pool.query<{ asset: string }>(`SELECT asset FROM p2p_ads WHERE id = $1 AND uid = $2 AND side = 'sell'`, [id.replace(/\D/g, '') || '0', uid])).rows[0];
+  const sale = own ? await saleCheck(pool, uid, own.asset, canConfirm) : null;
   return inTx(pool, async (c) => {
     const ad = await lockOwnAd(c, uid, id);
     const g = await gate(c, uid);
@@ -642,6 +656,7 @@ export async function updateAd(uid: string, id: string, input: Record<string, un
       if (target === null || target < 0n) throw err(400, 'Enter a valid amount');
       const delta = target - remaining;
       if (delta !== 0n && ad.side === 'sell') {
+        if (delta > 0n && sale) await guardSale(c, uid, { asset: ad.asset, amount: target }, sale.prices, sale.refusal);
         await postTransactionInClient(c, {
           idempotencyKey: `p2p:adlock:${ad.id}:${crypto.randomUUID()}`,
           type: delta > 0n ? 'p2p_ad_lock' : 'p2p_ad_unlock',
@@ -938,24 +953,28 @@ export interface OrderRow {
   resolve_note: string | null;
   finished_at: Date | null;
   created_at: Date;
+  confirm_release: boolean;
 }
 const ORDER_COLS = `id::text, public_id, ad_id::text, ad_side, maker_uid, taker_uid, buyer_uid, seller_uid, asset, fiat, country,
   price_e8::text, amount::text, fee::text, escrow::text, fiat_amount::text, pay_methods, paid_method, status, cancel_reason,
-  resolution, pay_deadline, paid_at, appeal_at, appeal_by, appeal_reason, resolved_by, resolve_note, finished_at, created_at`;
+  resolution, pay_deadline, paid_at, appeal_at, appeal_by, appeal_reason, resolved_by, resolve_note, finished_at, created_at, confirm_release`;
 const OPEN = ['pending_payment', 'paid', 'appeal'];
 
 async function sysMessage(c: Db, orderId: string, body: string) {
   await c.query(`INSERT INTO p2p_messages (order_id, sender, body) VALUES ($1, 'system', $2)`, [orderId, body]);
 }
 
-export async function createOrder(uid: string, input: Record<string, unknown>, pool: pg.Pool = getPool()) {
+export async function createOrder(uid: string, input: Record<string, unknown>, pool: pg.Pool = getPool(), canConfirm: CanConfirm = canConfirmByCode(pool)) {
   await expireDue(pool);
+  const adId = String(input.adId || '0').replace(/\D/g, '') || '0';
+  const target = (await pool.query<{ uid: string; side: string; asset: string }>('SELECT uid, side, asset FROM p2p_ads WHERE id = $1', [adId])).rows[0];
+  const sale = target ? await saleCheck(pool, target.side === 'sell' ? target.uid : uid, target.asset, canConfirm) : null;
   return inTx(pool, async (c) => {
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`p2p-orders:${uid}`]);
     const g = await gate(c, uid);
-    const adRes = await c.query<AdRow>(`SELECT ${AD_COLS} FROM p2p_ads WHERE id = $1 FOR UPDATE`, [String(input.adId || '0').replace(/\D/g, '') || '0']);
+    const adRes = await c.query<AdRow>(`SELECT ${AD_COLS} FROM p2p_ads WHERE id = $1 FOR UPDATE`, [adId]);
     const ad = adRes.rows[0];
-    if (!ad || ad.status !== 'online') throw err(404, 'This ad is not available any more');
+    if (!ad || !sale || ad.status !== 'online') throw err(404, 'This ad is not available any more');
     if (ad.uid === uid) throw err(400, 'You cannot trade with your own ad');
     const maker = await getProfile(c, ad.uid);
     if (!maker || maker.status !== 'active') throw err(404, 'This ad is not available any more');
@@ -1004,6 +1023,9 @@ export async function createOrder(uid: string, input: Record<string, unknown>, p
       const s = await loadControls(c, seller); // the buyer is not told why
       if (s.blocked || s.holdUntil) throw err(409, 'This seller cannot sell right now. Choose another ad.');
     }
+    await guardSale(c, seller, { asset: ad.asset, amount: escrow }, sale.prices, sale.refusal).catch((e) => {
+      throw takerBuys && e instanceof SecurityError ? err(409, 'This seller cannot sell this amount right now. Choose a smaller amount or another ad.') : e;
+    });
     // The buyer will see the seller's receiving accounts (always in the seller's verified name).
     let methods;
     if (takerBuys) {
@@ -1028,8 +1050,8 @@ export async function createOrder(uid: string, input: Record<string, unknown>, p
     const publicId = String(crypto.randomInt(1, 10 ** 6)).padStart(6, '0') + String(crypto.randomInt(0, 10 ** 6)).padStart(6, '0');
     const ins = await c.query<OrderRow>(
       `INSERT INTO p2p_orders (public_id, ad_id, ad_side, maker_uid, taker_uid, buyer_uid, seller_uid, asset, fiat, country, price_e8,
-                               amount, fee, escrow, fiat_amount, pay_methods, pay_deadline)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now() + make_interval(mins => $17))
+                               amount, fee, escrow, fiat_amount, pay_methods, confirm_release, pay_deadline)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, now() + make_interval(mins => $18))
        RETURNING ${ORDER_COLS}`,
       [
         publicId,
@@ -1048,6 +1070,7 @@ export async function createOrder(uid: string, input: Record<string, unknown>, p
         escrow.toString(),
         fiatAmount.toString(),
         JSON.stringify(methods),
+        !sale.refusal,
         ad.pay_window_min,
       ],
     );
@@ -1167,13 +1190,32 @@ export async function cancelOrder(uid: string, publicId: string, pool: pg.Pool =
   });
 }
 
-export async function releaseOrder(uid: string, publicId: string, input: Record<string, unknown>, pool: pg.Pool = getPool()) {
+export async function releaseOrder(uid: string, publicId: string, input: Record<string, unknown>, pool: pg.Pool = getPool(), proof: Proof = {}) {
   if (input.confirm !== true) throw err(400, 'Confirm that you received the payment in your own account');
+  const sold = (await pool.query<{ asset: string }>('SELECT asset FROM p2p_orders WHERE public_id = $1 AND seller_uid = $2', [String(publicId).replace(/\D/g, ''), uid])).rows[0];
+  const prices = await loadSendPrices(pool, uid, sold?.asset ?? '');
   return inTx(pool, async (c) => {
     const o = await lockOrder(c, publicId);
     if (o.seller_uid !== uid) throw err(403, 'Only the seller can release');
     if (!OPEN.includes(o.status)) throw err(409, 'This order is already finished');
     await assertNotBlocked(c, uid, (status, msg) => err(status, `${msg} Support decides this order: open an appeal.`));
+    if (o.confirm_release) {
+      const buyer = (await getProfile(c, o.buyer_uid))?.nickname ?? '';
+      const { decimals } = (await c.query<{ decimals: number }>('SELECT decimals FROM assets WHERE code = $1', [o.asset])).rows[0];
+      const sum = `${formatUnits(BigInt(o.amount), decimals)} ${o.asset}`;
+      await guardSend(
+        c,
+        uid,
+        {
+          asset: o.asset,
+          amount: BigInt(o.escrow),
+          action: `p2p:${o.public_id}`,
+          message: `آزاد کردن ${sum} به ${buyer}، سفارش P2P شماره ${o.public_id}\nRelease of ${sum} to ${buyer}, P2P order ${o.public_id}`,
+        },
+        prices,
+        proof,
+      );
+    } else await guardByCode(c, uid, proof);
     await releaseIn(c, o, uid, false);
   });
 }

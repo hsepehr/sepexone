@@ -1,49 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, Loader2, ShieldCheck } from 'lucide-react';
-import { useAuthBridge } from '../../context/AuthBridgeContext';
-import { authedGet, authedPost } from '../../firebase';
+import { authedGet } from '../../firebase';
 import { TelegramIcon } from '../account/AccountBits';
 import { Notice, PrimaryButton, Sheet } from '../portfolio/Sheet';
+import { setHost, type Need, type Proof } from './securePost';
 
-/** What the server says next to an error of the second step (see server/security/guard.ts). */
-interface Need {
-  error?: string;
-  need?: 'code' | 'telegram' | 'setup' | 'wait' | 'open_bot' | 'locked' | 'blocked' | 'hold';
-  problem?: 'wrong' | 'used';
-  confirmation?: string;
-  bot?: string;
-  until?: string;
-  reason?: string;
-  limitUsd?: number | null;
-}
-type Proof = { sfCode?: string; sfConfirmation?: string };
-interface Host {
-  /** null = the user closed the question */
-  ask: (need: Need) => Promise<Proof | null>;
-  explain: (need: Need) => string;
-}
-let host: Host | null = null;
+export { securePost } from './securePost';
 
-/**
- * authedPost for anything that sends money out or links a wallet. When the server asks for a code or for a tap in
- * Telegram, the user is asked here and the same request is sent again with the answer.
- */
-export async function securePost<T = Record<string, unknown>>(url: string, body: Record<string, unknown>) {
-  let proof: Proof = {};
-  for (;;) {
-    const r = await authedPost<T>(url, { ...body, ...proof });
-    const need = r.data as Need;
-    if (r.ok || !need.need || !host) return r;
-    if (r.status !== 428) return { ...r, data: { ...r.data, error: host.explain(need) } };
-    const answer = await host.ask(need);
-    if (!answer) return { ...r, data: { ...r.data, error: host.explain({}) } };
-    // a code is good for one try; an answer in Telegram stays valid until it is used
-    proof = { sfConfirmation: answer.sfConfirmation ?? proof.sfConfirmation, sfCode: answer.sfCode };
-  }
-}
-
-export function useSecurityText() {
-  const { language } = useAuthBridge();
+export function useSecurityText(language: 'en' | 'fa') {
   const fa = language === 'fa';
   return useCallback(
     (n: Need): string => {
@@ -66,8 +30,8 @@ export function useSecurityText() {
         case 'setup': {
           const limit = n.limitUsd ? `$${n.limitUsd}` : '';
           return fa
-            ? `برای این مبلغ${limit ? ` (بیش از ${limit} در ۲۴ ساعت)` : ''} اول Google Authenticator را در «پروفایل» روشن کنید.`
-            : `For this amount${limit ? ` (above ${limit} in 24 hours)` : ''}, first turn on an authenticator app in Profile.`;
+            ? `برای این مبلغ${limit ? ` (بیش از ${limit} در ۲۴ ساعت)` : ''} اول Google Authenticator را در «پروفایل» سپکس وان روشن کنید.`
+            : `For this amount${limit ? ` (above ${limit} in 24 hours)` : ''}, first turn on an authenticator app in your Sepex One profile.`;
         }
         case 'open_bot':
           return fa ? `ربات @${n.bot} را در تلگرام باز کنید، Start را بزنید و دوباره امتحان کنید.` : `Open @${n.bot} in Telegram, press Start, then try again.`;
@@ -101,12 +65,11 @@ export function CodeInput({ value, onChange, backup = false }: { value: string; 
 export const isCode = (v: string) => /^[0-9۰-۹٠-٩]{6}$/.test(v.replace(/\s/g, ''));
 export const isBackupCode = (v: string) => /^[A-Za-z2-7]{10}$/.test(v.replace(/[\s-]/g, ''));
 
-/** Asks for the code, or waits for the tap in Telegram. Mounted once in App. */
-export function SecondFactorDialog() {
-  const { language } = useAuthBridge();
+/** Asks for the code, or waits for the tap in Telegram. Mounted once in App and once in the P2P app. */
+export function SecondFactorDialog({ language }: { language: 'en' | 'fa' }) {
   const fa = language === 'fa';
   const L = (f: string, e: string) => (fa ? f : e);
-  const explain = useSecurityText();
+  const explain = useSecurityText(language);
   const [need, setNeed] = useState<Need | null>(null);
   const [code, setCode] = useState('');
   const [backup, setBackup] = useState(false);
@@ -121,7 +84,7 @@ export function SecondFactorDialog() {
   const close = useCallback(() => finish(null), [finish]);
 
   useEffect(() => {
-    const mine: Host = {
+    return setHost({
       explain,
       ask: (n) =>
         new Promise((resolve) => {
@@ -132,11 +95,7 @@ export function SecondFactorDialog() {
           setEnded('');
           setNeed(n);
         }),
-    };
-    host = mine;
-    return () => {
-      if (host === mine) host = null;
-    };
+    });
   }, [explain]);
 
   const id = need?.need === 'telegram' ? need.confirmation : undefined;
