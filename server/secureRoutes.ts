@@ -1,5 +1,5 @@
 /**
- * Security-critical server routes for Sepex One.
+ * Security-critical server routes for Sepex.
  *
  * Everything that moves value or proves identity is decided here, on the server,
  * with the Firebase Admin SDK. The browser is never trusted to write staking

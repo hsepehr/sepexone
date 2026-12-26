@@ -52,7 +52,7 @@ function buildWallets(): { config: Config; appKit: AppKitLike | null } {
         networks,
         projectId: reownProjectId,
         metadata: {
-          name: 'Sepex One',
+          name: 'Sepex',
           description: 'Multi-Chain DeFi Exchange & Futures Terminal',
           url: origin,
           icons: [`${origin}/sepex-icon.svg`],
@@ -283,7 +283,7 @@ function useTelegramRelayRestart() {
 }
 
 /**
- * Trust approves the connection (it then lists Sepex One among its connected sites), and WalletConnect
+ * Trust approves the connection (it then lists Sepex among its connected sites), and WalletConnect
  * on the page stores the session, but inside Telegram Reown has often moved on to a fresh pairing by
  * then, so nothing on the page picks the stored session up and the wallet stays "not connected".
  * When a session arrives and the page is still not connected, reload: on load Reown restores the

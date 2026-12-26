@@ -30,8 +30,8 @@ export function useSecurityText(language: 'en' | 'fa') {
         case 'setup': {
           const limit = n.limitUsd ? `$${n.limitUsd}` : '';
           return fa
-            ? `برای این مبلغ${limit ? ` (بیش از ${limit} در ۲۴ ساعت)` : ''} اول Google Authenticator را در «پروفایل» سپکس وان روشن کنید.`
-            : `For this amount${limit ? ` (above ${limit} in 24 hours)` : ''}, first turn on an authenticator app in your Sepex One profile.`;
+            ? `برای این مبلغ${limit ? ` (بیش از ${limit} در ۲۴ ساعت)` : ''} اول Google Authenticator را در «پروفایل» سیپیکس روشن کنید.`
+            : `For this amount${limit ? ` (above ${limit} in 24 hours)` : ''}, first turn on an authenticator app in your Sepex profile.`;
         }
         case 'open_bot':
           return fa ? `ربات @${n.bot} را در تلگرام باز کنید، Start را بزنید و دوباره امتحان کنید.` : `Open @${n.bot} in Telegram, press Start, then try again.`;
@@ -136,7 +136,7 @@ export function SecondFactorDialog({ language }: { language: 'en' | 'fa' }) {
           ) : (
             <>
               <p className="text-sm leading-6 text-slate-300">
-                {L('یک پیام از ربات سپکس در تلگرام شما رسید. مبلغ و مقصد را ببینید و «تأیید» را بزنید. این صفحه را باز نگه دارید.', 'Our bot sent you a message in Telegram. Check the amount and destination there and tap Confirm. Keep this page open.')}
+                {L('یک پیام از ربات سیپیکس در تلگرام شما رسید. مبلغ و مقصد را ببینید و «تأیید» را بزنید. این صفحه را باز نگه دارید.', 'Our bot sent you a message in Telegram. Check the amount and destination there and tap Confirm. Keep this page open.')}
               </p>
               <div className="flex items-center justify-center gap-2 py-2 text-xs text-slate-400" role="status">
                 <Loader2 className="h-4 w-4 animate-spin" /> {L('منتظر تأیید شما', 'Waiting for you')}

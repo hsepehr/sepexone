@@ -19,7 +19,7 @@ import './orderly.css';
  * positions and orders as the Kabuli Paisa site, and fees go to the same broker.
  */
 const BROKER_ID = (import.meta.env.VITE_ORDERLY_FUTURES_BROKER_ID || 'paisa').trim();
-const BROKER_NAME = 'Sepex One';
+const BROKER_NAME = 'Sepex';
 const NETWORK_ID: NetworkId = import.meta.env.VITE_ORDERLY_NETWORK === 'testnet' ? 'testnet' : 'mainnet';
 
 const SYMBOL_KEY = 'sepex_futures_symbol';
@@ -37,14 +37,14 @@ function readSymbol(): string {
 }
 
 /**
- * The SDK's own texts that name the protocol. Sepex One is its own exchange, so these say nothing about
+ * The SDK's own texts that name the protocol. Sepex is its own exchange, so these say nothing about
  * the provider (other texts are kept as the SDK ships them).
  */
 const BRAND_TEXTS: Record<'en' | 'fa', Record<string, string>> = {
   en: {
     'markets.symbolInfoBar.24hVolume.tooltip': '24 hour total trading volume.',
     'orderEntry.permissionlessNotice.content2':
-      'It is not created, reviewed, or endorsed by Sepex One. Such markets may involve low liquidity, high volatility, incomplete information, or increased liquidation risk.',
+      'It is not created, reviewed, or endorsed by Sepex. Such markets may involve low liquidity, high volatility, incomplete information, or increased liquidation risk.',
     'tradingRewards.otherOrderlyDex': 'Other DEX',
     'tradingView.noScriptSrc.2': '2. Please try again later.',
     'affiliate.referralLink.earn.tooltip': "{{brokerName}}'s net fee after deducting the network fee",
@@ -53,7 +53,7 @@ const BRAND_TEXTS: Record<'en' | 'fa', Record<string, string>> = {
   fa: {
     'markets.symbolInfoBar.24hVolume.tooltip': 'کل حجم معاملات ۲۴ ساعته.',
     'orderEntry.permissionlessNotice.content2':
-      'توسط Sepex One ساخته، بازبینی یا تأیید نشده است. چنین مارکت‌هایی ممکن است نقدینگی کم، نوسان بالا، اطلاعات ناقص یا ریسک لیکوییدیشن بالاتر داشته باشند.',
+      'توسط Sepex ساخته، بازبینی یا تأیید نشده است. چنین مارکت‌هایی ممکن است نقدینگی کم، نوسان بالا، اطلاعات ناقص یا ریسک لیکوییدیشن بالاتر داشته باشند.',
     'tradingRewards.otherOrderlyDex': 'DEX دیگر',
     'tradingView.noScriptSrc.2': '۲. لطفاً بعداً دوباره تلاش کنید.',
     'affiliate.referralLink.earn.tooltip': 'کارمزد خالص {{brokerName}} پس از کسر کارمزد شبکه',
@@ -74,7 +74,7 @@ function useLocaleResource(locale: LocaleCode) {
       const texts: Record<string, string> = { ...base, ...BRAND_TEXTS[lang] };
       // anything a newer SDK adds: never show the provider's name
       for (const [k, v] of Object.entries(texts)) {
-        if (typeof v === 'string' && /orderly/i.test(v)) texts[k] = v.replace(/\s*(on|in|on the|in the)?\s*Orderly Network/gi, '').replace(/Orderly/gi, 'Sepex One');
+        if (typeof v === 'string' && /orderly/i.test(v)) texts[k] = v.replace(/\s*(on|in|on the|in the)?\s*Orderly Network/gi, '').replace(/Orderly/gi, 'Sepex');
       }
       setResource({ locale, texts });
     });

@@ -1,7 +1,7 @@
 /**
  * Double-entry ledger service.
  *
- * The only way money moves inside Sepex One is postTransaction(): a set of legs whose amounts
+ * The only way money moves inside Sepex is postTransaction(): a set of legs whose amounts
  * sum to zero per asset. The database enforces the same rules again (see 001_ledger.sql),
  * so a bug here cannot create or destroy money; the commit is rejected instead.
  */

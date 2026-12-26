@@ -2,7 +2,7 @@ import type { Language } from '../types/exchange';
 
 export const copy = {
   fa: {
-    brand: 'Sepex One',
+    brand: 'Sepex',
     nav: {
       swap: 'سواپ',
       spot: 'اسپات',
@@ -122,7 +122,7 @@ export const copy = {
     },
   },
   en: {
-    brand: 'Sepex One',
+    brand: 'Sepex',
     nav: {
       swap: 'Swap',
       spot: 'Spot',

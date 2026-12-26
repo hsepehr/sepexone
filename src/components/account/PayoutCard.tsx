@@ -142,8 +142,8 @@ export function PayoutCard() {
           </h3>
           <p className="text-xs text-slate-400 mt-1 leading-5">
             {L(
-              'از موجودی صرافی خودتان به کاربران SepexOne، فوری و بدون کارمزد. گیرنده: شماره حساب ۸ رقمی، ایمیل، آیدی تلگرام یا آدرس کیف پول تأییدشده.',
-              'From your own exchange balance to SepexOne users, instant and fee-free. Recipient: 8-digit account number, email, Telegram id or verified wallet.',
+              'از موجودی صرافی خودتان به کاربران Sepex، فوری و بدون کارمزد. گیرنده: شماره حساب ۸ رقمی، ایمیل، آیدی تلگرام یا آدرس کیف پول تأییدشده.',
+              'From your own exchange balance to Sepex users, instant and fee-free. Recipient: 8-digit account number, email, Telegram id or verified wallet.',
             )}
           </p>
         </div>

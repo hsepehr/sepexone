@@ -221,7 +221,7 @@ export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) 
         <Lock className="mt-1 h-3.5 w-3.5 flex-none" />
         {L(
           'The seller’s crypto is locked in Sepex escrow for every order. Pay only to the seller’s own account shown in the order, and never trade outside the order chat.',
-          'کریپتوی فروشنده برای هر سفارش در امانت سیپکس قفل است. پول را فقط به حساب خود فروشنده که در سفارش نشان داده می‌شود بفرستید و هرگز بیرون از چت سفارش معامله نکنید.',
+          'کریپتوی فروشنده برای هر سفارش در امانت سیپیکس قفل است. پول را فقط به حساب خود فروشنده که در سفارش نشان داده می‌شود بفرستید و هرگز بیرون از چت سفارش معامله نکنید.',
         )}
       </p>
 

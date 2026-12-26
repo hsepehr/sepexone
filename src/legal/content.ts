@@ -33,8 +33,8 @@ export const LEGAL: Record<LegalPageId, LegalDoc> = {
         h: { fa: '۱. طرف قرارداد', en: '1. Who you deal with' },
         p: [
           {
-            fa: 'Sepex One را {name} در {country} اداره می‌کند. با ساختن حساب یا استفاده از سایت، این شرایط را می‌پذیرید. اگر موافق نیستید، از سایت استفاده نکنید.',
-            en: 'Sepex One is run by {name} in {country}. By creating an account or using the site you accept these terms. If you do not agree, do not use the site.',
+            fa: 'Sepex را {name} در {country} اداره می‌کند. با ساختن حساب یا استفاده از سایت، این شرایط را می‌پذیرید. اگر موافق نیستید، از سایت استفاده نکنید.',
+            en: 'Sepex is run by {name} in {country}. By creating an account or using the site you accept these terms. If you do not agree, do not use the site.',
           },
         ],
       },
@@ -51,8 +51,8 @@ export const LEGAL: Record<LegalPageId, LegalDoc> = {
         h: { fa: '۳. دو نوع خدمت', en: '3. Two kinds of service' },
         p: [
           {
-            fa: 'حساب صرافی (کیف پول سایت، اسپات، انتقال داخلی، P2P): دارایی شما نزد Sepex One نگهداری می‌شود و در دفتر حساب سایت ثبت است.',
-            en: 'Exchange account (site wallet, Spot, internal transfers, P2P): Sepex One holds your assets and records them in its own ledger.',
+            fa: 'حساب صرافی (کیف پول سایت، اسپات، انتقال داخلی، P2P): دارایی شما نزد Sepex نگهداری می‌شود و در دفتر حساب سایت ثبت است.',
+            en: 'Exchange account (site wallet, Spot, internal transfers, P2P): Sepex holds your assets and records them in its own ledger.',
           },
           {
             fa: 'خدمات با کیف پول خودتان (سواپ و فیوچرز): تراکنش را خودتان امضا می‌کنید و قراردادها و شبکه‌های بیرونی آن را انجام می‌دهند. ما کلید شما را نداریم و نمی‌توانیم تراکنش را برگردانیم.',
@@ -94,8 +94,8 @@ export const LEGAL: Record<LegalPageId, LegalDoc> = {
             en: 'Before each trade you see the price or the estimated amount you receive. The price can change until the trade is carried out. A completed trade cannot be undone.',
           },
           {
-            fa: 'در بعضی بازارهای اسپات، طرف معاملهٔ شما خود Sepex One است (استخر صرافی). لیست شدن یک توکن به معنی تأیید یا توصیهٔ خرید آن نیست و ممکن است هر بازار متوقف یا حذف شود.',
-            en: 'In some Spot markets the other side of your trade is Sepex One itself (the house pool). Listing a token is not an endorsement or advice to buy it, and any market may be paused or removed.',
+            fa: 'در بعضی بازارهای اسپات، طرف معاملهٔ شما خود Sepex است (استخر صرافی). لیست شدن یک توکن به معنی تأیید یا توصیهٔ خرید آن نیست و ممکن است هر بازار متوقف یا حذف شود.',
+            en: 'In some Spot markets the other side of your trade is Sepex itself (the house pool). Listing a token is not an endorsement or advice to buy it, and any market may be paused or removed.',
           },
         ],
       },
@@ -224,8 +224,8 @@ export const LEGAL: Record<LegalPageId, LegalDoc> = {
             en: 'Tokens such as PAISA and ANTS have small markets. A fairly small trade can move the price a lot, and you may not be able to sell when you want or at the price you want.',
           },
           {
-            fa: 'Sepex One ممکن است با پروژهٔ یک توکن لیست‌شده ارتباط داشته باشد یا خودش آن توکن را نگه دارد.',
-            en: 'Sepex One may be connected to the project behind a listed token, or hold that token itself.',
+            fa: 'Sepex ممکن است با پروژهٔ یک توکن لیست‌شده ارتباط داشته باشد یا خودش آن توکن را نگه دارد.',
+            en: 'Sepex may be connected to the project behind a listed token, or hold that token itself.',
           },
         ],
       },

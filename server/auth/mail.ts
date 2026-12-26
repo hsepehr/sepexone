@@ -68,9 +68,9 @@ export async function sendMail(to: string, text: string): Promise<void> {
   });
   try {
     await transport.sendMail({
-      from: { name: 'Sepex One', address: env('SMTP_FROM') || env('SMTP_USER') },
+      from: { name: 'Sepex', address: env('SMTP_FROM') || env('SMTP_USER') },
       to: { name: '', address: to },
-      subject: 'هشدار امنیتی Sepex One | Security alert',
+      subject: 'هشدار امنیتی Sepex | Security alert',
       text: site ? `${text}\n\n${site}` : text,
       html: alertHtml(text, site),
     });

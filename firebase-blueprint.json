@@ -75,7 +75,7 @@
     },
     "ListedToken": {
       "title": "ListedToken",
-      "description": "Jetton or EVM token listed on Sepex One by administrators.",
+      "description": "Jetton or EVM token listed on Sepex by administrators.",
       "type": "object",
       "properties": {
         "id": {
@@ -161,7 +161,7 @@
     },
     "CustomPool": {
       "title": "CustomPool",
-      "description": "Self-created or curated liquidity pool metadata tracked in Sepex One.",
+      "description": "Self-created or curated liquidity pool metadata tracked in Sepex.",
       "type": "object",
       "properties": {
         "id": {

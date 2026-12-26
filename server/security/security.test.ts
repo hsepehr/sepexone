@@ -155,7 +155,7 @@ describe('authenticator codes', () => {
 
   test('turn on only with a code of the new secret, which is not readable in the database', async () => {
     const { secret, uri } = await startTotp('a1', 'a1@example.org', pool);
-    assert.match(uri, new RegExp(`^otpauth://totp/Sepex%20One%3Aa1%40example.org\\?secret=${secret}&issuer=Sepex%20One`));
+    assert.match(uri, new RegExp(`^otpauth://totp/Sepex%3Aa1%40example.org\\?secret=${secret}&issuer=Sepex`));
     const raw = fromBase32(secret);
     const stored = (await pool.query<{ secret: Buffer }>(`SELECT secret FROM user_totp WHERE uid = 'a1'`)).rows[0].secret;
     assert.equal(stored.includes(raw), false);

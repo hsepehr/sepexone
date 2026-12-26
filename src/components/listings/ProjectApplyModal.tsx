@@ -86,7 +86,7 @@ export function ProjectApplyModal({
 
   const T = fa
     ? {
-        title: 'ثبت پروژه و لیست در SepexOne',
+        title: 'ثبت پروژه و لیست در Sepex',
         intro:
           'اول در STON.fi از والت خودتان یک استخر (توکن شما / USDT یا GRAM) بسازید تا قیمت زنده داشته باشد. مقدار نقدینگی به انتخاب خودتان است. بعد این فرم را پر کنید.',
         openSton: 'ساخت استخر در STON.fi',
@@ -117,7 +117,7 @@ export function ProjectApplyModal({
         warnings: 'هشدارها (مانع ثبت نیستند):',
       }
     : {
-        title: 'Register your project on SepexOne',
+        title: 'Register your project on Sepex',
         intro:
           'First create a pool (your token / USDT or GRAM) on STON.fi from your own wallet so it has a live price. How much liquidity is your choice. Then fill in this form.',
         openSton: 'Create a pool on STON.fi',

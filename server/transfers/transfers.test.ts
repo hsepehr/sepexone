@@ -150,12 +150,12 @@ describe('transfers', () => {
   });
 
   test('finds recipients by verified email, Telegram id and verified wallet only', async () => {
-    await rejects(previewTransfer({ uid: alice, asset: 'USDT', amount: '1', recipient: 'victim@example.com' }, dir, SECRET, pool), /No Sepex One account/);
+    await rejects(previewTransfer({ uid: alice, asset: 'USDT', amount: '1', recipient: 'victim@example.com' }, dir, SECRET, pool), /No Sepex account/);
     const p = await previewTransfer({ uid: alice, asset: 'USDT', amount: '1', recipient: '777000111', recipientType: 'telegram' }, dir, SECRET, pool);
     assert.equal(p.recipient.label, 'Te***m');
     const wallet = new Address(0, crypto.randomBytes(32));
     const friendly = wallet.toString({ bounceable: false, urlSafe: true });
-    await rejects(previewTransfer({ uid: alice, asset: 'USDT', amount: '1', recipient: friendly }, dir, SECRET, pool), /No Sepex One account/);
+    await rejects(previewTransfer({ uid: alice, asset: 'USDT', amount: '1', recipient: friendly }, dir, SECRET, pool), /No Sepex account/);
     await pool.query(`INSERT INTO wallet_links (uid, chain, address) VALUES ($1, 'TON', $2)`, [tg, wallet.toRawString()]);
     const w = await previewTransfer({ uid: alice, asset: 'USDT', amount: '1', recipient: friendly }, dir, SECRET, pool);
     assert.equal(w.recipient.via, 'wallet');

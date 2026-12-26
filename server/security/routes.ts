@@ -66,7 +66,7 @@ export async function askInTelegram(uid: string, need: TelegramNeeded, deps: Sec
   if (!ready) return refusal;
   limit(`sf-ask:${uid}`, 10, 10 * 60 * 1000);
   const q = await createConfirmation(uid, need.send, ready.map((f) => f.id), pool);
-  const text = `🔐 Sepex One\n\n${need.send.message}\n\nاگر خودتان این را خواسته‌اید، تأیید کنید. اگر نه، «من نبودم» را بزنید.\nConfirm only if you asked for this yourself.`;
+  const text = `🔐 Sepex\n\n${need.send.message}\n\nاگر خودتان این را خواسته‌اید، تأیید کنید. اگر نه، «من نبودم» را بزنید.\nConfirm only if you asked for this yourself.`;
   const sent = await Promise.all(
     ready.map((f) =>
       tg
@@ -94,7 +94,7 @@ export async function handleConfirmTap(u: TgUpdate, tg: Tg = telegram, pool: pg.
   await tg.call('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
   if (cb.message) {
     await tg
-      .call('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: message ? `🔐 Sepex One\n\n${message}\n\n${result}` : result })
+      .call('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: message ? `🔐 Sepex\n\n${message}\n\n${result}` : result })
       .catch(() => {});
   }
   return true;
@@ -114,20 +114,20 @@ export async function confirmable<T>(uid: string, body: unknown, deps: SecureRou
 /* Messages to the user                                                */
 /* ------------------------------------------------------------------ */
 
-const TOTP_ON = `🔐 کد Google Authenticator برای حساب Sepex One شما روشن شد.
+const TOTP_ON = `🔐 کد Google Authenticator برای حساب Sepex شما روشن شد.
 اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
 
-🔐 An authenticator app was turned on for your Sepex One account.
+🔐 An authenticator app was turned on for your Sepex account.
 If this was not you, someone is in your account: contact support now.`;
-const TOTP_OFF = `🔓 کد Google Authenticator حساب Sepex One شما خاموش شد.
+const TOTP_OFF = `🔓 کد Google Authenticator حساب Sepex شما خاموش شد.
 اگر کار شما نبود، همین حالا به پشتیبانی پیام دهید.
 
-🔓 The authenticator of your Sepex One account was turned off.
+🔓 The authenticator of your Sepex account was turned off.
 If this was not you, contact support now.`;
-const TOTP_RESET = `🔓 پشتیبانی Google Authenticator حساب Sepex One شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است.
+const TOTP_RESET = `🔓 پشتیبانی Google Authenticator حساب Sepex شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است.
 اگر شما نخواسته بودید، همین حالا به پشتیبانی پیام دهید.
 
-🔓 Support removed the authenticator of your Sepex One account. Withdrawals and sends are closed for 24 hours.
+🔓 Support removed the authenticator of your Sepex account. Withdrawals and sends are closed for 24 hours.
 If you did not ask for this, contact support now.`;
 
 /* ------------------------------------------------------------------ */

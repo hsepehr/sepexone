@@ -43,7 +43,7 @@ export default function LegalPage({ page }: { page: LegalPageId }) {
   const title = fa ? doc.title.fa : doc.title.en;
 
   useEffect(() => {
-    document.title = `${title} | Sepex One`;
+    document.title = `${title} | Sepex`;
   }, [title]);
   useEffect(() => {
     if (LEGAL_PUBLISHED) return;
@@ -60,7 +60,7 @@ export default function LegalPage({ page }: { page: LegalPageId }) {
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4">
           <a href="/" className="flex items-center gap-2 font-bold text-white">
             <img src="/sepex-icon.svg" alt="" width={32} height={32} className="h-8 w-8" />
-            <span dir="ltr">Sepex One</span>
+            <span dir="ltr">Sepex</span>
           </a>
           <button
             type="button"

@@ -168,7 +168,7 @@ describe('project payouts', () => {
     assert.equal(bad.confirmToken, null);
     assert.equal(bad.errors, 3);
     assert.equal(bad.lines[0].ok, true);
-    assert.match(bad.lines[1].error!, /No Sepex One account/);
+    assert.match(bad.lines[1].error!, /No Sepex account/);
     assert.match(bad.lines[3].error!, /own account/);
   });
 

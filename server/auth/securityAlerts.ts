@@ -24,9 +24,9 @@ const short = (a: string) => (a.length > 16 ? `${a.slice(0, 6)}…${a.slice(-6)}
 
 export function newWalletText(network: string, address: string): string {
   return (
-    `🔐 کیف پول تازه ${short(address)} (${network}) به حساب Sepex One شما وصل شد. برداشت به آن تا ۲۴ ساعت انجام نمی‌شود.\n` +
+    `🔐 کیف پول تازه ${short(address)} (${network}) به حساب Sepex شما وصل شد. برداشت به آن تا ۲۴ ساعت انجام نمی‌شود.\n` +
     `اگر کار شما نبود: وارد سایت شوید و در «پروفایل» این کیف پول را حذف کنید.\n\n` +
-    `🔐 A new ${network} wallet ${short(address)} was linked to your Sepex One account. Withdrawals to it wait 24 hours.\n` +
+    `🔐 A new ${network} wallet ${short(address)} was linked to your Sepex account. Withdrawals to it wait 24 hours.\n` +
     `If this was not you, open the site and unlink it in Profile.`
   );
 }
