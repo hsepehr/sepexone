@@ -80,6 +80,9 @@ function Console({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) 
       <header className="flex h-16 items-center justify-between border-b border-[#1c2742] px-5">
         <Logo suffix="P2P ADMIN" />
         <div className="flex items-center gap-2">
+          <a href="/?section=admin" className="hidden rounded-full border border-[#1c2742] px-3 py-1.5 text-sm text-slate-400 hover:text-white sm:block">
+            {L('Main admin', 'ادمین اصلی')}
+          </a>
           <a href="/p2p" className="rounded-full border border-[#1c2742] px-3 py-1.5 text-sm text-slate-400 hover:text-white">
             {L('Open P2P', 'باز کردن پی‌تو‌پی')}
           </a>

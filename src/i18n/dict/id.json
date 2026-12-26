@@ -979,5 +979,22 @@
  "For this amount (above {0} in 24 hours), first turn on an authenticator app in your Sepex profile.": "Untuk jumlah ini (di atas {0} dalam 24 jam), aktifkan dulu aplikasi autentikator di profil Sepex Anda.",
  "For this amount, first turn on an authenticator app in your Sepex profile.": "Untuk jumlah ini, aktifkan dulu aplikasi autentikator di profil Sepex Anda.",
  "Backup code": "Kode cadangan",
- "Code": "Kode"
+ "Code": "Kode",
+ "Messages": "Pesan",
+ "Messages from Sepex": "Pesan dari Sepex",
+ "The search failed.": "Pencarian gagal.",
+ "Sent from a project": "Dikirim dari proyek",
+ "Received from a project": "Diterima dari proyek",
+ "Sent to a project": "Dikirim ke proyek",
+ "Received from a user": "Diterima dari pengguna",
+ "Spot sale": "Penjualan spot",
+ "Spot purchase": "Pembelian spot",
+ "P2P sale": "Penjualan P2P",
+ "P2P purchase": "Pembelian P2P",
+ "Search transactions": "Cari transaksi",
+ "Transaction number, hash or link": "Nomor, hash, atau tautan transaksi",
+ "Searching…": "Mencari…",
+ "Your account has no transaction with this number or link.": "Akun Anda tidak memiliki transaksi dengan nomor atau tautan ini.",
+ "Fee:": "Biaya:",
+ "On the blockchain": "Di blockchain"
 }

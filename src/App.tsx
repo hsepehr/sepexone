@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { AdminPanelView } from './components/AdminPanelView';
+import { AdminConsole } from './components/admin/AdminConsole';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PoolsView } from './components/PoolsView';
 import { PortfolioView } from './components/PortfolioView';
@@ -97,7 +97,7 @@ function ExchangeShell() {
         {activeSection === 'admin' && (
           // the admin panel is written in Persian and English only
           <div dir={language === 'fa' ? 'rtl' : 'ltr'}>
-            <AdminPanelView />
+            <AdminConsole />
           </div>
         )}
       </main>

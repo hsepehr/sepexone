@@ -979,5 +979,22 @@
  "For this amount (above {0} in 24 hours), first turn on an authenticator app in your Sepex profile.": "اس رقم (24 گھنٹے میں {0} سے زیادہ) کے لیے پہلے اپنے Sepex پروفائل میں آتھنٹیکیٹر ایپ آن کریں۔",
  "For this amount, first turn on an authenticator app in your Sepex profile.": "اس رقم کے لیے پہلے اپنے Sepex پروفائل میں آتھنٹیکیٹر ایپ آن کریں۔",
  "Backup code": "بیک اپ کوڈ",
- "Code": "کوڈ"
+ "Code": "کوڈ",
+ "Messages": "پیغامات",
+ "Messages from Sepex": "Sepex کے پیغامات",
+ "The search failed.": "تلاش ناکام ہو گئی۔",
+ "Sent from a project": "پروجیکٹ سے بھیجا گیا",
+ "Received from a project": "پروجیکٹ سے موصول ہوا",
+ "Sent to a project": "پروجیکٹ کو بھیجا گیا",
+ "Received from a user": "صارف سے موصول ہوا",
+ "Spot sale": "اسپاٹ فروخت",
+ "Spot purchase": "اسپاٹ خریداری",
+ "P2P sale": "P2P فروخت",
+ "P2P purchase": "P2P خریداری",
+ "Search transactions": "ٹرانزیکشن تلاش کریں",
+ "Transaction number, hash or link": "ٹرانزیکشن کا نمبر، ہیش یا لنک",
+ "Searching…": "تلاش ہو رہی ہے…",
+ "Your account has no transaction with this number or link.": "آپ کے اکاؤنٹ میں اس نمبر یا لنک کی کوئی ٹرانزیکشن نہیں۔",
+ "Fee:": "فیس:",
+ "On the blockchain": "بلاک چین پر"
 }

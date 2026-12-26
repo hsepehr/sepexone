@@ -979,5 +979,22 @@
  "For this amount (above {0} in 24 hours), first turn on an authenticator app in your Sepex profile.": "Для этой суммы (более {0} за 24 часа) сначала включите приложение-аутентификатор в профиле Sepex.",
  "For this amount, first turn on an authenticator app in your Sepex profile.": "Для этой суммы сначала включите приложение-аутентификатор в профиле Sepex.",
  "Backup code": "Резервный код",
- "Code": "Код"
+ "Code": "Код",
+ "Messages": "Сообщения",
+ "Messages from Sepex": "Сообщения от Sepex",
+ "The search failed.": "Поиск не удался.",
+ "Sent from a project": "Отправлено из проекта",
+ "Received from a project": "Получено от проекта",
+ "Sent to a project": "Отправлено проекту",
+ "Received from a user": "Получено от пользователя",
+ "Spot sale": "Продажа на споте",
+ "Spot purchase": "Покупка на споте",
+ "P2P sale": "Продажа P2P",
+ "P2P purchase": "Покупка P2P",
+ "Search transactions": "Поиск транзакций",
+ "Transaction number, hash or link": "Номер, хеш или ссылка на транзакцию",
+ "Searching…": "Поиск…",
+ "Your account has no transaction with this number or link.": "В вашем аккаунте нет транзакции с таким номером или ссылкой.",
+ "Fee:": "Комиссия:",
+ "On the blockchain": "В блокчейне"
 }

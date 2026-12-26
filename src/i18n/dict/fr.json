@@ -979,5 +979,22 @@
  "For this amount (above {0} in 24 hours), first turn on an authenticator app in your Sepex profile.": "Pour ce montant (plus de {0} en 24 heures), activez d’abord une application d’authentification dans votre profil Sepex.",
  "For this amount, first turn on an authenticator app in your Sepex profile.": "Pour ce montant, activez d’abord une application d’authentification dans votre profil Sepex.",
  "Backup code": "Code de secours",
- "Code": "Code"
+ "Code": "Code",
+ "Messages": "Messages",
+ "Messages from Sepex": "Messages de Sepex",
+ "The search failed.": "La recherche a échoué.",
+ "Sent from a project": "Envoyé depuis un projet",
+ "Received from a project": "Reçu d’un projet",
+ "Sent to a project": "Envoyé à un projet",
+ "Received from a user": "Reçu d’un utilisateur",
+ "Spot sale": "Vente spot",
+ "Spot purchase": "Achat spot",
+ "P2P sale": "Vente P2P",
+ "P2P purchase": "Achat P2P",
+ "Search transactions": "Rechercher des transactions",
+ "Transaction number, hash or link": "Numéro, hash ou lien de transaction",
+ "Searching…": "Recherche…",
+ "Your account has no transaction with this number or link.": "Votre compte n’a aucune transaction avec ce numéro ou ce lien.",
+ "Fee:": "Frais :",
+ "On the blockchain": "Sur la blockchain"
 }

@@ -82,7 +82,9 @@ export function tr(fa: string, en: string, ...vars: Vars): string {
 }
 /** Same with the English sentence first, as the P2P pages write it. */
 export const trEn = (en: string, fa: string, ...vars: Vars) => tr(fa, en, ...vars);
-/** Same for a stored `{ fa, en }` pair. */
+/** `trEn` for a page that is in English whatever the site language is (the admin pages have no other languages). */
+export const onlyEnglish = (en: string, _fa: string, ...vars: Vars) => fill(en, vars);
+/** `tr` for a stored `{ fa, en }` pair. */
 export const trPair = (text: { fa: string; en: string }) => tr(text.fa, text.en);
 
 /** A whole table of texts (strings, or functions that put values into a sentence) in the page language. */

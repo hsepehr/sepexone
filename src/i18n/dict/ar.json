@@ -979,5 +979,22 @@
  "For this amount (above {0} in 24 hours), first turn on an authenticator app in your Sepex profile.": "لهذا المبلغ (أكثر من {0} خلال 24 ساعة)، فعّل أولًا تطبيق المصادقة في ملفك على Sepex.",
  "For this amount, first turn on an authenticator app in your Sepex profile.": "لهذا المبلغ، فعّل أولًا تطبيق المصادقة في ملفك على Sepex.",
  "Backup code": "رمز احتياطي",
- "Code": "الرمز"
+ "Code": "الرمز",
+ "Messages": "الرسائل",
+ "Messages from Sepex": "رسائل من Sepex",
+ "The search failed.": "فشل البحث.",
+ "Sent from a project": "مُرسل من مشروع",
+ "Received from a project": "مُستلم من مشروع",
+ "Sent to a project": "مُرسل إلى مشروع",
+ "Received from a user": "مُستلم من مستخدم",
+ "Spot sale": "بيع فوري",
+ "Spot purchase": "شراء فوري",
+ "P2P sale": "بيع P2P",
+ "P2P purchase": "شراء P2P",
+ "Search transactions": "البحث في المعاملات",
+ "Transaction number, hash or link": "رقم المعاملة أو الهاش أو الرابط",
+ "Searching…": "جارٍ البحث…",
+ "Your account has no transaction with this number or link.": "لا توجد في حسابك معاملة بهذا الرقم أو الرابط.",
+ "Fee:": "الرسوم:",
+ "On the blockchain": "على البلوكتشين"
 }

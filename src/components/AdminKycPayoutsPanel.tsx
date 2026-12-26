@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPost } from '../firebase';
 import { authedImage } from '../p2p/lib';
 import { AdminKycEditor, AdminKycWithdraw, fieldLabel } from './kyc/AdminKycEditor';
+import { usePager } from './admin/ui';
 import { countryLabel, idTypeLabel, type FileKind } from './kyc/kycApi';
 
 interface KycRecord {
@@ -145,7 +146,8 @@ function Documents({ record, fa, busy: saving, onDelete }: { record: KycRecord; 
 }
 
 /** Admin: optional KYC (queue, ask a user to verify) and project payout senders. */
-export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
+/** part "kyc": identity checks. part "senders": projects that pay their users without fees. */
+export function AdminKycPayoutsPanel({ fa, part }: { fa: boolean; part: 'kyc' | 'senders' }) {
   const L = (f: string, e: string) => (fa ? f : e);
   const [filter, setFilter] = useState('');
   const [records, setRecords] = useState<KycRecord[]>([]);
@@ -162,10 +164,11 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
 
   const [bot, setBot] = useState<BotStatus | null>(null);
   useEffect(() => {
+    if (part !== 'kyc') return;
     authedGet<{ bot: BotStatus }>('/api/admin/kyc/bot')
       .then((r) => r.ok && setBot(r.data.bot))
       .catch(() => {});
-  }, []);
+  }, [part]);
   const connectBot = async () => {
     setBusy(true);
     setMsg('');
@@ -182,12 +185,12 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
 
   const load = useCallback(async () => {
     const [k, s] = await Promise.all([
-      authedGet<{ records: KycRecord[] }>(`/api/admin/kyc${filter ? `?filter=${filter}` : ''}`).catch(() => null),
-      authedGet<{ senders: Sender[] }>('/api/admin/payouts/senders').catch(() => null),
+      part !== 'kyc' ? null : authedGet<{ records: KycRecord[] }>(`/api/admin/kyc${filter ? `?filter=${filter}` : ''}`).catch(() => null),
+      part !== 'senders' ? null : authedGet<{ senders: Sender[] }>('/api/admin/payouts/senders').catch(() => null),
     ]);
     if (k?.ok) setRecords(k.data.records);
     if (s?.ok) setSenders(s.data.senders);
-  }, [filter]);
+  }, [filter, part]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -207,8 +210,14 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
     }
   };
 
+  const recordPage = usePager(records, 10);
+  const senderPage = usePager(senders, 10);
+  const message = msg && <div className="rounded-md border border-slate-700 bg-slate-900 p-2 text-xs text-slate-200">{msg}</div>;
+
   return (
     <section className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-5">
+      {part === 'kyc' && (
+      <>
       <div>
         <h3 className="text-sm font-semibold text-white">{L('احراز هویت اختیاری', 'Optional identity verification')}</h3>
         <p className="text-xs text-slate-400 mt-0.5">
@@ -274,13 +283,13 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
         </select>
       </div>
 
-      {msg && <div className="rounded-md border border-slate-700 bg-slate-900 p-2 text-xs text-slate-200">{msg}</div>}
+      {message}
 
       {records.length === 0 ? (
         <p className="text-xs text-slate-500">{L('موردی نیست.', 'Nothing here.')}</p>
       ) : (
         <div className="space-y-2">
-          {records.map((r) => (
+          {recordPage.rows.map((r) => (
             <div key={r.uid} className="rounded-lg border border-slate-800 bg-slate-900/40 p-3 text-xs space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono-num text-slate-300">{r.accountNo ? `#${r.accountNo}` : r.uid}</span>
@@ -436,10 +445,14 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
               </div>
             </div>
           ))}
+          {recordPage.pager}
         </div>
       )}
+      </>
+      )}
 
-      <div className="border-t border-slate-800 pt-4 space-y-3">
+      {part === 'senders' && (
+      <div className="space-y-3">
         <div>
           <h3 className="text-sm font-semibold text-white">{L('ارسال‌کنندگان پروژه (بدون کارمزد)', 'Project payout senders (fee-free)')}</h3>
           <p className="text-xs text-slate-400 mt-0.5">
@@ -494,7 +507,7 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
 
         {senders.length > 0 && (
           <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 text-xs">
-            {senders.map((s) => (
+            {senderPage.rows.map((s) => (
               <div key={s.uid} className="flex flex-wrap items-center gap-3 px-3 py-2">
                 <span className="font-semibold text-white">{s.label}</span>
                 <span className="font-mono-num text-slate-400">{s.accountNo ? `#${s.accountNo}` : s.uid}</span>
@@ -511,9 +524,12 @@ export function AdminKycPayoutsPanel({ fa }: { fa: boolean }) {
                 </button>
               </div>
             ))}
+            {senderPage.pager}
           </div>
         )}
+        {message}
       </div>
+      )}
     </section>
   );
 }

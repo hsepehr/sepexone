@@ -314,16 +314,6 @@ export interface ReturnUser {
   name: string | null;
 }
 
-/** Admin: the latest returns of one project, with the Telegram id the project was asked for. */
-export async function listProjectReturns(projectId: string, pool: pg.Pool = getPool()) {
-  const r = await pool.query<ReturnRow & { account_no: string | null }>(
-    `SELECT x.*, (SELECT account_no FROM user_account_numbers WHERE uid = x.from_uid) AS account_no
-       FROM (${SELECT} WHERE r.project_id = $1 ORDER BY r.id DESC LIMIT 10) x`,
-    [projectId],
-  );
-  return r.rows.map((x) => ({ ...view(x), account: x.account_no }));
-}
-
 /** Admin: who is allowed, and who already received tokens from this project and could be (newest first). */
 export async function listReturnUsers(projectId: string, pool: pg.Pool = getPool()): Promise<{ allowed: ReturnUser[]; candidates: ReturnUser[] }> {
   const [allowed, candidates] = await Promise.all([

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedDelete, authedGet, authedPatch, authedPost } from '../firebase';
 import { fitLot, fitTick, formatUnits, parseUnits, plainNumber, toInput } from '../lib/units';
+import { usePager } from './admin/ui';
 import { AdminMarketMakerPanel } from './AdminMarketMakerPanel';
 
 interface AssetRow {
@@ -95,6 +96,12 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
   const [sizing, setSizing] = useState<MarketRow | null>(null);
   const [na, setNa] = useState({ network: 'TON' as 'TON' | 'BSC', code: '', name: '', decimals: '9', contractAddress: '' });
   const [nm, setNm] = useState({ base: '', quote: 'USDT', priceTick: '0.000001', priceDecimals: '', qtyStep: '1', minOrder: '100', minNotional: '0.1', makerFeeBps: '10', takerFeeBps: '20' });
+
+  const [view, setView] = useState<'tokens' | 'markets' | 'pool' | 'bot'>('tokens');
+  const [find, setFind] = useState('');
+  const wanted = (...names: string[]) => names.some((n) => n.toUpperCase().includes(find.trim().toUpperCase()));
+  const assetPage = usePager(assets.filter((a) => wanted(a.code, a.name)), 15);
+  const marketPage = usePager(markets.filter((m) => wanted(m.symbol)), 15);
 
   const load = useCallback(async () => {
     const [a, m] = await Promise.all([
@@ -287,10 +294,31 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
       </div>
       {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
 
-      {markets.length > 0 && <PoolPanel fa={fa} markets={markets} />}
-      {markets.length > 0 && <AdminMarketMakerPanel fa={fa} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full gap-1 overflow-x-auto rounded-lg bg-slate-900 p-1 text-xs">
+          {(
+            [
+              ['tokens', `${L('توکن‌ها', 'Tokens')} (${assets.length})`],
+              ['markets', `${L('بازارها', 'Markets')} (${markets.length})`],
+              ['pool', L('استخر و قیمت', 'Pool and price')],
+              ['bot', L('ربات بازارساز', 'Market maker bot')],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setView(id)} className={`flex-none cursor-pointer rounded-md px-3 py-1.5 font-semibold ${view === id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {(view === 'tokens' || view === 'markets') && (
+          <input className={`${input} !w-44`} dir="ltr" value={find} onChange={(e) => setFind(e.target.value)} placeholder={L('جستجوی توکن', 'Search token')} aria-label={L('جستجوی توکن', 'Search token')} />
+        )}
+      </div>
 
-      {/* assets */}
+      {view === 'pool' && markets.length > 0 && <PoolPanel fa={fa} markets={markets} />}
+      {view === 'bot' && markets.length > 0 && <AdminMarketMakerPanel fa={fa} />}
+
+      {view === 'tokens' && (
+      <>
       <div className="overflow-x-auto">
         <table className="w-full text-xs" dir="ltr">
           <thead className="text-slate-500">
@@ -306,7 +334,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
             </tr>
           </thead>
           <tbody>
-            {assets.map((a) => (
+            {assetPage.rows.map((a) => (
               <tr key={a.code} className="border-t border-slate-800/70 text-slate-300">
                 <td className="py-1.5 pr-2">
                   <div className="font-semibold text-white">{a.code}</div>
@@ -369,6 +397,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
             ))}
           </tbody>
         </table>
+        {assetPage.pager}
       </div>
 
       <div className="grid gap-2 rounded-lg border border-slate-800 p-3 sm:grid-cols-5">
@@ -421,9 +450,11 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
         </div>
       </div>
 
-      {/* markets */}
-      {/* the same message as at the top of the panel, which is off screen from here */}
-      {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
+      </>
+      )}
+
+      {view === 'markets' && (
+      <>
       {sizing && (
         <MarketSizeForm
           key={sizing.symbol}
@@ -451,7 +482,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
             </tr>
           </thead>
           <tbody>
-            {markets.map((mk) => (
+            {marketPage.rows.map((mk) => (
               <tr key={mk.symbol} className="border-t border-slate-800/70 text-slate-300">
                 <td className="py-1.5 pr-2 font-semibold text-white">{mk.symbol}</td>
                 <td className="pr-2">
@@ -505,6 +536,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
             ))}
           </tbody>
         </table>
+        {marketPage.pager}
       </div>
 
       <div className="grid gap-2 rounded-lg border border-slate-800 p-3 sm:grid-cols-4">
@@ -533,6 +565,8 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
           </button>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

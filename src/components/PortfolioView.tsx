@@ -32,6 +32,7 @@ import { DepositSheet } from './portfolio/DepositSheet';
 import { WithdrawSheet } from './portfolio/WithdrawSheet';
 import { useEvmVerify } from './portfolio/useEvmVerify';
 import { TransferSheet } from './portfolio/TransferSheet';
+import { TxSearch } from './portfolio/TxSearch';
 import { dateLocale, tr, trPair } from '../i18n';
 
 type SheetKind = 'deposit' | 'withdraw' | 'transfer' | null;
@@ -812,6 +813,7 @@ export function PortfolioView() {
                 )}
               </div>
               {cancelError && <p className="px-3 pb-2 text-xs text-rose-300">{cancelError}</p>}
+              {user && <TxSearch statusName={(s) => (STATUS[s] ? trPair(STATUS[s]) : s)} />}
               {!user ? (
                 <EmptyState
                   icon={<Repeat className="w-6 h-6" />}

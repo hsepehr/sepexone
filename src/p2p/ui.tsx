@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
 import type { Lang, MethodTag, Stats } from './lib';
-import { trEn } from '../i18n';
+import { onlyEnglish, trEn } from '../i18n';
 
 /* ---------------- language context ---------------- */
 const LangCtx = createContext<Lang>('en');
@@ -9,7 +9,7 @@ export const LangProvider = LangCtx.Provider;
 /** `L('English', 'فارسی', ...values)`: see src/i18n (values go in as {0}, {1}…). */
 export function useL() {
   const lang = useContext(LangCtx);
-  const L = trEn;
+  const L = lang === 'en' ? onlyEnglish : trEn;
   return { lang, fa: lang === 'fa', L };
 }
 
@@ -88,7 +88,7 @@ export function Seg<T extends string>({
           type="button"
           onClick={() => onChange(o.value)}
           className={cx(
-            'flex-1 rounded-lg px-5 py-1.5 text-sm font-bold transition',
+            'flex-1 whitespace-nowrap rounded-lg px-5 py-1.5 text-sm font-bold transition',
             value === o.value
               ? o.tone === 'sell'
                 ? 'bg-[#f6465d] text-white'

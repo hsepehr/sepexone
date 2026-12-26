@@ -10,7 +10,6 @@ import {
   listTransfers,
   loadSettings,
   previewTransfer,
-  recentTransfers,
   TransferError,
   updateSettings,
   usage,
@@ -234,29 +233,6 @@ export function registerTransferRoutes(app: Express, deps: SecureRouteDeps): voi
       res.json(await updateSettings(req.body || {}, admin.uid));
     } catch (err) {
       fail(res, err, 'Could not save transfer settings');
-    }
-  });
-
-  app.get('/api/admin/transfers', async (req, res) => {
-    try {
-      if (!needLedger(res)) return;
-      await requireAdmin(req, deps);
-      const rows = await recentTransfers(Number(req.query.limit) || 100);
-      res.json({
-        transfers: rows.map((t) => ({
-          id: t.public_id,
-          asset: t.asset,
-          decimals: t.decimals,
-          amount: t.amount,
-          from: { uid: t.from_uid, accountNo: t.from_account_no, label: t.from_label },
-          to: { uid: t.to_uid, accountNo: t.to_account_no, label: t.to_label },
-          via: t.recipient_via,
-          note: t.note,
-          createdAt: t.created_at,
-        })),
-      });
-    } catch (err) {
-      fail(res, err, 'Could not load transfers');
     }
   });
 }

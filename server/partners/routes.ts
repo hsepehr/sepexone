@@ -19,7 +19,7 @@ import {
   updatePartnerProject,
   type PartnerProject,
 } from './partners.ts';
-import { acceptReturn, createReturn, getReturn, listProjectReturns, listReturnUsers, listUserReturns, pickTelegramId, rejectReturn, returnOptions, setReturnLimit, setReturnUser } from './returns.ts';
+import { acceptReturn, createReturn, getReturn, listReturnUsers, listUserReturns, pickTelegramId, rejectReturn, returnOptions, setReturnLimit, setReturnUser } from './returns.ts';
 
 /** Where a new user signs in with Telegram and receives what is held for them. */
 const signupUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '') || null;
@@ -134,9 +134,7 @@ export function registerPartnerRoutes(app: Express, deps: SecureRouteDeps): void
   app.post('/api/admin/partners', admin(async (uid, req, res) => void res.json(await createPartnerProject(req.body || {}, uid, confirmSecret()))));
   app.post('/api/admin/partners/update', admin(async (uid, req, res) => void res.json({ projects: await updatePartnerProject(req.body || {}, uid) })));
   app.get('/api/admin/partners/return-users', admin(async (_uid, req, res) => {
-    const id = String(req.query.id ?? '');
-    const [users, recent] = await Promise.all([listReturnUsers(id), listProjectReturns(id)]);
-    res.json({ ...users, recent });
+    res.json(await listReturnUsers(String(req.query.id ?? '')));
   }));
   app.post(
     '/api/admin/partners/return-users',

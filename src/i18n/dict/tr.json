@@ -979,5 +979,22 @@
  "For this amount (above {0} in 24 hours), first turn on an authenticator app in your Sepex profile.": "Bu tutar için (24 saatte {0} üzeri) önce Sepex profilinizde bir doğrulayıcı uygulama açın.",
  "For this amount, first turn on an authenticator app in your Sepex profile.": "Bu tutar için önce Sepex profilinizde bir doğrulayıcı uygulama açın.",
  "Backup code": "Yedek kod",
- "Code": "Kod"
+ "Code": "Kod",
+ "Messages": "Mesajlar",
+ "Messages from Sepex": "Sepex'ten mesajlar",
+ "The search failed.": "Arama başarısız oldu.",
+ "Sent from a project": "Projeden gönderildi",
+ "Received from a project": "Projeden alındı",
+ "Sent to a project": "Projeye gönderildi",
+ "Received from a user": "Kullanıcıdan alındı",
+ "Spot sale": "Spot satış",
+ "Spot purchase": "Spot alış",
+ "P2P sale": "P2P satış",
+ "P2P purchase": "P2P alış",
+ "Search transactions": "İşlem ara",
+ "Transaction number, hash or link": "İşlem numarası, hash veya bağlantı",
+ "Searching…": "Aranıyor…",
+ "Your account has no transaction with this number or link.": "Hesabınızda bu numara veya bağlantıyla bir işlem yok.",
+ "Fee:": "Ücret:",
+ "On the blockchain": "Blok zincirinde"
 }

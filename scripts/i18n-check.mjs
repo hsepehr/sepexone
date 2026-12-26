@@ -13,7 +13,7 @@ import { parseSync } from 'vite';
 const root = fileURLToPath(new URL('../src/', import.meta.url));
 const dictDir = join(root, 'i18n/dict');
 const PERSIAN = /[\u0600-\u06FF]/;
-const skip = (p) => /(^|\/)Admin|^p2p\/admin\/|^legal\//.test(p);
+const skip = (p) => /(^|\/)Admin|(^|\/)admin\/|^legal\//.test(p);
 
 const keys = new Map();
 const problems = [];
