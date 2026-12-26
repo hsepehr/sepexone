@@ -26,6 +26,9 @@ import { isTelegramMiniApp, openInExternalBrowser } from '../lib/telegram';
 import { useTonAddress } from '@tonconnect/ui-react';
 import {
   auth,
+  authedDelete,
+  authedGet,
+  authedPost,
   db,
   googleProvider,
   handleFirestoreError,
@@ -187,6 +190,12 @@ interface AuthBridgeContextValue {
   accountName: string;
   accountHandle: string;
   avatarUrl: string;
+  /** True when avatarUrl is a photo the user chose here, not the Telegram or Google one. */
+  hasCustomPhoto: boolean;
+  /** Saves the nickname; throws with a message to show. */
+  saveNickname: (name: string) => Promise<void>;
+  /** Saves a prepared image (see lib/avatarImage), or removes the chosen one with null. */
+  savePhoto: (image: Blob | null) => Promise<void>;
   signInMethod: 'google' | 'telegram' | 'other' | '';
   signOutUser: () => Promise<void>;
   syncWalletsToProfile: () => Promise<void>;
@@ -227,6 +236,22 @@ interface AuthBridgeContextValue {
   setAuthModalOpen: (open: boolean) => void;
 }
 
+/** Last shown nickname and photo, so a reload does not flash the Google name before the profile arrives. */
+const SHOWN_KEY = 'sepex_shown_profile';
+interface ShownProfile {
+  uid: string;
+  name: string;
+  photo: string;
+}
+function readShown(uid: string | undefined): ShownProfile | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SHOWN_KEY) || 'null') as ShownProfile | null;
+    return s && uid && s.uid === uid ? s : null;
+  } catch {
+    return null;
+  }
+}
+
 const AuthBridgeContext = createContext<AuthBridgeContextValue | null>(null);
 
 export function AuthBridgeProvider({ children }: { children: React.ReactNode }) {
@@ -241,6 +266,8 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
   const [authReady, setAuthReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  /** The photo this user chose; null until the server has answered. */
+  const [customPhoto, setCustomPhoto] = useState<{ uid: string; url: string } | null>(null);
 
   const [orderlyAccountId, setOrderlyAccountId] = useState<string>(() =>
     typeof window !== 'undefined' ? localStorage.getItem('sepex_orderly_account_id') || '' : '',
@@ -875,10 +902,56 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     }
   }, [language, googleInTelegramMessage]);
 
+  const uid = user?.uid;
+  useEffect(() => {
+    if (!uid) return;
+    let cancelled = false;
+    authedGet<{ photoUrl?: string }>('/api/profile')
+      .then((r) => {
+        if (!cancelled && r.ok) setCustomPhoto({ uid, url: r.data.photoUrl || '' });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [uid]);
+
+  const saveNickname = useCallback(async (name: string) => {
+    const r = await authedPost<{ name?: string }>('/api/profile/name', { name });
+    if (!r.ok || !r.data.name) throw new Error(r.data.error || 'Could not save the name');
+    const saved = r.data.name;
+    setProfile((prev) => (prev ? { ...prev, displayName: saved } : prev));
+  }, []);
+
+  const savePhoto = useCallback(async (image: Blob | null) => {
+    const current = auth.currentUser;
+    if (!current) throw new Error('Please sign in first.');
+    let url = '';
+    if (image) {
+      const res = await fetch('/api/profile/photo', {
+        method: 'POST',
+        headers: { 'Content-Type': image.type, Authorization: `Bearer ${await current.getIdToken()}` },
+        body: image,
+      });
+      const data = (await res.json().catch(() => ({}))) as { photoUrl?: string; error?: string };
+      if (!res.ok || !data.photoUrl) throw new Error(data.error || 'Could not save the photo');
+      url = data.photoUrl;
+    } else {
+      const r = await authedDelete('/api/profile/photo');
+      if (!r.ok) throw new Error(r.data.error || 'Could not remove the photo');
+    }
+    setCustomPhoto({ uid: current.uid, url });
+  }, []);
+
   const signOutUser = useCallback(async () => {
     clearStoredOrderlySession();
     setOrderlyAccountId('');
     setOrderlyKeyPublic('');
+    try {
+      localStorage.removeItem(SHOWN_KEY);
+    } catch {
+      /* storage blocked */
+    }
     await signOut(auth);
   }, []);
 
@@ -932,10 +1005,14 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
   const claimPhoto = typeof tokenClaims.tgPhoto === 'string' ? tokenClaims.tgPhoto : '';
   const claimUsername = typeof tokenClaims.tgUsername === 'string' ? tokenClaims.tgUsername : '';
   const tgFullName = [telegramUser?.first_name, telegramUser?.last_name].filter(Boolean).join(' ');
+  const shown = profile && customPhoto ? null : readShown(user?.uid);
   const accountName = user
-    ? (isTelegramAccount ? claimName || tgFullName : '') ||
-      user.displayName ||
+    ? // the nickname they chose, then Telegram, then Google
       profile?.displayName ||
+      shown?.name ||
+      claimName ||
+      tgFullName ||
+      user.displayName ||
       user.email?.split('@')[0] ||
       'Trader'
     : '';
@@ -946,9 +1023,19 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         ? `@${claimUsername || telegramUser?.username}`
         : `Telegram ID ${user.uid.slice(3)}`
       : user.email || '';
+  const ownPhoto = customPhoto && customPhoto.uid === user?.uid ? customPhoto.url : shown?.photo || '';
   const avatarUrl = user
-    ? (isTelegramAccount ? claimPhoto || telegramUser?.photo_url || '' : '') || user.photoURL || ''
+    ? ownPhoto || (isTelegramAccount ? claimPhoto || telegramUser?.photo_url || '' : '') || user.photoURL || ''
     : '';
+  const shownName = profile && profile.uid === user?.uid ? profile.displayName : '';
+  useEffect(() => {
+    if (!user || !shownName || customPhoto?.uid !== user.uid) return;
+    try {
+      localStorage.setItem(SHOWN_KEY, JSON.stringify({ uid: user.uid, name: shownName, photo: customPhoto.url } satisfies ShownProfile));
+    } catch {
+      /* storage blocked */
+    }
+  }, [customPhoto, shownName, user]);
 
   const orderlyUsdcBalance = orderlyHoldings.reduce((acc, h) => {
     const avail = Math.max(0, Number(h.holding || 0) - Math.max(0, Number(h.frozen || 0)));
@@ -995,6 +1082,9 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         accountName,
         accountHandle,
         avatarUrl,
+        hasCustomPhoto: Boolean(ownPhoto),
+        saveNickname,
+        savePhoto,
         signInMethod,
         signOutUser,
         syncWalletsToProfile,

@@ -18,6 +18,7 @@ import { registerTransferRoutes } from './server/transfers/routes.ts';
 import { registerPartnerRoutes } from './server/partners/routes.ts';
 import { registerListingRoutes } from './server/listings/routes.ts';
 import { registerKycRoutes } from './server/kyc/routes.ts';
+import { registerProfileRoutes } from './server/profile/routes.ts';
 import { registerP2PRoutes } from './server/p2p/routes.ts';
 import { registerStakingRewardRoutes, runStakingSettlement } from './server/staking/routes.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
@@ -365,6 +366,7 @@ export async function createApp() {
   registerPartnerRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerListingRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerKycRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerProfileRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerP2PRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerStakingRewardRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();

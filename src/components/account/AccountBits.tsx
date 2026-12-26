@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 
 /** Round profile picture; falls back to coloured initials when there is no photo or it fails to load. */
 export function Avatar({ name, src, size = 32, className = '' }: { name: string; src?: string; size?: number; className?: string }) {
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState(''); // the address that failed, so a new photo gets its own try
   const initials =
     name
       .trim()
@@ -14,13 +14,13 @@ export function Avatar({ name, src, size = 32, className = '' }: { name: string;
   let hue = 0;
   for (const ch of name) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
   const style: React.CSSProperties = { width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.38)) };
-  if (src && !broken) {
+  if (src && src !== broken) {
     return (
       <img
         src={src}
         alt=""
         referrerPolicy="no-referrer"
-        onError={() => setBroken(true)}
+        onError={() => setBroken(src)}
         style={style}
         className={`rounded-full object-cover shrink-0 bg-slate-800 ${className}`}
       />
