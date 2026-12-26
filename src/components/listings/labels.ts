@@ -1,4 +1,5 @@
 import { plainNumber } from '../../lib/units';
+import { tr } from '../../i18n';
 /** Texts for the project listing checks, shared by the Pools page and the admin panel. */
 export type CheckCode =
   | 'invalid_address'
@@ -59,7 +60,8 @@ const EN: Record<CheckCode, string> = {
   community: 'Community token, not verified by STON.fi.',
 };
 
-export const checkText = (code: string, fa: boolean) => (fa ? FA : EN)[code as CheckCode] || code;
+/** `_fa` is still passed by the admin panel; the text follows the page language. */
+export const checkText = (code: string, _fa?: boolean) => (code in EN ? tr(FA[code as CheckCode], EN[code as CheckCode]) : code);
 
 export interface CheckResult {
   ok: boolean;

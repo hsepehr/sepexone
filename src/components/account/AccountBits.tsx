@@ -87,8 +87,3 @@ export function shortAddr(addr: string, head = 4, tail = 4): string {
   if (!addr) return '';
   return addr.length <= head + tail + 3 ? addr : `${addr.slice(0, head)}…${addr.slice(-tail)}`;
 }
-
-/** Tiny fa/en picker so these components don't need new translation keys. */
-export function pick(language: string, fa: string, en: string): string {
-  return language === 'fa' ? fa : en;
-}

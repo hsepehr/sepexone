@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpFromLine, ShieldCheck } from 'lucide-react';
-import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { securePost } from '../security/SecondFactor';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { Notice, PrimaryButton, Sheet } from './Sheet';
@@ -8,6 +7,7 @@ import { NetworkPicker } from './NetworkPicker';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
 import { fmtUsd, shortAddr, useAssetMeta } from './assetMeta';
 import type { ExchangeFunds, Withdrawal } from './useExchangeFunds';
+import { dateLocale, tr } from '../../i18n';
 
 export function WithdrawSheet({
   open,
@@ -20,17 +20,15 @@ export function WithdrawSheet({
   funds: ExchangeFunds;
   initialAsset?: string;
 }) {
-  const { language } = useAuthBridge();
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => (fa ? f : e);
+  const L = tr;
   const meta = useAssetMeta();
-  const when = (iso: string) => new Date(iso).toLocaleString(fa ? 'fa-IR' : 'en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  const when = (iso: string) => new Date(iso).toLocaleString(dateLocale('fa-IR', 'en-GB'), { weekday: 'long', hour: '2-digit', minute: '2-digit' });
   const errorText = (m: string) => {
-    if (!fa || !/need identity verification/.test(m)) return m;
+    if (!/need identity verification/.test(m)) return m;
     const limit = /above (\$[\d.]+) in (\d+) days/.exec(m);
     return limit
-      ? `برای برداشت بیش از ${limit[1]} در ${limit[2]} روز، احراز هویت لازم است. آن را در پروفایل کامل کنید.`
-      : 'برای برداشت، احراز هویت لازم است. آن را در پروفایل کامل کنید.';
+      ? tr('برای برداشت بیش از {0} در {1} روز، احراز هویت لازم است. آن را در پروفایل کامل کنید.', 'Withdrawals above {0} in {1} days need identity verification. Complete it in Profile.', limit[1], limit[2])
+      : tr('برای برداشت، احراز هویت لازم است. آن را در پروفایل کامل کنید.', 'Withdrawals need identity verification. Complete it in Profile.');
   };
   const { wallets: allWallets, available, bscInfo } = funds;
   const [network, setNetwork] = useState<'TON' | 'BSC'>('TON');
@@ -98,14 +96,8 @@ export function WithdrawSheet({
         text:
           r.data.withdrawal.status === 'pending_delay'
             ? r.data.withdrawal.toVerified
-              ? L(
-                  `درخواست ثبت شد. این کیف پول تازه وصل شده است؛ برای امنیت شما پرداخت بعد از ${when(r.data.withdrawal.availableAt)} انجام می‌شود.`,
-                  `Request saved. This wallet was linked recently; for your security it is paid after ${when(r.data.withdrawal.availableAt)}.`
-                )
-              : L(
-                'درخواست ثبت شد. چون آدرس مقصد با امضا تأیید نشده، پرداخت بعد از ۲۴ ساعت انجام می‌شود.',
-                'Request saved. The destination is not a verified wallet, so it is paid after a 24-hour delay.'
-              )
+              ? L('درخواست ثبت شد. این کیف پول تازه وصل شده است؛ برای امنیت شما پرداخت بعد از {0} انجام می‌شود.', 'Request saved. This wallet was linked recently; for your security it is paid after {0}.', when(r.data.withdrawal.availableAt))
+              : L('درخواست ثبت شد. چون آدرس مقصد با امضا تأیید نشده، پرداخت بعد از ۲۴ ساعت انجام می‌شود.', 'Request saved. The destination is not a verified wallet, so it is paid after a 24-hour delay.')
             : r.data.withdrawal.status === 'review'
               ? L('درخواست ثبت شد. پشتیبانی آن را بررسی می‌کند و بعد پرداخت می‌شود.', 'Request saved. Our team checks it first, then it is paid.')
               : L('درخواست ثبت شد و در صف پرداخت است.', 'Request saved and queued for payout.'),
@@ -234,7 +226,7 @@ export function WithdrawSheet({
                 L('زمان پرداخت', 'Arrival'),
                 address.trim() ? (
                   waitUntil ? (
-                    <span className="text-amber-300">{L(`بعد از ${waitUntil} (کیف پول تازه)`, `After ${waitUntil} (new wallet)`)}</span>
+                    <span className="text-amber-300">{L('بعد از {0} (کیف پول تازه)', 'After {0} (new wallet)', waitUntil)}</span>
                   ) : linked && funds.needsApproval ? (
                     <span className="text-amber-300">{L('بعد از بررسی (اولین برداشت)', 'After a check (first withdrawal)')}</span>
                   ) : linked ? (

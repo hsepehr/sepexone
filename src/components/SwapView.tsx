@@ -21,6 +21,7 @@ import {
   sameAddress,
   type SwapAsset,
 } from './swap/tokens';
+import { tr, trTable } from '../i18n';
 
 interface Quote {
   engine: 'stonfi' | 'coffee' | 'kyber' | '0x';
@@ -121,7 +122,6 @@ function toUnits(amount: string, decimals: number): string {
 
 export function SwapView() {
   const {
-    language,
     user,
     tonAddress,
     evmAddress,
@@ -133,8 +133,7 @@ export function SwapView() {
     logTransaction,
     setAuthModalOpen,
   } = useAuthBridge();
-  const lang: 'fa' | 'en' = language === 'fa' ? 'fa' : 'en';
-  const tx = L[lang];
+  const tx = trTable(L);
   const [tonConnectUI] = useTonConnectUI();
   const { chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
@@ -726,7 +725,7 @@ export function SwapView() {
       refreshBalancesAfterTx();
     } catch (err) {
       setExecMessage('');
-      setExecError(err instanceof Error ? err.message.slice(0, 200) : 'Swap cancelled');
+      setExecError(err instanceof Error ? err.message.slice(0, 200) : tr('سواپ لغو شد.', 'The swap was cancelled.'));
     } finally {
       setExecuting(false);
     }
@@ -872,7 +871,7 @@ export function SwapView() {
               type="button"
               onClick={() => setRefreshTick((n) => n + 1)}
               className="p-2 rounded-full text-slate-400 hover:text-white hover:bg-white/[0.05] cursor-pointer"
-              aria-label="Refresh"
+              aria-label={tr('تازه‌سازی', 'Refresh')}
             >
               <RefreshCw className={`w-[18px] h-[18px] ${quoteLoading ? 'animate-spin text-emerald-400' : ''}`} />
             </button>
@@ -914,7 +913,7 @@ export function SwapView() {
         </div>
 
         {xchain ? (
-          <CrossChainSwap lang={lang} slippage={slippage} />
+          <CrossChainSwap slippage={slippage} />
         ) : (
         <>
         {/* Swap card */}
@@ -977,7 +976,7 @@ export function SwapView() {
               type="button"
               onClick={handleFlip}
               className="absolute -top-5 w-11 h-11 flex items-center justify-center rounded-2xl bg-[#111a2e] border-4 border-[#0d1424] text-slate-300 hover:text-emerald-400 hover:rotate-180 transition-all duration-300 cursor-pointer"
-              aria-label="Flip"
+              aria-label={tr('جابه‌جا کردن', 'Swap sides')}
             >
               <ArrowDownUp className="w-[18px] h-[18px]" />
             </button>
@@ -1124,7 +1123,6 @@ export function SwapView() {
         rows={pickerRows}
         selectedAddress={picker === 'offer' ? offerAddress : askAddress}
         onSelect={handlePick}
-        lang={lang}
       />
     </div>
   );

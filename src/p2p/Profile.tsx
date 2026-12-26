@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BadgeCheck, Globe2, Trash2 } from 'lucide-react';
 import { api, COUNTRIES, country, countryName, CURRENCIES, currencyFlag, type Me, type MethodTag } from './lib';
 import { Badge, Btn, Card, Empty, ErrorText, Field, Input, Modal, Notice, Select, TextArea, useL } from './ui';
+import { regionName } from '../i18n';
 
 export interface MyMethod {
   id: string;
@@ -19,7 +20,7 @@ export interface MyMethod {
 
 /** First-time P2P setup: nickname, country (from KYC when it can be read) and display currency. */
 export function SetupProfile({ me, onDone }: { me: Me; onDone: () => void }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const [nickname, setNickname] = useState('');
   const [cc, setCc] = useState(me.kyc.country || me.suggested.country || '');
   const [fiat, setFiat] = useState(me.suggested.fiat);
@@ -52,7 +53,7 @@ export function SetupProfile({ me, onDone }: { me: Me; onDone: () => void }) {
           <option value="">{L('Choose…', 'انتخاب کنید…')}</option>
           {COUNTRIES.map((c) => (
             <option key={c.code} value={c.code}>
-              {c.flag} {fa ? c.nameFa : c.name}
+              {c.flag} {regionName('region', c)}
             </option>
           ))}
         </Select>
@@ -61,7 +62,7 @@ export function SetupProfile({ me, onDone }: { me: Me; onDone: () => void }) {
         <Select value={fiat} onChange={(e) => setFiat(e.target.value)}>
           {CURRENCIES.map((c) => (
             <option key={c.code} value={c.code}>
-              {currencyFlag(c.code)} {c.code} · {fa ? c.nameFa : c.name}
+              {currencyFlag(c.code)} {c.code} · {regionName('currency', c)}
             </option>
           ))}
         </Select>
@@ -76,7 +77,7 @@ export function SetupProfile({ me, onDone }: { me: Me; onDone: () => void }) {
 
 /** Shown when the user's country is not open for P2P: they can ask the admin to add it. */
 export function CountryClosed({ me, onDone }: { me: Me; onDone: () => void }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const cc = me.profile?.country || me.suggested.country || '';
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -98,7 +99,7 @@ export function CountryClosed({ me, onDone }: { me: Me; onDone: () => void }) {
     <Card className="mx-auto max-w-md p-6 text-center">
       <Globe2 className="mx-auto h-10 w-10 text-slate-500" />
       <h2 className="mt-3 text-lg font-bold">
-        {L('P2P is not open in', 'پی‌تو‌پی هنوز باز نیست در')} {country(cc)?.flag} {countryName(cc, fa)}
+        {L('P2P is not open in', 'پی‌تو‌پی هنوز باز نیست در')} {country(cc)?.flag} {countryName(cc)}
       </h2>
       <p className="mt-2 text-sm leading-7 text-slate-400">
         {L('We open countries one by one after checking local payment methods. Ask us to add yours.', 'کشورها را بعد از بررسی روش‌های پرداخت محلی یکی‌یکی باز می‌کنیم. درخواست اضافه شدن کشور خود را بفرستید.')}
@@ -119,7 +120,7 @@ export function CountryClosed({ me, onDone }: { me: Me; onDone: () => void }) {
 }
 
 export function ProfilePage({ me, onChanged }: { me: Me; onChanged: () => void }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const p = me.profile!;
   const [methods, setMethods] = useState<MyMethod[] | null>(null);
   const [adding, setAdding] = useState(false);
@@ -155,7 +156,7 @@ export function ProfilePage({ me, onChanged }: { me: Me; onChanged: () => void }
               {p.merchant && <BadgeCheck className="h-5 w-5 text-amber-400" />}
             </div>
             <div className="mt-1 text-sm text-slate-400">
-              {country(p.country)?.flag} {countryName(p.country, fa)} · {L('KYC', 'احراز هویت')}:{' '}
+              {country(p.country)?.flag} {countryName(p.country)} · {L('KYC', 'احراز هویت')}:{' '}
               {me.kyc.status === 'verified' ? <Badge tone="green">{L('Verified', 'تأیید شده')}</Badge> : <Badge tone="yellow">{me.kyc.status}</Badge>}
             </div>
           </div>
@@ -167,7 +168,7 @@ export function ProfilePage({ me, onChanged }: { me: Me; onChanged: () => void }
           <Select value={p.fiat} onChange={(e) => setFiat(e.target.value)}>
             {CURRENCIES.map((c) => (
               <option key={c.code} value={c.code}>
-                {currencyFlag(c.code)} {c.code} · {fa ? c.nameFa : c.name}
+                {currencyFlag(c.code)} {c.code} · {regionName('currency', c)}
               </option>
             ))}
           </Select>
@@ -187,7 +188,7 @@ export function ProfilePage({ me, onChanged }: { me: Me; onChanged: () => void }
           </div>
         </div>
         <p className="mb-3 text-xs leading-6 text-slate-500">
-          {L(`Accounts must be in your verified name (${me.kyc.name || '—'}). Buyers pay you directly; Sepex never receives the money.`, `حساب‌ها باید به نام احراز شده شما (${me.kyc.name || '—'}) باشد. خریدار مستقیم به شما پرداخت می‌کند و سیپیکس پول را دریافت نمی‌کند.`)}
+          {L('Accounts must be in your verified name ({0}). Buyers pay you directly; Sepex never receives the money.', 'حساب‌ها باید به نام احراز شده شما ({0}) باشد. خریدار مستقیم به شما پرداخت می‌کند و سیپیکس پول را دریافت نمی‌کند.', me.kyc.name || '—')}
         </p>
         <ErrorText>{error}</ErrorText>
         <div className="divide-y divide-[#151f36]">
@@ -218,7 +219,7 @@ export function ProfilePage({ me, onChanged }: { me: Me; onChanged: () => void }
           {me.countryRequests.map((r, i) => (
             <div key={i} className="flex justify-between py-1.5 text-sm">
               <span>
-                {country(r.country)?.flag} {countryName(r.country, fa)}
+                {country(r.country)?.flag} {countryName(r.country)}
               </span>
               <Badge tone={r.status === 'approved' ? 'green' : r.status === 'open' ? 'yellow' : 'red'}>{r.status}</Badge>
             </div>
@@ -251,7 +252,7 @@ export function ProfilePage({ me, onChanged }: { me: Me; onChanged: () => void }
 }
 
 function AddAccount({ me, onClose, onSaved }: { me: Me; onClose: () => void; onSaved: () => void }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const [cc, setCc] = useState(me.profile!.country);
   const [list, setList] = useState<Array<MethodTag & { country: string; account_label: string }>>([]);
   const [methodId, setMethodId] = useState('');
@@ -283,7 +284,7 @@ function AddAccount({ me, onClose, onSaved }: { me: Me; onClose: () => void; onS
         <Select value={cc} onChange={(e) => (setCc(e.target.value), setMethodId(''))}>
           {me.countries.map((c) => (
             <option key={c.code} value={c.code}>
-              {country(c.code)?.flag} {countryName(c.code, fa)}
+              {country(c.code)?.flag} {countryName(c.code)}
             </option>
           ))}
         </Select>
@@ -316,7 +317,7 @@ function AddAccount({ me, onClose, onSaved }: { me: Me; onClose: () => void; onS
 }
 
 function ProposeMethod({ me, onClose, onSaved }: { me: Me; onClose: () => void; onSaved: () => void }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const [cc, setCc] = useState(me.profile!.country);
   const [name, setName] = useState('');
   const [kind, setKind] = useState('mobile_wallet');
@@ -345,7 +346,7 @@ function ProposeMethod({ me, onClose, onSaved }: { me: Me; onClose: () => void; 
         <Select value={cc} onChange={(e) => setCc(e.target.value)}>
           {me.countries.map((c) => (
             <option key={c.code} value={c.code}>
-              {country(c.code)?.flag} {countryName(c.code, fa)}
+              {country(c.code)?.flag} {countryName(c.code)}
             </option>
           ))}
         </Select>

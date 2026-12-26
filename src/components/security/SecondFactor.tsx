@@ -4,44 +4,46 @@ import { authedGet } from '../../firebase';
 import { TelegramIcon } from '../account/AccountBits';
 import { Notice, PrimaryButton, Sheet } from '../portfolio/Sheet';
 import { setHost, type Need, type Proof } from './securePost';
+import { dateLocale, tr, type Language } from '../../i18n';
 
 export { securePost } from './securePost';
 
-export function useSecurityText(language: 'en' | 'fa') {
-  const fa = language === 'fa';
+export function useSecurityText(language: Language) {
   return useCallback(
     (n: Need): string => {
-      const at = n.until ? new Date(n.until).toLocaleString(fa ? 'fa-IR' : 'en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+      const at = n.until ? new Date(n.until).toLocaleString(dateLocale('fa-IR', 'en-GB'), { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : '';
       switch (n.need) {
         case 'code':
           return n.problem === 'used'
-            ? fa ? 'این کد یک بار استفاده شد. منتظر کد بعدی بمانید.' : 'This code was already used. Wait for the next one.'
-            : fa ? 'کد درست نیست. ساعت گوشی شما باید روی «خودکار» باشد.' : 'The code is not right. Your phone’s clock must be set to automatic.';
+            ? tr('این کد یک بار استفاده شد. منتظر کد بعدی بمانید.', 'This code was already used. Wait for the next one.')
+            : tr('کد درست نیست. ساعت گوشی شما باید روی «خودکار» باشد.', 'The code is not right. Your phone’s clock must be set to automatic.');
         case 'locked':
-          return fa ? `کد چند بار اشتباه بود. بعد از ${at} دوباره امتحان کنید.` : `Too many wrong codes. Try again after ${at}.`;
+          return tr('کد چند بار اشتباه بود. بعد از {0} دوباره امتحان کنید.', 'Too many wrong codes. Try again after {0}.', at);
         case 'blocked':
-          return fa ? `برداشت و ارسال این حساب بسته است. دلیل: ${n.reason}` : `Withdrawals and sends are closed for this account. Reason: ${n.reason}`;
+          return tr('برداشت و ارسال این حساب بسته است. دلیل: {0}', 'Withdrawals and sends are closed for this account. Reason: {0}', n.reason);
         case 'hold':
-          return fa ? `Google Authenticator این حساب از نو باز شد. برای امنیت شما برداشت و ارسال تا ${at} بسته است.` : `The authenticator of this account was reset. For your security, withdrawals and sends are closed until ${at}.`;
+          return tr('Google Authenticator این حساب از نو باز شد. برای امنیت شما برداشت و ارسال تا {0} بسته است.', 'The authenticator of this account was reset. For your security, withdrawals and sends are closed until {0}.', at);
         case 'wait':
-          return fa
-            ? `مبلغ بزرگ از ${at} باز می‌شود، یعنی ۲۴ ساعت بعد از اضافه کردن Authenticator یا تلگرام. تا آن وقت مبلغ کوچک‌تر بفرستید.`
-            : `Large amounts open ${at}, 24 hours after you added your authenticator or Telegram. Until then, send a smaller amount.`;
+          return tr('مبلغ بزرگ از {0} باز می‌شود، یعنی ۲۴ ساعت بعد از اضافه کردن Authenticator یا تلگرام. تا آن وقت مبلغ کوچک‌تر بفرستید.', 'Large amounts open {0}, 24 hours after you added your authenticator or Telegram. Until then, send a smaller amount.', at);
         case 'setup': {
           const limit = n.limitUsd ? `$${n.limitUsd}` : '';
-          return fa
-            ? `برای این مبلغ${limit ? ` (بیش از ${limit} در ۲۴ ساعت)` : ''} اول Google Authenticator را در «پروفایل» سیپیکس روشن کنید.`
-            : `For this amount${limit ? ` (above ${limit} in 24 hours)` : ''}, first turn on an authenticator app in your Sepex profile.`;
+          return limit
+            ? tr(
+                'برای این مبلغ (بیش از {0} در ۲۴ ساعت) اول Google Authenticator را در «پروفایل» سیپیکس روشن کنید.',
+                'For this amount (above {0} in 24 hours), first turn on an authenticator app in your Sepex profile.',
+                limit,
+              )
+            : tr('برای این مبلغ اول Google Authenticator را در «پروفایل» سیپیکس روشن کنید.', 'For this amount, first turn on an authenticator app in your Sepex profile.');
         }
         case 'open_bot':
-          return fa ? `ربات @${n.bot} را در تلگرام باز کنید، Start را بزنید و دوباره امتحان کنید.` : `Open @${n.bot} in Telegram, press Start, then try again.`;
+          return tr('ربات @{0} را در تلگرام باز کنید، Start را بزنید و دوباره امتحان کنید.', 'Open @{0} in Telegram, press Start, then try again.', n.bot);
         case undefined:
-          return fa ? 'تأیید نشد و چیزی فرستاده نشد.' : 'Not confirmed, so nothing was sent.';
+          return tr('تأیید نشد و چیزی فرستاده نشد.', 'Not confirmed, so nothing was sent.');
         default:
           return n.error || '';
       }
     },
-    [fa],
+    [language],
   );
 }
 
@@ -55,7 +57,7 @@ export function CodeInput({ value, onChange, backup = false }: { value: string; 
       dir="ltr"
       inputMode={backup ? 'text' : 'numeric'}
       autoComplete={backup ? 'off' : 'one-time-code'}
-      aria-label={backup ? 'Backup code' : 'Code'}
+      aria-label={backup ? tr('کد پشتیبان', 'Backup code') : tr('کد', 'Code')}
       placeholder={backup ? 'ABCDE-FGHIJ' : '000000'}
       className={`w-full rounded-2xl border border-slate-700 bg-[#0B0F19] px-4 py-4 text-center font-mono-num text-white placeholder:text-slate-700 focus:border-emerald-500 focus:outline-none ${backup ? 'text-xl tracking-widest' : 'text-3xl tracking-[0.35em]'}`}
     />
@@ -66,9 +68,8 @@ export const isCode = (v: string) => /^[0-9۰-۹٠-٩]{6}$/.test(v.replace(/\s/g
 export const isBackupCode = (v: string) => /^[A-Za-z2-7]{10}$/.test(v.replace(/[\s-]/g, ''));
 
 /** Asks for the code, or waits for the tap in Telegram. Mounted once in App and once in the P2P app. */
-export function SecondFactorDialog({ language }: { language: 'en' | 'fa' }) {
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => (fa ? f : e);
+export function SecondFactorDialog({ language }: { language: Language }) {
+  const L = tr;
   const explain = useSecurityText(language);
   const [need, setNeed] = useState<Need | null>(null);
   const [code, setCode] = useState('');

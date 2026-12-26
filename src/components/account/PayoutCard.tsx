@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Send, Upload } from 'lucide-react';
-import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../../firebase';
 import { securePost } from '../security/SecondFactor';
-import { pick } from './AccountBits';
+import { dateLocale, tr } from '../../i18n';
 
 interface PayoutInfo {
   enabled: boolean;
@@ -57,8 +56,7 @@ const input =
  * Shown only to accounts the admin allowed.
  */
 export function PayoutCard() {
-  const { language } = useAuthBridge();
-  const L = (fa: string, en: string) => pick(language, fa, en);
+  const L = tr;
   const [info, setInfo] = useState<PayoutInfo | null>(null);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [asset, setAsset] = useState('');
@@ -112,7 +110,7 @@ export function PayoutCard() {
     try {
       const r = await securePost<{ batch: { id: string; lines: number } }>('/api/payouts/confirm', { confirmToken: preview.confirmToken });
       if (!r.ok) throw new Error(r.data.error || 'Failed');
-      setDone(L(`ارسال شد به ${r.data.batch.lines} نفر.`, `Sent to ${r.data.batch.lines} recipient(s).`));
+      setDone(L('ارسال شد به {0} نفر.', 'Sent to {0} recipient(s).', r.data.batch.lines));
       setPreview(null);
       setRecipient('');
       setAmount('');
@@ -141,10 +139,7 @@ export function PayoutCard() {
             {L('ارسال پروژه به کاربران', 'Project payouts')} · <span className="text-emerald-300">{info.label}</span>
           </h3>
           <p className="text-xs text-slate-400 mt-1 leading-5">
-            {L(
-              'از موجودی صرافی خودتان به کاربران Sepex، فوری و بدون کارمزد. گیرنده: شماره حساب ۸ رقمی، ایمیل، آیدی تلگرام یا آدرس کیف پول تأییدشده.',
-              'From your own exchange balance to Sepex users, instant and fee-free. Recipient: 8-digit account number, email, Telegram id or verified wallet.',
-            )}
+            {L('از موجودی صرافی خودتان به کاربران Sepex، فوری و بدون کارمزد. گیرنده: شماره حساب ۸ رقمی، ایمیل، آیدی تلگرام یا آدرس کیف پول تأییدشده.', 'From your own exchange balance to Sepex users, instant and fee-free. Recipient: 8-digit account number, email, Telegram id or verified wallet.')}
           </p>
         </div>
         {!info.enabled && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] text-rose-300">{L('غیرفعال', 'Paused')}</span>}
@@ -237,7 +232,7 @@ export function PayoutCard() {
               {L('جمع', 'Total')}: <span className="font-mono-num text-white">{whole(preview.total, preview.decimals)} {preview.asset}</span> ·{' '}
               {L('کارمزد ۰', 'Fee 0')} · {L('موجودی', 'Balance')}: <span className="font-mono-num">{whole(preview.balance, preview.decimals)}</span>
             </span>
-            {preview.errors > 0 && <span className="text-rose-300">{L(`${preview.errors} خط اشتباه است؛ درست کنید و دوباره بررسی کنید.`, `${preview.errors} line(s) are wrong; fix and check again.`)}</span>}
+            {preview.errors > 0 && <span className="text-rose-300">{L('{0} خط اشتباه است؛ درست کنید و دوباره بررسی کنید.', '{0} line(s) are wrong; fix and check again.', preview.errors)}</span>}
             {preview.problems.includes('Insufficient balance') && <span className="text-rose-300">{L('موجودی کافی نیست.', 'Not enough balance.')}</span>}
           </div>
           <button
@@ -246,7 +241,7 @@ export function PayoutCard() {
             onClick={send}
             className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 py-2.5 text-xs font-semibold text-white cursor-pointer"
           >
-            {busy ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : L(`ارسال به ${preview.count} نفر`, `Send to ${preview.count}`)}
+            {busy ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : L('ارسال به {0} نفر', 'Send to {0}', preview.count)}
           </button>
         </div>
       )}
@@ -259,7 +254,7 @@ export function PayoutCard() {
               <span className="font-mono-num text-slate-500">{b.id}</span>
               <span className="font-mono-num text-slate-200">{whole(b.total, b.decimals)} {b.asset}</span>
               <span>{b.lines} {L('نفر', 'recipients')}</span>
-              <span className="ms-auto">{new Date(b.createdAt).toLocaleString(language === 'fa' ? 'fa-IR' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' })}</span>
+              <span className="ms-auto">{new Date(b.createdAt).toLocaleString(dateLocale('fa-IR', 'en-GB'), { dateStyle: 'short', timeStyle: 'short' })}</span>
             </div>
           ))}
         </div>

@@ -2,7 +2,8 @@ import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Camera, Loader2, Trash2, X } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { loadPicture } from '../../lib/avatarImage';
-import { Avatar, pick } from './AccountBits';
+import { Avatar } from './AccountBits';
+import { tr } from '../../i18n';
 
 // only needed once a photo is chosen
 const PhotoCropper = lazy(() => import('./PhotoCropper'));
@@ -12,8 +13,8 @@ const NAME_MAX = 40;
 
 /** Nickname and photo, saved together. The legal name of the identity check is not touched here. */
 export function ProfileEditor({ onClose }: { onClose: () => void }) {
-  const { language, accountName, avatarUrl, hasCustomPhoto, saveNickname, savePhoto } = useAuthBridge();
-  const L = (fa: string, en: string) => pick(language, fa, en);
+  const { accountName, avatarUrl, hasCustomPhoto, saveNickname, savePhoto } = useAuthBridge();
+  const L = tr;
   const [name, setName] = useState(accountName);
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   /** A picture being cropped; it becomes `photo` when they accept it. */
@@ -101,7 +102,6 @@ export function ProfileEditor({ onClose }: { onClose: () => void }) {
           <Suspense fallback={<div className="h-72 grid place-items-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>}>
             <PhotoCropper
               url={picked}
-              fa={language === 'fa'}
               onCancel={() => setPicked('')}
               onError={unreadable}
               onDone={(blob) => {

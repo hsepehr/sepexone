@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { auth } from '../../firebase';
-import { api, ApiError, COUNTRIES, country, countryName, fmtAsset, fmtFiat, fmtPrice, formatUnits, parseUnits, useLang, useUser, when, type Order, type Stats } from '../lib';
+import { api, ApiError, COUNTRIES, country, countryName, fmtAsset, fmtFiat, fmtPrice, formatUnits, parseUnits, useLang, useUser, when, type Lang, type Order, type Stats } from '../lib';
 import { Chat, statusBadge } from '../OrderView';
 import { Badge, Btn, Card, Empty, ErrorText, Field, Input, LangProvider, Logo, Modal, Notice, Num, Select, TextArea, cx, useL } from '../ui';
 
@@ -22,7 +22,7 @@ interface Overview {
   volume24h: Array<{ asset: string; volume: string }>;
 }
 
-function Console({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa') => void }) {
+function Console({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
   const { L } = useL();
   const { user, ready } = useUser();
   const [section, setSection] = useState<Section>(() => (window.location.hash.replace('#', '') as Section) || 'overview');

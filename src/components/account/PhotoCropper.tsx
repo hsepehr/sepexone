@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import Cropper from 'react-easy-crop';
 import { Loader2, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 import { toAvatar, type CropArea } from '../../lib/avatarImage';
+import { tr } from '../../i18n';
 
 const MAX_ZOOM = 4;
 
 /** Move, zoom and turn a picture inside the round frame of the profile photo. */
-export default function PhotoCropper({ url, fa, onDone, onCancel, onError }: { url: string; fa: boolean; onDone: (photo: Blob) => void; onCancel: () => void; onError: () => void }) {
-  const L = (f: string, e: string) => (fa ? f : e);
+export default function PhotoCropper({ url, onDone, onCancel, onError }: { url: string; onDone: (photo: Blob) => void; onCancel: () => void; onError: () => void }) {
+  const L = tr;
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [turn, setTurn] = useState(0);

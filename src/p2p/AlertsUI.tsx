@@ -16,7 +16,7 @@ const tone: Record<Alert['kind'], string> = {
 };
 
 export function AlertBell({ alerts, onOpen, onReadAll }: { alerts: Alerts | null; onOpen: (order: string) => void; onReadAll: () => void }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -52,7 +52,7 @@ export function AlertBell({ alerts, onOpen, onReadAll }: { alerts: Alerts | null
           <div className="max-h-[60vh] overflow-y-auto">
             {!alerts?.items.length && <div className="px-4 py-8 text-center text-sm text-slate-500">{L('No alerts yet', 'هنوز هشداری نیست')}</div>}
             {alerts?.items.map((a) => {
-              const t = alertText(a, fa);
+              const t = alertText(a);
               return (
                 <button
                   key={a.id}
@@ -67,7 +67,7 @@ export function AlertBell({ alerts, onOpen, onReadAll }: { alerts: Alerts | null
                     <span className={cx('block text-sm', a.read ? 'text-slate-300' : 'font-bold text-white')}>{t.title}</span>
                     <span className="mt-0.5 block truncate text-xs text-slate-400">{t.body}</span>
                     <span className="mt-1 block text-[11px] text-slate-500">
-                      #{a.order} · {when(a.createdAt, fa)}
+                      #{a.order} · {when(a.createdAt)}
                     </span>
                   </span>
                 </button>
@@ -98,10 +98,7 @@ export function NotifyPrompt({ compact }: { compact?: boolean }) {
     <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/5 px-4 py-3 text-sm text-amber-100">
       <BellRing className="h-5 w-5 flex-none text-amber-300" />
       <span className="min-w-0 flex-1">
-        {L(
-          'Turn on alerts so you know the moment someone buys from your ad or sends a message, even in another tab.',
-          'اعلان‌ها را روشن کنید تا همان لحظه که کسی از آگهی شما خرید یا پیام فرستاد باخبر شوید، حتی در تب دیگر.',
-        )}
+        {L('Turn on alerts so you know the moment someone buys from your ad or sends a message, even in another tab.', 'اعلان‌ها را روشن کنید تا همان لحظه که کسی از آگهی شما خرید یا پیام فرستاد باخبر شوید، حتی در تب دیگر.')}
       </span>
       <button onClick={ask} className="rounded-xl bg-amber-400 px-4 py-2 text-sm font-bold text-slate-900">
         {L('Turn on alerts', 'روشن کردن اعلان')}
@@ -122,14 +119,14 @@ export function NotifyPrompt({ compact }: { compact?: boolean }) {
 
 /** In-app pop-up for the newest alert. */
 export function AlertToast({ alert, onOpen, onClose }: { alert: Alert | null; onOpen: (order: string) => void; onClose: () => void }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   useEffect(() => {
     if (!alert) return;
     const t = window.setTimeout(onClose, 15_000);
     return () => window.clearTimeout(t);
   }, [alert, onClose]);
   if (!alert) return null;
-  const t = alertText(alert, fa);
+  const t = alertText(alert);
   return (
     <div className="fixed inset-x-3 top-20 z-50 mx-auto max-w-sm md:end-6 md:start-auto md:mx-0">
       <div className="flex gap-3 rounded-2xl border border-emerald-500/30 bg-[#0e1a24] p-4 shadow-2xl shadow-black/50">

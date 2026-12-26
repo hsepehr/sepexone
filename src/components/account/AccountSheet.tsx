@@ -5,11 +5,12 @@ import { useConnect, useDisconnect } from 'wagmi';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { openEvmWalletModal } from '../../providers/Web3Provider';
 import { LegalLinks } from '../../legal/LegalLinks';
-import { Avatar, EvmIcon, GoogleIcon, pick, shortAddr, TelegramIcon, TonIcon } from './AccountBits';
+import { Avatar, EvmIcon, GoogleIcon, shortAddr, TelegramIcon, TonIcon } from './AccountBits';
+import { tr } from '../../i18n';
 
 /** Shared sign-in / wallet actions, used by the account sheet and the profile page. */
 export function useAccountActions() {
-  const { language, signInWithGoogle, signInWithTelegram } = useAuthBridge();
+  const { signInWithGoogle, signInWithTelegram } = useAuthBridge();
   const [tonConnectUI] = useTonConnectUI();
   const { connectAsync, connectors } = useConnect();
   const { disconnect: disconnectEvm } = useDisconnect();
@@ -26,14 +27,10 @@ export function useAccountActions() {
       if (msg.includes('popup-closed') || msg.includes('cancelled-popup')) return;
       if (msg.includes('auth/unauthorized-domain')) {
         setError(
-          pick(
-            language,
-            `دامنه ${window.location.hostname} هنوز در Firebase مجاز نشده است.`,
-            `${window.location.hostname} is not an authorized domain in Firebase yet.`,
-          ),
+          tr('دامنه {0} هنوز در Firebase مجاز نشده است.', '{0} is not an authorized domain in Firebase yet.', window.location.hostname),
         );
       } else if (msg.includes('popup-blocked')) {
-        setError(pick(language, 'مرورگر پنجره ورود را بست. اجازه پاپ‌آپ را بدهید و دوباره امتحان کنید.', 'The browser blocked the sign-in popup. Allow popups and try again.'));
+        setError(tr('مرورگر پنجره ورود را بست. اجازه پاپ‌آپ را بدهید و دوباره امتحان کنید.', 'The browser blocked the sign-in popup. Allow popups and try again.'));
       } else {
         setError(msg);
       }
@@ -58,7 +55,7 @@ export function useAccountActions() {
     try {
       await tonConnectUI.openModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to open TON Connect');
+      setError(err instanceof Error ? err.message : tr('TON Connect باز نشد.', 'Could not open TON Connect.'));
     }
   };
 
@@ -69,11 +66,7 @@ export function useAccountActions() {
     const hasProvider = Boolean((window as unknown as { ethereum?: unknown }).ethereum);
     if (!injected || !hasProvider) {
       setError(
-        pick(
-          language,
-          'کیف پول EVM پیدا نشد. MetaMask یا Trust را نصب کنید، یا سایت را داخل مرورگر کیف پول باز کنید.',
-          'No EVM wallet found. Install MetaMask or Trust, or open this site in your wallet’s browser.',
-        ),
+        tr('کیف پول EVM پیدا نشد. MetaMask یا Trust را نصب کنید، یا سایت را داخل مرورگر کیف پول باز کنید.', 'No EVM wallet found. Install MetaMask or Trust, or open this site in your wallet’s browser.'),
       );
       return;
     }
@@ -102,17 +95,16 @@ export function useAccountActions() {
 }
 
 export function SignInButtons({ actions, compact = false }: { actions: ReturnType<typeof useAccountActions>; compact?: boolean }) {
-  const { language } = useAuthBridge();
   const base = `w-full flex items-center justify-center gap-2.5 ${compact ? 'py-2.5' : 'py-3'} px-4 rounded-xl text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60`;
   return (
     <div className="grid gap-2">
       <button type="button" disabled={Boolean(actions.busy)} onClick={actions.google} className={`${base} bg-white text-slate-900 hover:bg-slate-100`}>
         {actions.busy === 'google' ? <Loader2 className="w-4 h-4 animate-spin" /> : <GoogleIcon className="w-5 h-5" />}
-        <span>{pick(language, 'ادامه با گوگل (ایمیل)', 'Continue with Google')}</span>
+        <span>{tr('ادامه با گوگل (ایمیل)', 'Continue with Google')}</span>
       </button>
       <button type="button" disabled={Boolean(actions.busy)} onClick={actions.telegram} className={`${base} bg-[#2AABEE] text-white hover:bg-[#229ED9]`}>
         {actions.busy === 'telegram' ? <Loader2 className="w-4 h-4 animate-spin" /> : <TelegramIcon className="w-5 h-5" />}
-        <span>{pick(language, 'ادامه با تلگرام', 'Continue with Telegram')}</span>
+        <span>{tr('ادامه با تلگرام', 'Continue with Telegram')}</span>
       </button>
     </div>
   );
@@ -123,7 +115,7 @@ function CopyButton({ value }: { value: string }) {
   return (
     <button
       type="button"
-      title="Copy"
+      title={tr('کپی', 'Copy')}
       onClick={() => {
         void navigator.clipboard?.writeText(value);
         setDone(true);
@@ -150,9 +142,8 @@ export function WalletRow({
   onDisconnect: () => void;
   busy?: boolean;
 }) {
-  const { language } = useAuthBridge();
   const isTon = kind === 'ton';
-  const title = isTon ? pick(language, 'کیف پول TON', 'TON wallet') : pick(language, 'کیف پول EVM', 'EVM wallet');
+  const title = isTon ? tr('کیف پول TON', 'TON wallet') : tr('کیف پول EVM', 'EVM wallet');
   const hint = isTon ? 'Tonkeeper · Telegram Wallet · MyTonWallet' : 'MetaMask · Trust · WalletConnect';
   const explorer = isTon ? `https://tonviewer.com/${address}` : `https://debank.com/profile/${address}`;
   return (
@@ -179,7 +170,7 @@ export function WalletRow({
           <button
             type="button"
             onClick={onDisconnect}
-            title={pick(language, 'قطع اتصال', 'Disconnect')}
+            title={tr('قطع اتصال', 'Disconnect')}
             className="p-1.5 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-950/50 cursor-pointer"
           >
             <Power className="w-3.5 h-3.5" />
@@ -192,7 +183,7 @@ export function WalletRow({
           onClick={onConnect}
           className="shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-60"
         >
-          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : pick(language, 'اتصال', 'Connect')}
+          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : tr('اتصال', 'Connect')}
         </button>
       )}
     </div>
@@ -212,11 +203,11 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true">
-      <button type="button" aria-label="Close" onClick={close} className="absolute inset-0 bg-black/60 backdrop-blur-[2px] cursor-default" />
+      <button type="button" aria-label={tr('بستن', 'Close')} onClick={close} className="absolute inset-0 bg-black/60 backdrop-blur-[2px] cursor-default" />
       <div className="absolute inset-x-0 bottom-0 md:bottom-auto md:inset-x-auto md:top-16 md:end-6 w-full md:w-[400px] max-h-[88vh] overflow-y-auto bg-[#111827] border border-slate-800 rounded-t-2xl md:rounded-2xl shadow-2xl pb-[env(safe-area-inset-bottom)]">
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <h2 className="text-base font-semibold text-white">
-            {accountKind === 'member' ? pick(language, 'حساب من', 'My account') : pick(language, 'به سیپیکس خوش آمدید', 'Welcome to Sepex')}
+            {accountKind === 'member' ? tr('حساب من', 'My account') : tr('به سیپیکس خوش آمدید', 'Welcome to Sepex')}
           </h2>
           <button type="button" onClick={close} className="p-2 -me-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
             <X className="w-5 h-5" />
@@ -247,7 +238,7 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
                 <div dir="ltr" className="text-xs text-slate-400 truncate text-start">
                   {accountHandle}
                 </div>
-                <div className="text-[11px] text-emerald-300 mt-0.5">{pick(language, 'مشاهده پروفایل', 'View profile')}</div>
+                <div className="text-[11px] text-emerald-300 mt-0.5">{tr('مشاهده پروفایل', 'View profile')}</div>
               </div>
               <ChevronRight className="w-4 h-4 text-slate-500 rtl:rotate-180" />
             </button>
@@ -258,13 +249,9 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
                   <Gift className="w-4.5 h-4.5 text-emerald-400" />
                 </span>
                 <div>
-                  <h3 className="text-sm font-semibold text-white">{pick(language, 'ساخت حساب / ورود', 'Create account / Sign in')}</h3>
+                  <h3 className="text-sm font-semibold text-white">{tr('ساخت حساب / ورود', 'Create account / Sign in')}</h3>
                   <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-                    {pick(
-                      language,
-                      'پروفایل شما ذخیره می‌شود و می‌توانید در رفرال، تسک‌ها، استیکینگ و ماینینگ شرکت کنید.',
-                      'Your profile is saved and you can join referrals, tasks, staking and mining.',
-                    )}
+                    {tr('پروفایل شما ذخیره می‌شود و می‌توانید در رفرال، تسک‌ها، استیکینگ و ماینینگ شرکت کنید.', 'Your profile is saved and you can join referrals, tasks, staking and mining.')}
                   </p>
                 </div>
               </div>
@@ -276,20 +263,16 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
             {accountKind !== 'member' && (
               <div className="flex items-center gap-3 text-[11px] text-slate-500">
                 <span className="h-px flex-1 bg-slate-800" />
-                <span>{pick(language, 'یا بدون حساب، فقط با کیف پول معامله کنید', 'or trade with just a wallet')}</span>
+                <span>{tr('یا بدون حساب، فقط با کیف پول معامله کنید', 'or trade with just a wallet')}</span>
                 <span className="h-px flex-1 bg-slate-800" />
               </div>
             )}
-            {accountKind === 'member' && <h3 className="text-xs font-medium text-slate-400 px-1">{pick(language, 'کیف پول‌ها', 'Wallets')}</h3>}
+            {accountKind === 'member' && <h3 className="text-xs font-medium text-slate-400 px-1">{tr('کیف پول‌ها', 'Wallets')}</h3>}
             <WalletRow kind="ton" address={tonAddress} onConnect={actions.connectTon} onDisconnect={actions.disconnectTon} />
             <WalletRow kind="evm" address={evmAddress} busy={actions.busy === 'evm'} onConnect={actions.connectEvm} onDisconnect={actions.disconnectEvm} />
             {accountKind === 'guest' && (
               <p className="text-[11px] text-slate-500 px-1 leading-relaxed">
-                {pick(
-                  language,
-                  'شما به عنوان مهمان وصل هستید؛ چیزی از شما ذخیره نمی‌شود. برای جوایز و رفرال، حساب بسازید.',
-                  'You are connected as a guest; nothing about you is stored. Create an account for rewards and referrals.',
-                )}
+                {tr('شما به عنوان مهمان وصل هستید؛ چیزی از شما ذخیره نمی‌شود. برای جوایز و رفرال، حساب بسازید.', 'You are connected as a guest; nothing about you is stored. Create an account for rewards and referrals.')}
               </p>
             )}
           </section>
@@ -305,7 +288,7 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
                 className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm text-white cursor-pointer"
               >
                 <UserRound className="w-4 h-4" />
-                {pick(language, 'پروفایل', 'Profile')}
+                {tr('پروفایل', 'Profile')}
               </button>
               <button
                 type="button"
@@ -313,7 +296,7 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
                 className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-rose-950/40 hover:bg-rose-950/70 border border-rose-900/60 text-sm text-rose-200 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
-                {pick(language, 'خروج', 'Sign out')}
+                {tr('خروج', 'Sign out')}
               </button>
             </div>
           )}
@@ -321,11 +304,7 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
           <div className="flex items-center gap-2 text-[11px] text-slate-500">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>
-              {pick(
-                language,
-                'کلیدهای خصوصی همیشه در کیف پول شما می‌مانند؛ هر تراکنش را خودتان امضا می‌کنید.',
-                'Your private keys stay in your wallet; you sign every transaction yourself.',
-              )}
+              {tr('کلیدهای خصوصی همیشه در کیف پول شما می‌مانند؛ هر تراکنش را خودتان امضا می‌کنید.', 'Your private keys stay in your wallet; you sign every transaction yourself.')}
             </span>
           </div>
           <LegalLinks fa={language === 'fa'} />

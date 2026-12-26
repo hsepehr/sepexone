@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, ShieldCheck, Wallet } from 'lucide-react';
-import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedPost } from '../../firebase';
 import { formatUnits, parseUnits } from '../../lib/units';
 import { Notice, PrimaryButton, Segmented } from './Sheet';
@@ -8,6 +7,7 @@ import { AmountBox, AssetChips } from './AssetChips';
 import { shortAddr } from './assetMeta';
 import type { BscAssetInfo, ExchangeFunds } from './useExchangeFunds';
 import type { EvmVerify } from './useEvmVerify';
+import { tr } from '../../i18n';
 
 interface ClaimResult {
   status: 'pending' | 'done';
@@ -25,9 +25,7 @@ function toOnchain(human: string, a: BscAssetInfo): bigint | null {
 
 /** BNB Smart Chain (BEP20) deposit: from the verified wallet, or to the address and then by tx hash. */
 export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: EvmVerify }) {
-  const { language } = useAuthBridge();
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => (fa ? f : e);
+  const L = tr;
   const info = funds.bscInfo;
   const assets = (info?.assets || []).filter((a) => a.depositsEnabled);
   const [method, setMethod] = useState<'wallet' | 'address'>('wallet');
@@ -49,19 +47,16 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
     if (r.status === 'pending') {
       return {
         kind: 'warn',
-        text: L(
-          `تراکنش هنوز تأیید کافی ندارد (${r.confirmations || 0} از ${info?.confirmations || 15}). چند ثانیه بعد خودکار دوباره بررسی می‌شود.`,
-          `Waiting for confirmations (${r.confirmations || 0} of ${info?.confirmations || 15}). It is checked again automatically.`
-        ),
+        text: L('تراکنش هنوز تأیید کافی ندارد ({0} از {1}). چند ثانیه بعد خودکار دوباره بررسی می‌شود.', 'Waiting for confirmations ({0} of {1}). It is checked again automatically.', r.confirmations || 0, info?.confirmations || 15),
       };
     }
     const parts = r.deposits.map((d) => {
       const dec = funds.decimalsOf(d.asset);
       const amt = `${formatUnits(d.amount, dec, 6)} ${d.asset}`;
-      if (d.status === 'credited') return d.owner === 'other' ? L(`${amt} به حساب صاحب کیف پول فرستنده واریز شد`, `${amt} credited to the sending wallet's owner`) : L(`${amt} به موجودی شما اضافه شد`, `${amt} added to your balance`);
-      if (d.status === 'unmatched') return L(`${amt} رسید؛ کیف پول فرستنده را تأیید کنید تا به حسابتان بیاید`, `${amt} arrived; verify the sending wallet to receive it`);
-      if (d.status === 'below_minimum') return L(`${amt} کمتر از حداقل واریز است`, `${amt} is below the minimum deposit`);
-      return L(`${amt}: واریز این دارایی فعلاً بسته است`, `${amt}: deposits of this asset are closed`);
+      if (d.status === 'credited') return d.owner === 'other' ? L('{0} به حساب صاحب کیف پول فرستنده واریز شد', "{0} credited to the sending wallet's owner", amt) : L('{0} به موجودی شما اضافه شد', '{0} added to your balance', amt);
+      if (d.status === 'unmatched') return L('{0} رسید؛ کیف پول فرستنده را تأیید کنید تا به حسابتان بیاید', '{0} arrived; verify the sending wallet to receive it', amt);
+      if (d.status === 'below_minimum') return L('{0} کمتر از حداقل واریز است', '{0} is below the minimum deposit', amt);
+      return L('{0}: واریز این دارایی فعلاً بسته است', '{0}: deposits of this asset are closed', amt);
     });
     return { kind: r.deposits.every((d) => d.status === 'credited') ? 'ok' : 'warn', text: parts.join(' · ') };
   };
@@ -70,7 +65,7 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
     const r = await authedPost<ClaimResult>('/api/bsc/deposits/claim', { txHash: hash });
     if (!r.ok) {
       // A just-sent tx may not be visible to the node yet: keep trying quietly.
-      if (!auto) setMsg({ kind: 'error', text: r.data.error || 'Could not check the deposit' });
+      if (!auto) setMsg({ kind: 'error', text: r.data.error || L('واریز بررسی نشد.', 'Could not check the deposit.') });
       return false;
     }
     setMsg(describe(r.data));
@@ -116,10 +111,7 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
       setAmount('');
       setMsg({
         kind: 'ok',
-        text: L(
-          'تراکنش فرستاده شد. بعد از تأیید شبکه BSC (معمولاً کمتر از یک دقیقه) به موجودی شما اضافه می‌شود.',
-          'Sent. It is credited once BNB Smart Chain confirms it (usually under a minute).'
-        ),
+        text: L('تراکنش فرستاده شد. بعد از تأیید شبکه BSC (معمولاً کمتر از یک دقیقه) به موجودی شما اضافه می‌شود.', 'Sent. It is credited once BNB Smart Chain confirms it (usually under a minute).'),
       });
       claimSoon(hash);
     } catch (err) {
@@ -216,10 +208,7 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
             <div className="font-mono-num text-sm text-white break-all leading-relaxed" dir="ltr">{info.depositAddress}</div>
           </button>
           <Notice kind="warn">
-            {L(
-              'فقط از شبکه BNB Smart Chain (BEP20) بفرستید؛ شبکه‌های دیگر (ERC20، TRC20) از دست می‌روند. از کیف پولی بفرستید که تأیید کرده‌اید (از صرافی‌ها نفرستید). بعد از ارسال، هش تراکنش (TxID) را این‌جا بگذارید.',
-              'Send on BNB Smart Chain (BEP20) only; other networks (ERC20, TRC20) are lost. Send from a wallet you verified (not from an exchange). Then paste the transaction hash (TxID) here.'
-            )}
+            {L('فقط از شبکه BNB Smart Chain (BEP20) بفرستید؛ شبکه‌های دیگر (ERC20، TRC20) از دست می‌روند. از کیف پولی بفرستید که تأیید کرده‌اید (از صرافی‌ها نفرستید). بعد از ارسال، هش تراکنش (TxID) را این‌جا بگذارید.', 'Send on BNB Smart Chain (BEP20) only; other networks (ERC20, TRC20) are lost. Send from a wallet you verified (not from an exchange). Then paste the transaction hash (TxID) here.')}
           </Notice>
           <div className="text-xs text-slate-400" dir="ltr">
             {assets.map((x) => `${x.code} min ${formatUnits(x.minDeposit || '0', x.decimals, 6)}`).join(' · ')}
@@ -240,7 +229,7 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
       <div className="flex items-center justify-between gap-3 pt-1 text-xs">
         <span className="text-slate-500">
           {bscWallets.length > 0
-            ? L(`${bscWallets.length} کیف پول BSC تأییدشده`, `${bscWallets.length} verified BSC wallet(s)`)
+            ? L('{0} کیف پول BSC تأییدشده', '{0} verified BSC wallet(s)', bscWallets.length)
             : L('هنوز کیف پول BSC تأیید نشده', 'No verified BSC wallet yet')}
         </span>
         <button

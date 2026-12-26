@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Check, Copy, ShieldCheck } from 'lucide-react';
-import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedPost } from '../../firebase';
 import { securePost } from '../security/SecondFactor';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
@@ -8,6 +7,7 @@ import { Notice, PrimaryButton, Segmented, Sheet } from './Sheet';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
 import { loadReturns, ReturnForm, type ReturnInfo } from './ReturnForm';
 import type { ExchangeFunds, RecipientType } from './useExchangeFunds';
+import { tr, trPair } from '../../i18n';
 
 interface Preview {
   asset: string;
@@ -58,9 +58,7 @@ const TYPES: Array<{
 
 /** Internal transfer to another Sepex user: instant, free, off-chain. */
 export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose: () => void; funds: ExchangeFunds }) {
-  const { language } = useAuthBridge();
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => (fa ? f : e);
+  const L = tr;
   const me = funds.transferMe;
   const [asset, setAsset] = useState('');
   const [type, setType] = useState<RecipientType>('account');
@@ -149,10 +147,7 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
       if (!r.ok || !r.data.transfer) throw new Error(r.data.error || 'Transfer failed');
       setMsg({
         kind: 'ok',
-        text: L(
-          `${formatUnits(preview.amount, preview.decimals)} ${preview.asset} به ${preview.recipient.label} رسید.`,
-          `${formatUnits(preview.amount, preview.decimals)} ${preview.asset} arrived at ${preview.recipient.label}.`
-        ),
+        text: L('{0} {1} به {2} رسید.', '{0} {1} arrived at {2}.', formatUnits(preview.amount, preview.decimals), preview.asset, preview.recipient.label),
       });
       setPreview(null);
       setAmount('');
@@ -230,7 +225,7 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
               onChange={setType}
               options={TYPES.map((t) => ({
                 id: t.id,
-                label: fa ? t.fa : t.en,
+                label: trPair(t),
               }))}
             />
             <div className="p-4 bg-[#0B0F19] rounded-[22px] border border-slate-800/80 focus-within:border-slate-600">
@@ -241,7 +236,7 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
                 required
                 dir="ltr"
                 inputMode={type === 'account' || type === 'telegram' ? 'numeric' : type === 'email' ? 'email' : 'text'}
-                placeholder={fa ? typeInfo.phFa : typeInfo.phEn}
+                placeholder={tr(typeInfo.phFa, typeInfo.phEn)}
                 className="w-full bg-transparent text-base text-white placeholder:text-slate-600 focus:outline-none font-mono-num"
               />
             </div>
@@ -314,10 +309,7 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
             <Notice kind="warn">
               <span className="inline-flex items-start gap-1.5">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
-                {L(
-                  `انتقال برگشت‌پذیر نیست. اگر نام گیرنده درست نیست، تأیید نکنید. (${secondsLeft} ثانیه)`,
-                  `Transfers cannot be reversed. If this is not the person you meant, do not confirm. (${secondsLeft}s)`
-                )}
+                {L('انتقال برگشت‌پذیر نیست. اگر نام گیرنده درست نیست، تأیید نکنید. ({0} ثانیه)', 'Transfers cannot be reversed. If this is not the person you meant, do not confirm. ({0}s)', secondsLeft)}
               </span>
             </Notice>
             <div className="flex gap-2">

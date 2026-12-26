@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet } from '../../firebase';
 import { securePost } from '../security/SecondFactor';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
 import { Notice, PrimaryButton } from './Sheet';
 import type { ExchangeFunds } from './useExchangeFunds';
+import { tr } from '../../i18n';
 
 export interface ReturnProject {
   id: string;
@@ -35,9 +35,7 @@ export async function loadReturns(): Promise<ReturnInfo | null> {
 
 /** Send tokens back to a project (e.g. Kabuli Paisa), always to the account of the user's own Telegram. */
 export function ReturnForm({ project, telegramId, funds, onSent }: { project: ReturnProject; telegramId: string | null; funds: ExchangeFunds; onSent: () => void }) {
-  const { language } = useAuthBridge();
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => (fa ? f : e);
+  const L = tr;
   const [asset, setAsset] = useState(project.assets[0].code);
   const [amount, setAmount] = useState('');
   const [review, setReview] = useState(false);
@@ -108,28 +106,19 @@ export function ReturnForm({ project, telegramId, funds, onSent }: { project: Re
     const tg = `\u2066${sent.telegramId}\u2069`;
     return (
       <div className="space-y-4">
-        {sent.status === 'accepted' && <Notice kind="ok">{L(`${what} به حساب ${project.name} شما رسید.`, `${what} is in your ${project.name} account.`)}</Notice>}
+        {sent.status === 'accepted' && <Notice kind="ok">{L('{0} به حساب {1} شما رسید.', '{0} is in your {1} account.', what, project.name)}</Notice>}
         {sent.status === 'pending' && (
           <Notice kind="warn">
-            {L(
-              `${what} در راه ${project.name} است. اگر تا ۲۴ ساعت نرسد، خودکار به موجودی شما برمی‌گردد.`,
-              `${what} is on its way to ${project.name}. If it does not arrive within 24 hours, it returns to your balance by itself.`,
-            )}
+            {L('{0} در راه {1} است. اگر تا ۲۴ ساعت نرسد، خودکار به موجودی شما برمی‌گردد.', '{0} is on its way to {1}. If it does not arrive within 24 hours, it returns to your balance by itself.', what, project.name)}
           </Notice>
         )}
         {sent.status === 'refunded' && (
           <Notice kind="error">
             {sent.reason === 'user_not_found'
-              ? L(
-                  `در ${project.name} حسابی با تلگرام ${tg} پیدا نشد. ${what} به موجودی شما برگشت. اول ${project.name} را با همین تلگرام باز کنید.`,
-                  `${project.name} has no account with Telegram ${tg}. ${what} is back in your balance. Open ${project.name} with this Telegram first.`,
-                )
+              ? L('در {0} حسابی با تلگرام {1} پیدا نشد. {2} به موجودی شما برگشت. اول {0} را با همین تلگرام باز کنید.', '{0} has no account with Telegram {1}. {2} is back in your balance. Open {0} with this Telegram first.', project.name, tg, what)
               : sent.reason === 'several_accounts'
-              ? L(
-                  `در ${project.name} بیش از یک حساب با تلگرام ${tg} هست. ${what} به موجودی شما برگشت. به پشتیبانی ${project.name} پیام دهید.`,
-                  `${project.name} has more than one account with Telegram ${tg}. ${what} is back in your balance. Contact ${project.name} support.`,
-                )
-              : L(`${project.name} این انتقال را نپذیرفت. ${what} به موجودی شما برگشت.`, `${project.name} did not accept this transfer. ${what} is back in your balance.`)}
+              ? L('در {0} بیش از یک حساب با تلگرام {1} هست. {2} به موجودی شما برگشت. به پشتیبانی {0} پیام دهید.', '{0} has more than one account with Telegram {1}. {2} is back in your balance. Contact {0} support.', project.name, tg, what)
+              : L('{0} این انتقال را نپذیرفت. {1} به موجودی شما برگشت.', '{0} did not accept this transfer. {1} is back in your balance.', project.name, what)}
           </Notice>
         )}
         <PrimaryButton type="button" tone="violet" onClick={() => setSent(null)}>
@@ -142,10 +131,7 @@ export function ReturnForm({ project, telegramId, funds, onSent }: { project: Re
   if (!telegramId) {
     return (
       <Notice kind="warn">
-        {L(
-          `انتقال به ${project.name} فقط به حساب همان تلگرام شما می‌رود. اول در پروفایل، تلگرام خود را وصل کنید.`,
-          `Transfers to ${project.name} go only to the account of your own Telegram. Link your Telegram in your profile first.`,
-        )}
+        {L('انتقال به {0} فقط به حساب همان تلگرام شما می‌رود. اول در پروفایل، تلگرام خود را وصل کنید.', 'Transfers to {0} go only to the account of your own Telegram. Link your Telegram in your profile first.', project.name)}
       </Notice>
     );
   }
@@ -184,7 +170,7 @@ export function ReturnForm({ project, telegramId, funds, onSent }: { project: Re
   return (
     <form onSubmit={check} className="space-y-4">
       <p className="text-xs text-slate-400 leading-relaxed">
-        {L(`توکن به حساب ${project.name} با همین تلگرام شما می‌رود:`, `The tokens go to the ${project.name} account of your own Telegram:`)} <bdi className="font-mono-num text-slate-200">{telegramId}</bdi>
+        {L('توکن به حساب {0} با همین تلگرام شما می‌رود:', 'The tokens go to the {0} account of your own Telegram:', project.name)} <bdi className="font-mono-num text-slate-200">{telegramId}</bdi>
       </p>
       <AssetChips codes={project.assets.map((a) => a.code)} value={info.code} onChange={setAsset} />
       <AmountBox

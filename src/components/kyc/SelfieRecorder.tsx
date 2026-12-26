@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, RotateCcw, Upload, Video } from 'lucide-react';
+import { type tr } from '../../i18n';
 
 const MAX_SECONDS = 15;
 const MIN_SECONDS = 3;
@@ -22,7 +23,7 @@ function duration(f: File): Promise<number> {
 }
 
 interface Props {
-  L: (fa: string, en: string) => string;
+  L: typeof tr;
   code: string;
   done: boolean;
   busy: boolean;
@@ -99,7 +100,7 @@ export function SelfieRecorder({ L, code, done, busy, onVideo }: Props) {
     if (!f) return;
     setErr('');
     if (f.size > 25 * 1024 * 1024) return setErr(L('ویدیو بزرگ‌تر از ۲۵ مگابایت است. کوتاه‌تر بگیرید.', 'The video is over 25 MB. Record a shorter one.'));
-    if ((await duration(f)) > MAX_SECONDS + 5) return setErr(L(`ویدیو باید حداکثر ${MAX_SECONDS} ثانیه باشد.`, `The video must be at most ${MAX_SECONDS} seconds.`));
+    if ((await duration(f)) > MAX_SECONDS + 5) return setErr(L('ویدیو باید حداکثر {0} ثانیه باشد.', 'The video must be at most {0} seconds.', MAX_SECONDS));
     setClip({ blob: f, url: URL.createObjectURL(f) });
     setMode('review');
   };

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowDownToLine, Check, Copy, ShieldCheck, Wallet } from 'lucide-react';
-import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedPost } from '../../firebase';
 import { formatUnits } from '../../lib/units';
 import { Notice, PrimaryButton, Segmented, Sheet } from './Sheet';
@@ -11,6 +10,7 @@ import type { TonVerify } from './useTonVerify';
 import type { EvmVerify } from './useEvmVerify';
 import { BscDepositPanel } from './BscDepositPanel';
 import { NetworkPicker } from './NetworkPicker';
+import { tr } from '../../i18n';
 
 export function DepositSheet({
   open,
@@ -25,9 +25,7 @@ export function DepositSheet({
   ton: TonVerify;
   evm: EvmVerify;
 }) {
-  const { language } = useAuthBridge();
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => (fa ? f : e);
+  const L = tr;
   const { depositInfo, depositUnavailable, wallets } = funds;
   const [network, setNetwork] = useState<'TON' | 'BSC'>('TON');
   const bscOn = Boolean(funds.bscInfo?.depositAddress && funds.bscInfo.assets.some((a) => a.depositsEnabled));
@@ -67,10 +65,7 @@ export function DepositSheet({
       await checkNow();
       setMsg({
         kind: 'ok',
-        text: L(
-          'بررسی شد. اگر انتقال روی شبکه ثبت شده باشد، به موجودی اضافه شده است؛ اگر نه، یک دقیقه بعد دوباره بزنید.',
-          'Checked. If the transfer is confirmed on TON it is now in your balance; otherwise try again in a minute.'
-        ),
+        text: L('بررسی شد. اگر انتقال روی شبکه ثبت شده باشد، به موجودی اضافه شده است؛ اگر نه، یک دقیقه بعد دوباره بزنید.', 'Checked. If the transfer is confirmed on TON it is now in your balance; otherwise try again in a minute.'),
       });
       checkSoon();
     } finally {
@@ -101,10 +96,7 @@ export function DepositSheet({
       });
       setMsg({
         kind: 'ok',
-        text: L(
-          'انتقال امضا شد. بعد از ثبت روی شبکه TON (معمولاً کمتر از یک دقیقه) به موجودی شما اضافه می‌شود.',
-          'Transfer signed. It is credited once TON confirms it (usually under a minute).'
-        ),
+        text: L('انتقال امضا شد. بعد از ثبت روی شبکه TON (معمولاً کمتر از یک دقیقه) به موجودی شما اضافه می‌شود.', 'Transfer signed. It is credited once TON confirms it (usually under a minute).'),
       });
       setAmount('');
       checkSoon();
@@ -246,10 +238,7 @@ export function DepositSheet({
                   </div>
                 </button>
                 <Notice kind="warn">
-                  {L(
-                    'انتقال عادی است و memo لازم ندارد. واریز از روی کیف پول فرستنده شناخته می‌شود، پس فقط از کیف پولی بفرستید که تأیید کرده‌اید. اگر از کیف پول تأییدنشده فرستادید، بعد از تأیید همان کیف پول خودکار به حسابتان می‌آید.',
-                    'A normal transfer, no memo needed. Deposits are recognised by the sending wallet, so send from a wallet you verified. If you sent from an unverified wallet, verify it and the deposit is credited automatically.'
-                  )}
+                  {L('انتقال عادی است و memo لازم ندارد. واریز از روی کیف پول فرستنده شناخته می‌شود، پس فقط از کیف پولی بفرستید که تأیید کرده‌اید. اگر از کیف پول تأییدنشده فرستادید، بعد از تأیید همان کیف پول خودکار به حسابتان می‌آید.', 'A normal transfer, no memo needed. Deposits are recognised by the sending wallet, so send from a wallet you verified. If you sent from an unverified wallet, verify it and the deposit is credited automatically.')}
                 </Notice>
                 <div className="text-xs text-slate-400" dir="ltr">
                   {assets.map((a) => `${a.code} min ${formatUnits(a.minDeposit || '0', a.decimals, 6)}`).join(' · ')}
@@ -263,7 +252,7 @@ export function DepositSheet({
             <div className="flex items-center justify-between gap-3 pt-1 text-xs">
               <span className="text-slate-500">
                 {wallets.length > 0
-                  ? L(`${wallets.length} کیف پول تأییدشده`, `${wallets.length} verified wallet(s)`)
+                  ? L('{0} کیف پول تأییدشده', '{0} verified wallet(s)', wallets.length)
                   : L('هنوز کیف پولی تأیید نشده', 'No verified wallet yet')}
               </span>
               <button

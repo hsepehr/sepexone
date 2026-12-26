@@ -67,6 +67,7 @@ import {
   hasStoredOrderlySecret,
   setStoredBrokerId,
 } from '../utils/orderlyClient';
+import { activateLanguage, currentLanguage, rememberLanguage, tr } from '../i18n';
 
 const BOOTSTRAPPED_ADMIN_EMAIL = 'hamayoon.sepehr@gmail.com';
 
@@ -255,13 +256,7 @@ function readShown(uid: string | undefined): ShownProfile | null {
 const AuthBridgeContext = createContext<AuthBridgeContextValue | null>(null);
 
 export function AuthBridgeProvider({ children }: { children: React.ReactNode }) {
-  const [language, setLanguageState] = useState<Language>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('sepex_lang');
-      if (saved === 'en' || saved === 'fa') return saved;
-    }
-    return 'en';
-  });
+  const [language, setLanguageState] = useState<Language>(currentLanguage);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -314,18 +309,9 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
   const tonAddress = tonConnectAddress || profile?.tonAddress || '';
 
   const setLanguage = useCallback((lang: Language) => {
-    setLanguageState(lang);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('sepex_lang', lang);
-    }
+    rememberLanguage(lang);
+    void activateLanguage(lang).then(() => setLanguageState(lang));
   }, []);
-
-  useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = language;
-      document.documentElement.dir = language === 'fa' ? 'rtl' : 'ltr';
-    }
-  }, [language]);
 
   useEffect(() => {
     testFirestoreConnection();
@@ -738,9 +724,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
   // there the browser takes over: Telegram sign-in itself works in the Mini App.
   const googleInTelegramMessage = useCallback(
     () =>
-      language === 'fa'
-        ? 'گوگل داخل تلگرام اجازه ورود نمی‌دهد. سایت در مرورگر گوشی باز شد، آنجا با گوگل وارد شوید. داخل تلگرام با «ادامه با تلگرام» وارد شوید.'
-        : 'Google does not allow sign-in inside Telegram. The site opened in your phone’s browser; sign in with Google there. Inside Telegram, use Continue with Telegram.',
+      tr('گوگل داخل تلگرام اجازه ورود نمی‌دهد. سایت در مرورگر گوشی باز شد، آنجا با گوگل وارد شوید. داخل تلگرام با «ادامه با تلگرام» وارد شوید.', 'Google does not allow sign-in inside Telegram. The site opened in your phone’s browser; sign in with Google there. Inside Telegram, use Continue with Telegram.'),
     [language],
   );
 
@@ -892,9 +876,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         return {
           ok: false,
           message:
-            language === 'fa'
-              ? 'این حساب گوگل از قبل حساب جداگانه دارد. با گوگل وارد شوید و از پروفایل همان حساب، تلگرام را وصل کنید.'
-              : 'This Google account already has its own account. Sign in with Google and link Telegram from that profile.',
+            tr('این حساب گوگل از قبل حساب جداگانه دارد. با گوگل وارد شوید و از پروفایل همان حساب، تلگرام را وصل کنید.', 'This Google account already has its own account. Sign in with Google and link Telegram from that profile.'),
         };
       }
       if (msg.includes('popup-closed') || msg.includes('cancelled-popup')) return { ok: false, message: '' };

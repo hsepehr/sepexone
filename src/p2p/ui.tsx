@@ -1,14 +1,15 @@
 import React, { createContext, useContext, useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
 import type { Lang, MethodTag, Stats } from './lib';
+import { onlyEnglish, trEn } from '../i18n';
 
 /* ---------------- language context ---------------- */
 const LangCtx = createContext<Lang>('en');
 export const LangProvider = LangCtx.Provider;
-/** `L('English', 'فارسی')`: inline translation without a key table. */
+/** `L('English', 'فارسی', ...values)`: see src/i18n (values go in as {0}, {1}…). */
 export function useL() {
   const lang = useContext(LangCtx);
-  const L = (en: string, fa: string) => (lang === 'fa' ? fa : en);
+  const L = lang === 'en' ? onlyEnglish : trEn;
   return { lang, fa: lang === 'fa', L };
 }
 
@@ -173,10 +174,10 @@ export function Presence({ online, lastSeen, className }: { online: boolean; las
   const min = Math.max(1, Math.round((Date.now() - new Date(lastSeen).getTime()) / 60_000));
   const v =
     min < 60
-      ? L(`${min} min ago`, `${min} دقیقه پیش`)
+      ? L('{0} min ago', '{0} دقیقه پیش', min)
       : min < 48 * 60
-        ? L(`${Math.round(min / 60)} h ago`, `${Math.round(min / 60)} ساعت پیش`)
-        : L(`${Math.round(min / 1440)} days ago`, `${Math.round(min / 1440)} روز پیش`);
+        ? L('{0} h ago', '{0} ساعت پیش', Math.round(min / 60))
+        : L('{0} days ago', '{0} روز پیش', Math.round(min / 1440));
   return (
     <span className={cx('text-slate-500', className)}>
       {L('Offline', 'آفلاین')} · {L('seen', 'آخرین بازدید')} {v}

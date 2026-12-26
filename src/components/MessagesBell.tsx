@@ -1,9 +1,9 @@
 /** Messages from the Sepex team, behind a bell in the header. Shown to signed-in people. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, BellRing } from 'lucide-react';
-import { useAuthBridge } from '../context/AuthBridgeContext';
 import { auth, authedGet, authedPost } from '../firebase';
 import { useAutoRefresh } from '../lib/autoRefresh';
+import { dateLocale, textDir, tr } from '../i18n';
 
 interface Message {
   id: string;
@@ -34,8 +34,6 @@ function WithLinks({ text }: { text: string }) {
 }
 
 export function MessagesBell({ className = '' }: { className?: string }) {
-  const { language } = useAuthBridge();
-  const fa = language === 'fa';
   const [uid, setUid] = useState(auth.currentUser?.uid ?? null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [open, setOpen] = useState(false);
@@ -89,7 +87,7 @@ export function MessagesBell({ className = '' }: { className?: string }) {
         ref={button}
         type="button"
         onClick={toggle}
-        aria-label={fa ? 'پیام‌ها' : 'Messages'}
+        aria-label={tr('پیام‌ها', 'Messages')}
         aria-expanded={open}
         className="relative grid h-9 w-9 cursor-pointer place-items-center rounded-lg border border-slate-800 bg-slate-900 text-slate-300 transition-colors hover:text-white"
       >
@@ -101,13 +99,13 @@ export function MessagesBell({ className = '' }: { className?: string }) {
       {open && (
         <div
           role="dialog"
-          aria-label={fa ? 'پیام‌ها' : 'Messages'}
-          dir={fa ? 'rtl' : 'ltr'}
+          aria-label={tr('پیام‌ها', 'Messages')}
+          dir={textDir()}
           className="fixed inset-x-3 top-[4.5rem] z-50 overflow-hidden rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl shadow-black/60 md:absolute md:inset-x-auto md:end-0 md:top-11 md:w-[380px]"
         >
-          <h2 className="border-b border-slate-800 px-4 py-3 text-sm font-semibold text-white">{fa ? 'پیام‌های Sepex' : 'Messages from Sepex'}</h2>
+          <h2 className="border-b border-slate-800 px-4 py-3 text-sm font-semibold text-white">{tr('پیام‌های Sepex', 'Messages from Sepex')}</h2>
           <div className="max-h-[60vh] overflow-y-auto">
-            {!messages.length && <p className="px-4 py-8 text-center text-sm text-slate-400">{fa ? 'هنوز پیامی نیست' : 'No messages yet'}</p>}
+            {!messages.length && <p className="px-4 py-8 text-center text-sm text-slate-400">{tr('هنوز پیامی نیست', 'No messages yet')}</p>}
             {messages.map((m) => (
               <article key={m.id} className={`border-b border-slate-800 px-4 py-3 last:border-b-0 ${m.read ? '' : 'bg-emerald-500/5'}`}>
                 <div className="flex items-start gap-2">
@@ -120,7 +118,7 @@ export function MessagesBell({ className = '' }: { className?: string }) {
                   <WithLinks text={m.body} />
                 </p>
                 <time dateTime={m.createdAt} className="mt-1.5 block text-[11px] text-slate-500">
-                  {new Date(m.createdAt).toLocaleString(fa ? 'fa-IR' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
+                  {new Date(m.createdAt).toLocaleString(dateLocale('fa-IR', 'en-GB'), { dateStyle: 'medium', timeStyle: 'short' })}
                 </time>
               </article>
             ))}

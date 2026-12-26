@@ -153,12 +153,10 @@ export function TradingViewChart({
   market,
   priceDp,
   livePrice,
-  fa,
 }: {
   market: ChartMarket;
   priceDp: number;
   livePrice: number | null;
-  fa: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const widget = useRef<TvWidget | null>(null);
@@ -269,7 +267,7 @@ export function TradingViewChart({
     <div className="flex h-full flex-col" style={{ background: CHART_BG }}>
       <div className="relative min-h-0 flex-1">
         {failed ? (
-          <SpotChart market={market} priceDp={priceDp} livePrice={livePrice} fa={fa} />
+          <SpotChart market={market} priceDp={priceDp} livePrice={livePrice} />
         ) : (
           <div ref={box} className="absolute inset-0" />
         )}

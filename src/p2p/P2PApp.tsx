@@ -11,7 +11,9 @@ import { CountryClosed, ProfilePage, SetupProfile } from './Profile';
 import { Btn, Card, LangProvider, Logo, Notice, cx, useL } from './ui';
 import { useAlerts, type Alert } from './alertsCore';
 import { AlertBell, AlertToast, NotifyPrompt } from './AlertsUI';
+import { LanguageMenu } from '../components/LanguageMenu';
 import { SecondFactorDialog } from '../components/security/SecondFactor';
+import { type Language } from '../i18n';
 
 type Route = { page: 'market' } | { page: 'orders' } | { page: 'order'; id: string } | { page: 'ads' } | { page: 'profile' } | { page: 'advertiser'; nick: string };
 
@@ -34,8 +36,8 @@ export default function P2PApp() {
   );
 }
 
-function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa') => void }) {
-  const { L, fa } = useL();
+function Shell({ lang, setLang }: { lang: Language; setLang: (l: Language) => void }) {
+  const { L } = useL();
   const { user, ready } = useUser();
   const [route, setRoute] = useState<Route>(() => parse(window.location.hash));
   const [me, setMe] = useState<Me | null>(null);
@@ -61,7 +63,6 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
     everyMs: 20_000,
     // merchants wait on this page for orders
     idleMs: 30 * 60_000,
-    fa,
     currentOrder: route.page === 'order' ? route.id : null,
     openOrder: (id) => go(`order/${id}`),
     onNew: setToast,
@@ -137,10 +138,7 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
           <Card className="mx-auto max-w-md p-6 text-center">
             <h2 className="text-lg font-bold">{L('Verify your identity first', 'اول هویت خود را تأیید کنید')}</h2>
             <p className="mt-2 text-sm leading-7 text-slate-400">
-              {L(
-                'P2P trades happen between real people, so everyone must be verified. Your payment accounts must be in your verified name.',
-                'معاملات پی‌تو‌پی بین افراد واقعی است، پس همه باید احراز هویت شوند. حساب‌های پرداخت شما باید به نام احراز شده باشد.',
-              )}
+              {L('P2P trades happen between real people, so everyone must be verified. Your payment accounts must be in your verified name.', 'معاملات پی‌تو‌پی بین افراد واقعی است، پس همه باید احراز هویت شوند. حساب‌های پرداخت شما باید به نام احراز شده باشد.')}
             </p>
             {me?.kyc.status === 'submitted' ? (
               <Notice tone="blue" className="mt-4">{L('Your verification is being reviewed.', 'احراز هویت شما در حال بررسی است.')}</Notice>
@@ -197,9 +195,7 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
               {L('Exchange', 'صرافی')}
             </a>
             {trading && <AlertBell alerts={alerts} onOpen={(id) => go(`order/${id}`)} onReadAll={markAllRead} />}
-            <button onClick={() => setLang(lang === 'fa' ? 'en' : 'fa')} className="rounded-full border border-[#1c2742] px-3 py-1.5 text-sm text-slate-300">
-              {lang === 'fa' ? 'EN' : 'فا'}
-            </button>
+            <LanguageMenu language={lang} onChange={setLang} />
             {user ? (
               <span className="hidden max-w-[140px] truncate rounded-full bg-[#111a2e] px-3 py-1.5 text-sm text-slate-300 sm:block">{me?.profile?.nickname || user.email || user.displayName}</span>
             ) : (

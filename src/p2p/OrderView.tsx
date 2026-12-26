@@ -3,8 +3,9 @@ import { BadgeCheck, ImagePlus, Lock, Send, ShieldAlert } from 'lucide-react';
 import { IDLE_MS, startAutoRefresh, useAutoRefresh } from '../lib/autoRefresh';
 import { api, authedImage, compressImage, fmtAsset, fmtFiat, fmtPrice, timeLeft, useNow, when, type Message, type Order } from './lib';
 import { Avatar, Badge, Btn, Card, CopyBtn, Empty, ErrorText, Field, MethodTags, Modal, Notice, Num, Presence, TextArea, cx, useL } from './ui';
+import { isRtl, trEn } from '../i18n';
 
-export function statusBadge(o: Pick<Order, 'status' | 'cancelReason' | 'resolution'>, L: (en: string, fa: string) => string) {
+export function statusBadge(o: Pick<Order, 'status' | 'cancelReason' | 'resolution'>, L: typeof trEn) {
   switch (o.status) {
     case 'pending_payment':
       return <Badge tone="yellow">{L('Waiting for payment', 'در انتظار پرداخت')}</Badge>;
@@ -28,13 +29,13 @@ export function statusBadge(o: Pick<Order, 'status' | 'cancelReason' | 'resoluti
 }
 
 /** Text for the system lines the server writes into the chat. */
-export function systemText(body: string, L: (en: string, fa: string) => string) {
+export function systemText(body: string, L: typeof trEn) {
   const [k, v = ''] = body.split(':');
   switch (k) {
     case 'escrow_locked':
-      return L(`🔒 ${v} locked in escrow`, `🔒 ${v} در امانت قفل شد`);
+      return L('🔒 {0} locked in escrow', '🔒 {0} در امانت قفل شد', v);
     case 'paid':
-      return L(`Buyer marked the order as paid${v ? ` (${v})` : ''}`, `خریدار «پرداخت کردم» را زد${v ? ` (${v})` : ''}`);
+      return v ? L('Buyer marked the order as paid ({0})', 'خریدار «پرداخت کردم» را زد ({0})', v) : L('Buyer marked the order as paid', 'خریدار «پرداخت کردم» را زد');
     case 'released':
       return v === 'admin' ? L('Support released the crypto to the buyer', 'پشتیبانی کریپتو را به خریدار آزاد کرد') : L('Seller released the crypto. Order completed.', 'فروشنده کریپتو را آزاد کرد. سفارش تکمیل شد.');
     case 'cancelled':
@@ -194,7 +195,7 @@ export function Chat({ base, me, closed, header }: { base: string; me: 'buyer' |
 }
 
 export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const [o, setO] = useState<Order | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -258,7 +259,7 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <div>
       <button onClick={onBack} className="mb-3 text-sm text-slate-400 hover:text-white">
-        {fa ? '→' : '←'} {L('Orders', 'سفارش‌ها')}
+        {isRtl() ? '→' : '←'} {L('Orders', 'سفارش‌ها')}
       </button>
       <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
         <div className="space-y-4">
@@ -266,11 +267,11 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-xl font-bold">
-                  {buyer ? L(`Buy ${o.asset} from ${o.seller}`, `خرید ${o.asset} از ${o.seller}`) : L(`Sell ${o.asset} to ${o.buyer}`, `فروش ${o.asset} به ${o.buyer}`)}
+                  {buyer ? L('Buy {0} from {1}', 'خرید {0} از {1}', o.asset, o.seller) : L('Sell {0} to {1}', 'فروش {0} به {1}', o.asset, o.buyer)}
                 </h2>
                 <div className="mt-1 text-xs text-slate-400">
                   {L('Order', 'سفارش')} <Num>{o.id}</Num>
-                  <CopyBtn value={o.id} /> · {when(o.createdAt, fa)}
+                  <CopyBtn value={o.id} /> · {when(o.createdAt)}
                 </div>
                 <div className="mt-2">{statusBadge(o, L)}</div>
               </div>
@@ -380,19 +381,13 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
 
           {open && buyer && o.status === 'pending_payment' && (
             <Notice>
-              {L(
-                'Pay from an account in your own verified name. Do not write “crypto”, “USDT” or the exchange name in the payment note. Then press “I have paid”.',
-                'از حسابی پرداخت کنید که به نام خود شما (مطابق احراز هویت) باشد. در یادداشت پرداخت کلمات «کریپتو / USDT» یا نام صرافی را ننویسید. بعد «پرداخت کردم» را بزنید.',
-              )}
+              {L('Pay from an account in your own verified name. Do not write “crypto”, “USDT” or the exchange name in the payment note. Then press “I have paid”.', 'از حسابی پرداخت کنید که به نام خود شما (مطابق احراز هویت) باشد. در یادداشت پرداخت کلمات «کریپتو / USDT» یا نام صرافی را ننویسید. بعد «پرداخت کردم» را بزنید.')}
             </Notice>
           )}
           {open && !buyer && (
             <Notice tone="red">
               <ShieldAlert className="me-1 inline h-4 w-4" />
-              {L(
-                'Release only after you see the money in your own account. Do not trust receipts, screenshots or SMS. Releasing cannot be undone.',
-                'فقط وقتی آزاد کنید که پول را در حساب خودتان دیده‌اید. به رسید، اسکرین‌شات یا پیامک اعتماد نکنید. آزادسازی برگشت‌ناپذیر است.',
-              )}
+              {L('Release only after you see the money in your own account. Do not trust receipts, screenshots or SMS. Releasing cannot be undone.', 'فقط وقتی آزاد کنید که پول را در حساب خودتان دیده‌اید. به رسید، اسکرین‌شات یا پیامک اعتماد نکنید. آزادسازی برگشت‌ناپذیر است.')}
             </Notice>
           )}
           {o.status === 'appeal' && (
@@ -413,7 +408,7 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
               )}
               {!buyer && (
                 <Btn className="px-6 py-3" onClick={() => setDialog('release')}>
-                  {L(`Payment received, release ${o.asset}`, `پول را دریافت کردم، ${o.asset} آزاد شود`)}
+                  {L('Payment received, release {0}', 'پول را دریافت کردم، {0} آزاد شود', o.asset)}
                 </Btn>
               )}
               {buyer && (o.status === 'pending_payment' || o.status === 'paid') && (
@@ -453,7 +448,7 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
       {dialog === 'paid' && (
         <Modal title={L('Confirm payment', 'تأیید پرداخت')} onClose={() => setDialog('')}>
           <p className="text-sm leading-7 text-slate-300">
-            {L(`Did you send ${fiat} to the seller’s account? Pressing this without paying can get your account restricted.`, `آیا ${fiat} را به حساب فروشنده فرستادید؟ زدن این دکمه بدون پرداخت باعث محدود شدن حساب شما می‌شود.`)}
+            {L('Did you send {0} to the seller’s account? Pressing this without paying can get your account restricted.', 'آیا {0} را به حساب فروشنده فرستادید؟ زدن این دکمه بدون پرداخت باعث محدود شدن حساب شما می‌شود.', fiat)}
           </p>
           <ErrorText>{error}</ErrorText>
           <Btn className="mt-4 w-full py-3" busy={busy === 'paid'} onClick={() => act('paid', { method: o.payMethods[method]?.name })}>
@@ -473,9 +468,9 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
         </Modal>
       )}
       {dialog === 'release' && (
-        <Modal title={L(`Release ${o.asset}`, `آزادسازی ${o.asset}`)} onClose={() => setDialog('')}>
+        <Modal title={L('Release {0}', 'آزادسازی {0}', o.asset)} onClose={() => setDialog('')}>
           <Notice tone="red">
-            {L(`Release ${crypto} to ${o.buyer}? Check that ${fiat} from ${o.buyerVerifiedName || o.buyer} is in your own account. This cannot be undone.`, `${crypto} به ${o.buyer} آزاد شود؟ مطمئن شوید ${fiat} از ${o.buyerVerifiedName || o.buyer} در حساب خودتان است. برگشت‌ناپذیر است.`)}
+            {L('Release {0} to {1}? Check that {2} from {3} is in your own account. This cannot be undone.', '{0} به {1} آزاد شود؟ مطمئن شوید {2} از {3} در حساب خودتان است. برگشت‌ناپذیر است.', crypto, o.buyer, fiat, o.buyerVerifiedName || o.buyer)}
           </Notice>
           <label className="mt-3 flex items-start gap-2 text-sm">
             <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 h-4 w-4 accent-emerald-500" />
@@ -553,7 +548,7 @@ function Feedback({ order, onDone }: { order: Order; onDone: () => void }) {
 }
 
 export function OrdersList({ onOpen, unread = {} }: { onOpen: (id: string) => void; unread?: Record<string, number> }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const [filter, setFilter] = useState<'open' | 'done'>('open');
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState('');
@@ -588,7 +583,7 @@ export function OrdersList({ onOpen, unread = {} }: { onOpen: (id: string) => vo
                 ) : null}
               </div>
               <div className="text-xs text-slate-500">
-                <Num>{o.id}</Num> · {when(o.createdAt, fa)}
+                <Num>{o.id}</Num> · {when(o.createdAt)}
               </div>
             </div>
             <div className="text-end">

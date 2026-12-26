@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { useLang } from '../p2p/lib';
+import React, { useEffect, useState } from 'react';
+import { currentLanguage } from '../i18n';
 import { LEGAL, LEGAL_PUBLISHED, LEGAL_UPDATED, OPERATOR, type LegalPageId } from './content';
 
 const GAPS: Record<keyof typeof OPERATOR, { fa: string; en: string }> = {
@@ -37,14 +37,18 @@ function Filled({ text, fa }: { text: string; fa: boolean }) {
 
 /** Terms, privacy, risk and contact: a page of its own, readable without signing in. */
 export default function LegalPage({ page }: { page: LegalPageId }) {
-  const [lang, setLang] = useLang();
-  const fa = lang === 'fa';
+  // these texts exist in Persian and English only, so the button here does not change the site's language
+  const [fa, setFa] = useState(() => currentLanguage() === 'fa');
   const doc = LEGAL[page];
   const title = fa ? doc.title.fa : doc.title.en;
 
   useEffect(() => {
     document.title = `${title} | Sepex`;
   }, [title]);
+  useEffect(() => {
+    document.documentElement.lang = fa ? 'fa' : 'en';
+    document.documentElement.dir = fa ? 'rtl' : 'ltr';
+  }, [fa]);
   useEffect(() => {
     if (LEGAL_PUBLISHED) return;
     const meta = document.createElement('meta');
@@ -64,7 +68,7 @@ export default function LegalPage({ page }: { page: LegalPageId }) {
           </a>
           <button
             type="button"
-            onClick={() => setLang(fa ? 'en' : 'fa')}
+            onClick={() => setFa(!fa)}
             className="min-h-[36px] cursor-pointer rounded-lg border border-slate-800 bg-slate-900 px-2.5 text-xs font-medium text-slate-300 hover:text-white"
           >
             {fa ? 'EN' : 'فا'}

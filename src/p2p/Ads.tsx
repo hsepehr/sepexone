@@ -72,10 +72,7 @@ export function MyAds({ me, onChanged }: { me: Me; onChanged: () => void }) {
       <Card className="mx-auto max-w-xl p-6 text-center">
         <h2 className="text-lg font-bold">{L('Become an advertiser', 'آگهی‌دهنده شوید')}</h2>
         <p className="mt-2 text-sm leading-7 text-slate-400">
-          {L(
-            'Advertisers post buy and sell ads that everyone sees. Your identity is verified; our team reviews each application to keep the market safe.',
-            'آگهی‌دهنده‌ها آگهی خرید و فروش می‌گذارند که همه می‌بینند. هویت شما تأیید شده است و تیم ما هر درخواست را برای امنیت بازار بررسی می‌کند.',
-          )}
+          {L('Advertisers post buy and sell ads that everyone sees. Your identity is verified; our team reviews each application to keep the market safe.', 'آگهی‌دهنده‌ها آگهی خرید و فروش می‌گذارند که همه می‌بینند. هویت شما تأیید شده است و تیم ما هر درخواست را برای امنیت بازار بررسی می‌کند.')}
         </p>
         {p.advertiser === 'requested' ? (
           <Badge tone="yellow" className="mt-4">{L('Application under review', 'درخواست در حال بررسی')}</Badge>
@@ -328,7 +325,7 @@ function AdForm({ me, ad, onClose, onSaved }: { me: Me; ad: MyAd | null; onClose
                 {L('It follows the market rate automatically.', 'با نرخ بازار خودکار تغییر می‌کند.')}
               </>
             ) : (
-              L(`No market rate for ${fiat} yet. Use a fixed price for now.`, `هنوز نرخ بازار برای ${fiat} نیست. فعلاً قیمت ثابت بگذارید.`)
+              L('No market rate for {0} yet. Use a fixed price for now.', 'هنوز نرخ بازار برای {0} نیست. فعلاً قیمت ثابت بگذارید.', fiat)
             )}
           </div>
         </Field>
@@ -360,7 +357,7 @@ function AdForm({ me, ad, onClose, onSaved }: { me: Me; ad: MyAd | null; onClose
           )}
         </div>
       </Field>
-      <Field className="mt-3" label={L(`Order limit (${fiat})`, `محدوده هر سفارش (${fiat})`)}>
+      <Field className="mt-3" label={L('Order limit ({0})', 'محدوده هر سفارش ({0})', fiat)}>
         <div className="flex items-center gap-2">
           <Input inputMode="decimal" value={minFiat} onChange={(e) => setMinFiat(e.target.value)} placeholder={L('Min', 'حداقل')} />
           <span className="text-slate-500">–</span>

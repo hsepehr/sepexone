@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "i18n:check": "node scripts/i18n-check.mjs",
     "db:migrate": "tsx server/ledger/cli-migrate.ts",
     "test:ledger": "tsx --test server/ledger/ledger.test.ts",
     "worker:signer": "tsx server/payments/signerMain.ts",

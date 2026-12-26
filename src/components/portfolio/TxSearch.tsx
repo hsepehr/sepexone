@@ -3,6 +3,7 @@ import { ExternalLink, Search, X } from 'lucide-react';
 import { authedGet } from '../../firebase';
 import { explorerTx } from '../../lib/explorer';
 import { formatUnits } from '../../lib/units';
+import { dateLocale, tr } from '../../i18n';
 
 interface Found {
   kind: 'transfer' | 'deposit' | 'withdrawal' | 'project' | 'return' | 'trade' | 'p2p';
@@ -22,8 +23,8 @@ interface Found {
 }
 
 /** Finds one of the signed-in user's own transactions by number, blockchain hash or explorer link. */
-export function TxSearch({ fa, statusName }: { fa: boolean; statusName: (status: string) => string }) {
-  const L = (f: string, e: string) => (fa ? f : e);
+export function TxSearch({ statusName }: { statusName: (status: string) => string }) {
+  const L = tr;
   const [text, setText] = useState('');
   const [found, setFound] = useState<Found[] | null>(null);
   const [error, setError] = useState('');
@@ -94,7 +95,7 @@ export function TxSearch({ fa, statusName }: { fa: boolean; statusName: (status:
             </span>
           </div>
           <div className="flex items-center justify-between gap-3 text-slate-400">
-            <span>{new Date(t.createdAt).toLocaleString(fa ? 'fa-IR' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+            <span>{new Date(t.createdAt).toLocaleString(dateLocale('fa-IR', 'en-US'), { dateStyle: 'medium', timeStyle: 'short' })}</span>
             <span>{statusName(t.status)}</span>
           </div>
           {t.quote && (
