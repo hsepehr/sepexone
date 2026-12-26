@@ -31,18 +31,13 @@ let current: Language = 'en';
 const isLanguage = (v: unknown): v is Language => LANGUAGES.some((l) => l.code === v);
 const info = () => LANGUAGES.find((l) => l.code === current)!;
 
-/** The language chosen before; on a first visit, the first of the browser's languages that we have. */
+/** The language the visitor chose before, otherwise English whatever the browser's or Telegram's language is. */
 export function savedLanguage(): Language {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (isLanguage(saved)) return saved;
   } catch {
     /* storage blocked */
-  }
-  for (const l of typeof navigator === 'undefined' ? [] : navigator.languages || []) {
-    const code = l.toLowerCase().split('-')[0];
-    if (isLanguage(code)) return code;
-    if (code === 'prs') return 'fa';
   }
   return 'en';
 }
