@@ -13,6 +13,7 @@ import {
 import { startAutoRefresh } from '../../lib/autoRefresh';
 import { INTERVAL_SEC, pairBars, type Bar } from './chartData';
 import type { ChartMarket } from './TradingViewChart';
+import { tr } from '../../i18n';
 
 const INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d'] as const;
 type Interval = (typeof INTERVALS)[number];
@@ -27,7 +28,7 @@ const DOWN = '#f43f5e';
  * Simple candlestick chart (TradingView lightweight-charts), used when the Advanced Charts library is not
  * installed. Candles are fetched by the browser from the outside market the pair follows (chartData.ts).
  */
-export function SpotChart({ market, priceDp, livePrice, fa }: { market: ChartMarket; priceDp: number; livePrice: number | null; fa: boolean }) {
+export function SpotChart({ market, priceDp, livePrice }: { market: ChartMarket; priceDp: number; livePrice: number | null }) {
   const symbol = market.symbol;
   const feed = useRef(market.feed);
   feed.current = market.feed;
@@ -149,7 +150,7 @@ export function SpotChart({ market, priceDp, livePrice, fa }: { market: ChartMar
         <div ref={box} className="absolute inset-0" />
         {empty && (
           <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">
-            {fa ? 'هنوز داده‌ای برای چارت نیست' : 'No chart data yet'}
+            {tr('هنوز داده‌ای برای چارت نیست', 'No chart data yet')}
           </div>
         )}
       </div>

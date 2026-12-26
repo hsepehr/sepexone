@@ -3,11 +3,11 @@ import { useTonConnectUI } from '@tonconnect/ui-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet } from '../../firebase';
 import { securePost } from '../security/SecondFactor';
+import { tr } from '../../i18n';
 
 /** TON Connect ton_proof: proves the user owns a wallet so deposits from it are credited and payouts to it are instant. */
 export function useTonVerify(wallets: Array<{ raw: string }>, onVerified: () => void) {
   const { user, language } = useAuthBridge();
-  const fa = language === 'fa';
   const [tonConnectUI] = useTonConnectUI();
   const [verifyMsg, setVerifyMsg] = useState<{
     kind: 'ok' | 'error';
@@ -27,17 +27,17 @@ export function useTonVerify(wallets: Array<{ raw: string }>, onVerified: () => 
       if (res.ok) {
         setVerifyMsg({
           kind: 'ok',
-          text: fa ? `کیف پول ${res.data.address} با امضا تأیید شد.` : `Wallet ${res.data.address} verified by signature.`,
+          text: tr('کیف پول {0} با امضا تأیید شد.', 'Wallet {0} verified by signature.', res.data.address),
         });
         onVerified();
       } else {
         setVerifyMsg({
           kind: 'error',
-          text: res.data.error || 'Wallet verification failed',
+          text: res.data.error || tr('تأیید کیف پول انجام نشد.', 'Wallet verification failed.'),
         });
       }
     });
-  }, [tonConnectUI, user, fa, onVerified]);
+  }, [tonConnectUI, user, language, onVerified]);
 
   const verifyWallet = useCallback(async () => {
     setVerifyMsg(null);

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BadgeCheck, Check, Search, TriangleAlert, X } from 'lucide-react';
 import { TokenIcon } from './TokenIcon';
 import { chainLogo, formatAmount, formatUsd, guessLogo, sameAddress, type SwapAsset } from './tokens';
+import { tr } from '../../i18n';
 
 export interface PickerRow {
   asset: SwapAsset;
@@ -17,14 +18,12 @@ interface Props {
   rows: PickerRow[];
   selectedAddress: string;
   onSelect: (asset: SwapAsset) => void;
-  lang: 'fa' | 'en';
 }
 
 const TON_ADDR_RE = /^[EUk0][Qf][A-Za-z0-9_-]{46}$|^-?\d:[0-9a-fA-F]{64}$/;
 const EVM_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 
-export function TokenPickerModal({ open, onClose, chain, chainId, rows, selectedAddress, onSelect, lang }: Props) {
-  const fa = lang === 'fa';
+export function TokenPickerModal({ open, onClose, chain, chainId, rows, selectedAddress, onSelect }: Props) {
   const [query, setQuery] = useState('');
   const [imported, setImported] = useState<SwapAsset | null>(null);
   const [lookup, setLookup] = useState<'idle' | 'loading' | 'none'>('idle');
@@ -195,12 +194,12 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
       <div className="relative w-full sm:max-w-[440px] h-[88vh] sm:h-[640px] flex flex-col bg-[#0d1424] border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-black/60">
         <div className="sm:hidden mx-auto mt-2.5 h-1 w-10 rounded-full bg-slate-700" />
         <div className="flex items-center justify-between px-5 pt-4 pb-3">
-          <h2 className="text-base font-semibold text-white">{fa ? 'انتخاب توکن' : 'Select a token'}</h2>
+          <h2 className="text-base font-semibold text-white">{tr('انتخاب توکن', 'Select a token')}</h2>
           <button
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer"
-            aria-label="Close"
+            aria-label={tr('بستن', 'Close')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -213,7 +212,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={fa ? 'جستجوی نام، نماد یا آدرس قرارداد' : 'Search name, symbol or paste address'}
+              placeholder={tr('جستجوی نام، نماد یا آدرس قرارداد', 'Search name, symbol or paste address')}
               className="w-full bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
             />
           </div>
@@ -247,7 +246,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
           {mine.length > 0 && (
             <>
               <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                {fa ? 'توکن‌های من' : 'My tokens'}
+                {tr('توکن‌های من', 'My tokens')}
               </div>
               {mine.map(renderRow)}
             </>
@@ -255,7 +254,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
           {others.length > 0 && (
             <>
               <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                {fa ? 'همه توکن‌ها' : 'All tokens'}
+                {tr('همه توکن‌ها', 'All tokens')}
               </div>
               {others.map(renderRow)}
             </>
@@ -263,7 +262,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
           {remote.length > 0 && (
             <>
               <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                {fa ? 'توکن‌های بیشتر' : 'More tokens'}
+                {tr('توکن‌های بیشتر', 'More tokens')}
               </div>
               {remote.map((a) => renderRow({ asset: a, balance: 0, usdValue: null }))}
             </>
@@ -271,21 +270,19 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
           {imported && (
             <>
               <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                {fa ? 'یافته‌شده با آدرس' : 'Found by address'}
+                {tr('یافته‌شده با آدرس', 'Found by address')}
               </div>
               {renderRow({ asset: imported, balance: 0, usdValue: null })}
               {!imported.verified && (
                 <p className="mx-3 mt-1 text-xs text-amber-300/90">
-                  {fa
-                    ? 'این توکن تأیید نشده است. پیش از معامله آدرس قرارداد را بررسی کنید.'
-                    : 'This token is not verified. Check the contract address before trading.'}
+                  {tr('این توکن تأیید نشده است. پیش از معامله آدرس قرارداد را بررسی کنید.', 'This token is not verified. Check the contract address before trading.')}
                 </p>
               )}
             </>
           )}
           {filtered.length === 0 && !imported && remote.length === 0 && (
             <div className="px-3 py-10 text-center text-sm text-slate-500">
-              {lookup === 'loading' ? (fa ? 'در حال جستجو...' : 'Looking up token...') : fa ? 'توکنی یافت نشد' : 'No tokens found'}
+              {lookup === 'loading' ? (tr('در حال جستجو...', 'Looking up token...')) : tr('توکنی یافت نشد', 'No tokens found')}
             </div>
           )}
         </div>

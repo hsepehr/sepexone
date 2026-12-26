@@ -1,15 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { BadgeCheck, ShieldAlert, ShieldQuestion } from 'lucide-react';
-import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet } from '../../firebase';
 import { countryLabel, dayLabel, type KycView } from '../kyc/kycApi';
 import { KycSheet } from '../kyc/KycSheet';
-import { pick, TelegramIcon } from './AccountBits';
+import { TelegramIcon } from './AccountBits';
+import { tr } from '../../i18n';
 
 /** Optional identity verification. Only required when the exchange asks this user. */
 export function KycCard() {
-  const { language } = useAuthBridge();
-  const L = (fa: string, en: string) => pick(language, fa, en);
+  const L = tr;
   const [kyc, setKyc] = useState<KycView | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -22,7 +21,6 @@ export function KycCard() {
   if (!kyc) return null;
   const s = kyc.status;
   const canSubmit = kyc.canSend;
-  const fa = language === 'fa';
   const renewing = s === 'verified' && kyc.request === 'submitted';
   const again = s === 'expired' || s === 'verified';
 
@@ -66,10 +64,7 @@ export function KycCard() {
 
       {kyc.blocked && kyc.verifiedUntil ? null : kyc.blocked ? (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-100">
-          {L(
-            'صرافی از شما خواسته هویت خود را تأیید کنید. تا تأیید نشود، برداشت و ارسال از حساب شما متوقف است. معامله و واریز کار می‌کند.',
-            'The exchange asked you to verify your identity. Until it is verified, withdrawals and sending from your account are paused. Trading and deposits still work.',
-          )}
+          {L('صرافی از شما خواسته هویت خود را تأیید کنید. تا تأیید نشود، برداشت و ارسال از حساب شما متوقف است. معامله و واریز کار می‌کند.', 'The exchange asked you to verify your identity. Until it is verified, withdrawals and sending from your account are paused. Trading and deposits still work.')}
           {kyc.requiredReason && (
             <div className="mt-1 text-amber-200">
               {L('دلیل: ', 'Reason: ')}
@@ -80,28 +75,25 @@ export function KycCard() {
       ) : (
         s !== 'verified' && s !== 'expired' && (
           <p className="text-xs leading-5 text-slate-400">
-            {L(
-              'برای معامله و واریز لازم نیست. برای برداشت‌های بزرگ‌تر، P2P، یا وقتی صرافی از شما بخواهد لازم است. حدود ۳ دقیقه وقت می‌گیرد.',
-              'Not needed to trade or deposit. You need it for larger withdrawals, for P2P, or when the exchange asks you. It takes about 3 minutes.',
-            )}
+            {L('برای معامله و واریز لازم نیست. برای برداشت‌های بزرگ‌تر، P2P، یا وقتی صرافی از شما بخواهد لازم است. حدود ۳ دقیقه وقت می‌گیرد.', 'Not needed to trade or deposit. You need it for larger withdrawals, for P2P, or when the exchange asks you. It takes about 3 minutes.')}
           </p>
         )
       )}
 
       {s === 'verified' && kyc.fullName && (
         <p className="text-xs text-slate-300">
-          {kyc.fullName} · {countryLabel(kyc.country, language === 'fa')} {kyc.idNumberEnd && <span className="font-mono-num text-slate-500">· ***{kyc.idNumberEnd}</span>}
+          {kyc.fullName} · {countryLabel(kyc.country)} {kyc.idNumberEnd && <span className="font-mono-num text-slate-500">· ***{kyc.idNumberEnd}</span>}
         </p>
       )}
       {s === 'verified' && kyc.verifiedUntil && !canSubmit && !renewing && (
-        <p className="text-xs text-slate-400">{L(`تا ${dayLabel(kyc.verifiedUntil, fa)} معتبر است.`, `Valid until ${dayLabel(kyc.verifiedUntil, fa)}.`)}</p>
+        <p className="text-xs text-slate-400">{L('تا {0} معتبر است.', 'Valid until {0}.', dayLabel(kyc.verifiedUntil))}</p>
       )}
       {renewing && <p className="text-xs text-sky-200">{L('مدرک جدید شما رسید و در حال بررسی است. تأیید فعلی تا آن وقت معتبر است.', 'Your new document arrived and is under review. Your current verification stays valid until then.')}</p>}
       {kyc.verifiedUntil && (kyc.blocked || (canSubmit && again)) && (
         <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-100">
           {kyc.blocked
-            ? L(`مدرک شما در ${dayLabel(kyc.verifiedUntil, fa)} ختم شد. تا مدرک معتبر شما تأیید نشود، برداشت و ارسال متوقف است. اگر پاسپورت ندارید، مدرک رسمی دیگر هم بررسی می‌شود.`, `Your document expired on ${dayLabel(kyc.verifiedUntil, fa)}. Withdrawals and sending are paused until a valid one is accepted. Without a passport, you can send another official document.`)
-            : L(`مدرک شما در ${dayLabel(kyc.verifiedUntil, fa)} ختم می‌شود. از حالا می‌توانید تمدید کنید.`, `Your document expires on ${dayLabel(kyc.verifiedUntil, fa)}. You can renew now.`)}
+            ? L('مدرک شما در {0} ختم شد. تا مدرک معتبر شما تأیید نشود، برداشت و ارسال متوقف است. اگر پاسپورت ندارید، مدرک رسمی دیگر هم بررسی می‌شود.', 'Your document expired on {0}. Withdrawals and sending are paused until a valid one is accepted. Without a passport, you can send another official document.', dayLabel(kyc.verifiedUntil))
+            : L('مدرک شما در {0} ختم می‌شود. از حالا می‌توانید تمدید کنید.', 'Your document expires on {0}. You can renew now.', dayLabel(kyc.verifiedUntil))}
         </p>
       )}
       {s === 'submitted' && (
@@ -140,7 +132,7 @@ export function KycCard() {
         <p className="text-[11px] text-slate-500">{L('برای احراز هویت در تلگرام، اول تلگرام را در «روش‌های ورود» وصل کنید.', 'To verify in Telegram, first link Telegram under “Sign-in methods”.')}</p>
       )}
 
-      {open && <KycSheet kyc={kyc} fa={language === 'fa'} onClose={() => { setOpen(false); load(); }} onChange={setKyc} />}
+      {open && <KycSheet kyc={kyc} onClose={() => { setOpen(false); load(); }} onChange={setKyc} />}
     </section>
   );
 }

@@ -32,6 +32,7 @@ import { DepositSheet } from './portfolio/DepositSheet';
 import { WithdrawSheet } from './portfolio/WithdrawSheet';
 import { useEvmVerify } from './portfolio/useEvmVerify';
 import { TransferSheet } from './portfolio/TransferSheet';
+import { dateLocale, tr, trPair } from '../i18n';
 
 type SheetKind = 'deposit' | 'withdraw' | 'transfer' | null;
 
@@ -139,8 +140,7 @@ export function PortfolioView() {
     stakingWithdrawals,
     stakingRewardLogs,
   } = useAuthBridge();
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => (fa ? f : e);
+  const L = tr;
   const meta = useAssetMeta();
   const funds = useExchangeFunds();
   const ton = useTonVerify(funds.wallets, funds.load);
@@ -227,7 +227,7 @@ export function PortfolioView() {
     }
     return rows.sort((a, b) => b.usd - a.usd || b.amount - a.amount);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [funds.available, funds.locked, funds.p2pLocked, funds.decimalsOf, meta, fa]);
+  }, [funds.available, funds.locked, funds.p2pLocked, funds.decimalsOf, meta, language]);
 
   /* ---------- On-chain wallets: scan, keep only balances > 0 ---------- */
   const tonRows: AssetRow[] = useMemo(() => {
@@ -338,7 +338,7 @@ export function PortfolioView() {
     async (id: string) => {
       setCancelError('');
       const r = await authedPost(`/api/withdrawals/${encodeURIComponent(id)}/cancel`, {});
-      if (!r.ok) setCancelError(r.data.error || 'Cancel failed');
+      if (!r.ok) setCancelError(r.data.error || L('لغو نشد.', 'Could not cancel.'));
       void funds.load();
     },
     [funds]
@@ -379,7 +379,7 @@ export function PortfolioView() {
       items.push({
         key: `tx-${tx.id}`,
         icon: tx.type === 'SWAP' ? 'swap' : tx.type === 'UNSTAKE' || tx.type === 'FUTURES_WITHDRAW' ? 'in' : 'other',
-        title: fa ? lbl.fa : lbl.en,
+        title: trPair(lbl),
         sub: `${chain} · ${tx.assetIn}${tx.assetOut ? ` → ${tx.assetOut}` : ''}`,
         amount: `${tx.amountIn} ${tx.assetIn}`,
         positive: tx.type === 'UNSTAKE' || tx.type === 'FUTURES_WITHDRAW',
@@ -389,7 +389,7 @@ export function PortfolioView() {
     }
     return items.sort((a, b) => (b.when?.getTime() || 0) - (a.when?.getTime() || 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [funds.withdrawals, funds.transfers, funds.decimalsOf, txHistory, fa, cancelWithdrawal]);
+  }, [funds.withdrawals, funds.transfers, funds.decimalsOf, txHistory, language, cancelWithdrawal]);
 
   const shownActivity = showAllActivity ? activity : activity.slice(0, 6);
 
@@ -518,7 +518,7 @@ export function PortfolioView() {
                   type="button"
                   onClick={() => setHidden((v) => !v)}
                   className="p-1 rounded-full hover:bg-white/5 text-slate-500 hover:text-white cursor-pointer"
-                  aria-label={hidden ? 'Show balances' : 'Hide balances'}
+                  aria-label={hidden ? L('نمایش موجودی', 'Show balances') : L('پنهان کردن موجودی', 'Hide balances')}
                 >
                   {hidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -542,7 +542,7 @@ export function PortfolioView() {
                   type="button"
                   onClick={refreshAll}
                   className="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.05] border border-white/[0.06] text-slate-300 hover:text-white cursor-pointer"
-                  aria-label="Refresh"
+                  aria-label={L('تازه‌سازی', 'Refresh')}
                 >
                   <RefreshCw className={`w-4 h-4 ${balancesLoading ? 'animate-spin' : ''}`} />
                 </button>
@@ -617,10 +617,7 @@ export function PortfolioView() {
                   <EmptyState
                     icon={<Wallet className="w-6 h-6" />}
                     title={L('وارد حساب شوید', 'Sign in')}
-                    body={L(
-                      'برای دیدن موجودی حساب صرافی و واریز و برداشت، وارد حساب خود شوید.',
-                      'Sign in to see your exchange balance, deposit and withdraw.'
-                    )}
+                    body={L('برای دیدن موجودی حساب صرافی و واریز و برداشت، وارد حساب خود شوید.', 'Sign in to see your exchange balance, deposit and withdraw.')}
                     cta={
                       <button
                         type="button"
@@ -639,10 +636,7 @@ export function PortfolioView() {
                         ? L('حساب صرافی خالی است', 'Your exchange account is empty')
                         : L('در حال بارگذاری…', 'Loading…')
                     }
-                    body={L(
-                      'با واریز از کیف پول TON، موجودی شما اینجا نمایش داده می‌شود و می‌توانید معامله، برداشت یا انتقال کنید.',
-                      'Deposit from your TON wallet; your balance appears here and you can trade, withdraw or transfer it.'
-                    )}
+                    body={L('با واریز از کیف پول TON، موجودی شما اینجا نمایش داده می‌شود و می‌توانید معامله، برداشت یا انتقال کنید.', 'Deposit from your TON wallet; your balance appears here and you can trade, withdraw or transfer it.')}
                     cta={
                       funds.loaded && (
                         <button
@@ -665,10 +659,7 @@ export function PortfolioView() {
                 <EmptyState
                   icon={<ScanSearch className="w-6 h-6" />}
                   title={L('کیف پولی وصل نیست', 'No wallet connected')}
-                  body={L(
-                    'کیف پول TON یا EVM خود را وصل کنید تا موجودی توکن‌ها خودکار اسکن شود.',
-                    'Connect a TON or EVM wallet and its token balances are scanned automatically.'
-                  )}
+                  body={L('کیف پول TON یا EVM خود را وصل کنید تا موجودی توکن‌ها خودکار اسکن شود.', 'Connect a TON or EVM wallet and its token balances are scanned automatically.')}
                   cta={
                     <button
                       type="button"
@@ -726,10 +717,7 @@ export function PortfolioView() {
                   )}
                   <p className="px-3 pt-3 pb-1 text-[11px] text-slate-500 flex items-center gap-1.5">
                     <ScanSearch className="w-3.5 h-3.5" />
-                    {L(
-                      'موجودی آدرس‌های شما خودکار اسکن می‌شود؛ فقط توکن‌های با موجودی نمایش داده می‌شوند.',
-                      'Your addresses are scanned automatically; only tokens with a balance are listed.'
-                    )}
+                    {L('موجودی آدرس‌های شما خودکار اسکن می‌شود؛ فقط توکن‌های با موجودی نمایش داده می‌شوند.', 'Your addresses are scanned automatically; only tokens with a balance are listed.')}
                   </p>
                 </>
               )}
@@ -834,10 +822,7 @@ export function PortfolioView() {
                 <EmptyState
                   icon={<Repeat className="w-6 h-6" />}
                   title={L('هنوز فعالیتی نیست', 'No activity yet')}
-                  body={L(
-                    'واریزها، برداشت‌ها، انتقال‌ها و سواپ‌های شما اینجا نمایش داده می‌شوند.',
-                    'Your deposits, withdrawals, transfers and swaps show up here.'
-                  )}
+                  body={L('واریزها، برداشت‌ها، انتقال‌ها و سواپ‌های شما اینجا نمایش داده می‌شوند.', 'Your deposits, withdrawals, transfers and swaps show up here.')}
                 />
               ) : (
                 <div className="px-1 pb-2 space-y-0.5">
@@ -882,7 +867,7 @@ export function PortfolioView() {
                             )}
                           </div>
                           <div className="text-xs text-slate-500 truncate">
-                            {a.when ? a.when.toLocaleDateString(fa ? 'fa-IR' : 'en-US', { month: 'short', day: 'numeric' }) : ''}
+                            {a.when ? a.when.toLocaleDateString(dateLocale('fa-IR', 'en-US'), { month: 'short', day: 'numeric' }) : ''}
                             {a.when ? ' · ' : ''}
                             <bdi>{a.sub}</bdi>
                           </div>
@@ -896,7 +881,7 @@ export function PortfolioView() {
                           </div>
                           {st && st.tone !== 'ok' && (
                             <div className={`text-[11px] ${st.tone === 'bad' ? 'text-rose-300' : 'text-amber-300'}`}>
-                              {fa ? st.fa : st.en}
+                              {trPair(st)}
                               {a.onCancel && (
                                 <button
                                   type="button"

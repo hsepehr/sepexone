@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { tr } from '../../i18n';
 
 interface SheetProps {
   open: boolean;
@@ -45,7 +46,7 @@ export function Sheet({ open, onClose, title, subtitle, icon, children }: SheetP
             type="button"
             onClick={onClose}
             className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center bg-white/[0.06] text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
-            aria-label="Close"
+            aria-label={tr('بستن', 'Close')}
           >
             <X className="w-[18px] h-[18px]" />
           </button>

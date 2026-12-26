@@ -3,6 +3,7 @@ import { BadgeCheck, Clock, Lock, RefreshCw } from 'lucide-react';
 import { startAutoRefresh } from '../lib/autoRefresh';
 import { api, countriesForCurrency, CURRENCIES, currencyFlag, fiatDec, fmtAsset, fmtFiat, fmtPrice, parseUnits, when, type MarketAd, type Me, type MethodTag } from './lib';
 import { Avatar, Badge, Btn, Card, Empty, ErrorText, Field, Input, MethodTags, Modal, Notice, Num, Presence, Seg, Select, StatsLine, cx, useL } from './ui';
+import { dateLocale, regionName } from '../i18n';
 
 export interface MarketProps {
   me: Me | null;
@@ -12,7 +13,7 @@ export interface MarketProps {
 }
 
 export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const assets = me?.assets.length ? me.assets.map((a) => a.code) : ['USDT'];
   const [asset, setAsset] = useState(assets[0]);
@@ -71,7 +72,7 @@ export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) 
     if (!signedIn || !me?.profile || !me.countryOpen) return onNeedSetup();
     setTrade(ad);
   };
-  const actionLabel = side === 'buy' ? L(`Buy ${asset}`, `خرید ${asset}`) : L(`Sell ${asset}`, `فروش ${asset}`);
+  const actionLabel = side === 'buy' ? L('Buy {0}', 'خرید {0}', asset) : L('Sell {0}', 'فروش {0}', asset);
 
   return (
     <div>
@@ -105,7 +106,7 @@ export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) 
         <Select value={fiat} onChange={(e) => (setFiat(e.target.value), setMethod(''))} className="md:w-60">
           {CURRENCIES.map((c) => (
             <option key={c.code} value={c.code}>
-              {currencyFlag(c.code)} {c.code} · {fa ? c.nameFa : c.name}
+              {currencyFlag(c.code)} {c.code} · {regionName('currency', c)}
             </option>
           ))}
         </Select>
@@ -219,10 +220,7 @@ export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) 
 
       <p className="mt-4 flex items-start gap-2 text-xs leading-6 text-slate-500">
         <Lock className="mt-1 h-3.5 w-3.5 flex-none" />
-        {L(
-          'The seller’s crypto is locked in Sepex escrow for every order. Pay only to the seller’s own account shown in the order, and never trade outside the order chat.',
-          'کریپتوی فروشنده برای هر سفارش در امانت سیپیکس قفل است. پول را فقط به حساب خود فروشنده که در سفارش نشان داده می‌شود بفرستید و هرگز بیرون از چت سفارش معامله نکنید.',
-        )}
+        {L('The seller’s crypto is locked in Sepex escrow for every order. Pay only to the seller’s own account shown in the order, and never trade outside the order chat.', 'کریپتوی فروشنده برای هر سفارش در امانت سیپیکس قفل است. پول را فقط به حساب خود فروشنده که در سفارش نشان داده می‌شود بفرستید و هرگز بیرون از چت سفارش معامله نکنید.')}
       </p>
 
       {trade && <TradeDialog ad={trade} side={side} onClose={() => setTrade(null)} onDone={onOpenOrder} />}
@@ -288,7 +286,7 @@ function TradeDialog({ ad, side, onClose, onDone }: { ad: MarketAd; side: 'buy' 
   };
 
   return (
-    <Modal title={side === 'buy' ? L(`Buy ${ad.asset}`, `خرید ${ad.asset}`) : L(`Sell ${ad.asset}`, `فروش ${ad.asset}`)} onClose={onClose}>
+    <Modal title={side === 'buy' ? L('Buy {0}', 'خرید {0}', ad.asset) : L('Sell {0}', 'فروش {0}', ad.asset)} onClose={onClose}>
       <div className="flex items-center gap-2.5">
         <Avatar name={ad.advertiser.nickname} online={ad.advertiser.online} />
         <div>
@@ -357,22 +355,19 @@ function TradeDialog({ ad, side, onClose, onDone }: { ad: MarketAd; side: 'buy' 
       )}
       {side === 'sell' && (
         <Notice className="mt-3">
-          {L(
-            'Your crypto will be locked in escrow when you place the order. Release it only after you see the money in your own account.',
-            'با ثبت سفارش، کریپتوی شما در امانت قفل می‌شود. فقط وقتی آزاد کنید که پول را در حساب خودتان دیده‌اید.',
-          )}
+          {L('Your crypto will be locked in escrow when you place the order. Release it only after you see the money in your own account.', 'با ثبت سفارش، کریپتوی شما در امانت قفل می‌شود. فقط وقتی آزاد کنید که پول را در حساب خودتان دیده‌اید.')}
         </Notice>
       )}
       <ErrorText>{error}</ErrorText>
       <Btn kind={side === 'buy' ? 'primary' : 'danger'} className="mt-4 w-full py-3" disabled={!inRange} busy={busy} onClick={submit}>
-        {side === 'buy' ? L(`Buy ${ad.asset}`, `خرید ${ad.asset}`) : L(`Sell ${ad.asset}`, `فروش ${ad.asset}`)}
+        {side === 'buy' ? L('Buy {0}', 'خرید {0}', ad.asset) : L('Sell {0}', 'فروش {0}', ad.asset)}
       </Btn>
     </Modal>
   );
 }
 
 export function AdvertiserPage({ nickname }: { nickname: string }) {
-  const { L, fa } = useL();
+  const { L } = useL();
   const [a, setA] = useState<null | {
     nickname: string;
     country: string;
@@ -410,7 +405,7 @@ export function AdvertiserPage({ nickname }: { nickname: string }) {
               {a.nickname} {a.merchant && <Badge tone="yellow">{L('Verified merchant', 'تاجر تأییدشده')}</Badge>}
             </div>
             <div className="text-sm text-slate-400">
-              {L('Joined', 'عضویت')} {new Date(a.since).toLocaleDateString(fa ? 'fa-AF' : 'en-GB')} · <Presence online={a.online} lastSeen={a.lastSeen} />
+              {L('Joined', 'عضویت')} {new Date(a.since).toLocaleDateString(dateLocale('fa-AF', 'en-GB'))} · <Presence online={a.online} lastSeen={a.lastSeen} />
             </div>
           </div>
         </div>
@@ -433,7 +428,7 @@ export function AdvertiserPage({ nickname }: { nickname: string }) {
             </span>
             <div className="min-w-0 flex-1">
               <div className="text-xs text-slate-400">
-                {f.nickname ? `${f.nickname.slice(0, 2)}***` : L('Trader', 'معامله‌گر')} · {when(f.created_at, fa)}
+                {f.nickname ? `${f.nickname.slice(0, 2)}***` : L('Trader', 'معامله‌گر')} · {when(f.created_at)}
               </div>
               {f.comment && <div className="mt-0.5 text-slate-200">{f.comment}</div>}
             </div>

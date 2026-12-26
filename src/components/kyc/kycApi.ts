@@ -1,5 +1,6 @@
 import { auth } from '../../firebase';
 import world from '../../p2p/countries.json';
+import { dateLocale, regionName, trPair } from '../../i18n';
 
 export interface Country {
   code: string;
@@ -8,9 +9,9 @@ export interface Country {
   flag: string;
 }
 export const COUNTRIES = world.countries as Country[];
-export const countryLabel = (code: string | null | undefined, fa: boolean) => {
+export const countryLabel = (code: string | null | undefined, _fa?: boolean) => {
   const c = COUNTRIES.find((x) => x.code === code);
-  return c ? `${c.flag} ${fa ? c.nameFa : c.name}` : code || '';
+  return c ? `${c.flag} ${regionName('region', c)}` : code || '';
 };
 
 export type FileKind = 'id_front' | 'id_back' | 'selfie';
@@ -22,9 +23,9 @@ export const ID_TYPES: Array<{ id: string; fa: string; en: string }> = [
   { id: 'refugee_document', fa: 'مدرک پناهندگی یا مهاجرت', en: 'Refugee or asylum document' },
   { id: 'other', fa: 'مدرک رسمی دیگر', en: 'Another official document' },
 ];
-export const idTypeLabel = (id: string | null | undefined, fa: boolean) => {
+export const idTypeLabel = (id: string | null | undefined, _fa?: boolean) => {
   const t = ID_TYPES.find((x) => x.id === id);
-  return t ? (fa ? t.fa : t.en) : id || '';
+  return t ? (trPair(t)) : id || '';
 };
 
 export interface KycView {
@@ -102,5 +103,5 @@ export const latinDigits = (v: string) =>
   v.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
 
 /** 2027-03-01 as a readable date; UTC, so it never shows the day before. */
-export const dayLabel = (iso: string, fa: boolean) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString(fa ? 'fa-IR-u-ca-gregory' : 'en-GB', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+export const dayLabel = (iso: string, _fa?: boolean) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString(dateLocale('fa-IR-u-ca-gregory', 'en-GB'), { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });

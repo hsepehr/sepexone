@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, Download, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../../firebase';
-import { pick, TelegramIcon } from '../account/AccountBits';
+import { TelegramIcon } from '../account/AccountBits';
 import { Notice, PrimaryButton, Sheet } from '../portfolio/Sheet';
 import { CodeInput, isBackupCode, isCode, useSecurityText } from './SecondFactor';
+import { dateLocale, tr } from '../../i18n';
 
 interface SecurityView {
   available: boolean;
@@ -19,8 +20,7 @@ type Step = 'scan' | 'codes' | 'off' | 'renew';
 /** Second step for withdrawals and large sends: an authenticator app, or Telegram without one. */
 export function SecurityCard() {
   const { language, user } = useAuthBridge();
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => pick(language, f, e);
+  const L = tr;
   const explain = useSecurityText(language);
   const [view, setView] = useState<SecurityView | null>(null);
   const [step, setStep] = useState<Step | null>(null);
@@ -35,7 +35,7 @@ export function SecurityCard() {
 
   if (!view) return null;
   const { totp, telegram } = view;
-  const later = (iso: string) => (new Date(iso).getTime() > Date.now() ? new Date(iso).toLocaleString(fa ? 'fa-IR' : 'en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : '');
+  const later = (iso: string) => (new Date(iso).getTime() > Date.now() ? new Date(iso).toLocaleString(dateLocale('fa-IR', 'en-GB'), { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : '');
   const wait = totp && later(totp.readyAt);
   const limit = view.limitUsd ? `$${view.limitUsd}` : '';
 
@@ -59,8 +59,8 @@ export function SecurityCard() {
           <p className="text-xs leading-5 text-slate-400">
             {L('برای هر برداشت، ترانسفر، آزاد کردن سفارش P2P و وصل کردن والت تازه، کد Google Authenticator لازم است.', 'Every withdrawal, transfer, P2P release and new wallet needs a code from your authenticator app.')}
           </p>
-          {wait && <p className="text-xs leading-5 text-amber-200">{L(`برای مبلغ بزرگ از ${wait} کار می‌کند (۲۴ ساعت بعد از روشن شدن).`, `It works for large amounts from ${wait} (24 hours after you turned it on).`)}</p>}
-          {totp.backupCodesLeft <= 3 && <p className="text-xs leading-5 text-amber-200">{L(`فقط ${totp.backupCodesLeft.toLocaleString('fa-IR')} کد پشتیبان مانده است. کدهای تازه بگیرید.`, `Only ${totp.backupCodesLeft} backup codes are left. Get new ones.`)}</p>}
+          {wait && <p className="text-xs leading-5 text-amber-200">{L('برای مبلغ بزرگ از {0} کار می‌کند (۲۴ ساعت بعد از روشن شدن).', 'It works for large amounts from {0} (24 hours after you turned it on).', wait)}</p>}
+          {totp.backupCodesLeft <= 3 && <p className="text-xs leading-5 text-amber-200">{L('فقط {1} کد پشتیبان مانده است. کدهای تازه بگیرید.', 'Only {0} backup codes are left. Get new ones.', totp.backupCodesLeft, totp.backupCodesLeft.toLocaleString('fa-IR'))}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setStep('renew')} className="min-h-10 rounded-xl bg-slate-800 px-4 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer">
               {L('کدهای پشتیبان تازه', 'New backup codes')}
@@ -74,17 +74,14 @@ export function SecurityCard() {
         <>
           <p className="text-xs leading-5 text-slate-400">
             {limit
-              ? L(
-                  `با Google Authenticator، اگر کسی وارد حساب شما شود هم بدون گوشی شما برداشت نمی‌تواند. برای برداشت و ارسال بیش از ${limit} در ۲۴ ساعت، این کد یا تأیید در تلگرام لازم است.`,
-                  `With an authenticator app, someone who gets into your account still cannot withdraw without your phone. Sending more than ${limit} in 24 hours needs this code or a confirmation in Telegram.`,
-                )
+              ? L('با Google Authenticator، اگر کسی وارد حساب شما شود هم بدون گوشی شما برداشت نمی‌تواند. برای برداشت و ارسال بیش از {0} در ۲۴ ساعت، این کد یا تأیید در تلگرام لازم است.', 'With an authenticator app, someone who gets into your account still cannot withdraw without your phone. Sending more than {0} in 24 hours needs this code or a confirmation in Telegram.', limit)
               : L('با Google Authenticator، اگر کسی وارد حساب شما شود هم بدون گوشی شما برداشت نمی‌تواند.', 'With an authenticator app, someone who gets into your account still cannot withdraw without your phone.')}
           </p>
           {telegram && (
             <p className="flex items-center gap-1.5 text-xs text-slate-300">
               <TelegramIcon className="h-4 w-4 shrink-0" />
               {later(telegram.readyAt)
-                ? L(`تأیید در تلگرام از ${later(telegram.readyAt)} کار می‌کند.`, `Confirming in Telegram works from ${later(telegram.readyAt)}.`)
+                ? L('تأیید در تلگرام از {0} کار می‌کند.', 'Confirming in Telegram works from {0}.', later(telegram.readyAt))
                 : L('تا آن وقت، مبلغ بزرگ را در تلگرام تأیید می‌کنید.', 'Until then, you confirm large amounts in Telegram.')}
             </p>
           )}
@@ -113,7 +110,7 @@ export function SecurityCard() {
 
 function SecuritySheet({ first, onClose }: { first: Step; onClose: () => void }) {
   const { language } = useAuthBridge();
-  const L = (f: string, e: string) => pick(language, f, e);
+  const L = tr;
   const explain = useSecurityText(language);
   const [step, setStep] = useState<Step>(first);
   const [setup, setSetup] = useState<{ secret: string; uri: string; qr: string } | null>(null);
@@ -180,10 +177,7 @@ function SecuritySheet({ first, onClose }: { first: Step; onClose: () => void })
       {step === 'codes' ? (
         <div className="space-y-4">
           <Notice kind="warn">
-            {L(
-              'این کدها فقط همین یک بار نشان داده می‌شود. اگر گوشی شما گم شود، با یکی از این‌ها برداشت می‌کنید. هر کد یک بار کار می‌کند. آن‌ها را جایی غیر از همین گوشی نگه دارید و به هیچ‌کس، حتی پشتیبانی، ندهید.',
-              'These codes are shown only this once. If you lose your phone, you can use one instead of the 6-digit code. Each works once. Keep them somewhere other than this phone, and never give them to anyone, not even support.',
-            )}
+            {L('این کدها فقط همین یک بار نشان داده می‌شود. اگر گوشی شما گم شود، با یکی از این‌ها برداشت می‌کنید. هر کد یک بار کار می‌کند. آن‌ها را جایی غیر از همین گوشی نگه دارید و به هیچ‌کس، حتی پشتیبانی، ندهید.', 'These codes are shown only this once. If you lose your phone, you can use one instead of the 6-digit code. Each works once. Keep them somewhere other than this phone, and never give them to anyone, not even support.')}
           </Notice>
           <ul dir="ltr" className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-800 bg-[#0B0F19] p-4 text-center font-mono-num text-sm text-white">
             {codes.map((c) => (

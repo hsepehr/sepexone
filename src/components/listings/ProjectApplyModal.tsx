@@ -2,20 +2,80 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, ShieldAlert, X } from 'lucide-react';
 import { authedPost } from '../../firebase';
 import { checkText, fmtUsd, shortAddr, type CheckResult } from './labels';
+import { textDir, trTable } from '../../i18n';
 
 const input =
   'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500 placeholder:text-slate-500';
 const label = 'block text-xs text-slate-400 mb-1';
 
+const TEXT = {
+  fa: {
+    title: 'ثبت پروژه و لیست در Sepex',
+    intro:
+      'اول در STON.fi از والت خودتان یک استخر (توکن شما / USDT یا GRAM) بسازید تا قیمت زنده داشته باشد. مقدار نقدینگی به انتخاب خودتان است. بعد این فرم را پر کنید.',
+    openSton: 'ساخت استخر در STON.fi',
+    token: 'آدرس قرارداد توکن (Jetton master)',
+    pool: 'آدرس استخر STON.fi (اختیاری؛ اگر خالی باشد پرنقدینگی‌ترین استخر انتخاب می‌شود)',
+    check: 'بررسی توکن',
+    website: 'وب‌سایت',
+    telegram: 'تلگرام (@name)',
+    twitter: 'X / توییتر',
+    description: 'معرفی کوتاه پروژه',
+    contact: 'راه تماس با شما (ایمیل یا تلگرام، فقط برای ادمین)',
+    fee: (amount: string, asset: string) => `هزینه لیست: ${amount} ${asset}. هنگام تأیید از موجودی صرافی شما کم می‌شود.`,
+    free: 'لیست شدن رایگان است.',
+    next:
+      'پس از تأیید، توکن و بازار اسپات انتخابی شما (TOKEN/GRAM یا TOKEN/USDT) با قیمت زنده STON.fi ساخته می‌شود. برای باز شدن بازار باید نقدینگی (توکن و GRAM یا USDT) در صرافی بگذارید.',
+    pair: 'جفت بازار در اسپات',
+    pairHint: 'بیشتر توکن‌های TON با GRAM نقدینگی دارند. اگر استخر شما با USDT است، USDT را انتخاب کنید.',
+    submit: 'ارسال درخواست',
+    doneTitle: 'درخواست شما ثبت شد.',
+    doneText: 'وضعیت آن را در «درخواست‌های من» همین صفحه می‌بینید.',
+    close: 'بستن',
+    price: 'قیمت',
+    liquidity: 'نقدینگی استخر',
+    passed: 'توکن بررسی‌ها را گذراند.',
+    failed: 'این توکن فعلاً قابل ثبت نیست:',
+    warnings: 'هشدارها (مانع ثبت نیستند):',
+  },
+  en: {
+    title: 'Register your project on Sepex',
+    intro:
+      'First create a pool (your token / USDT or GRAM) on STON.fi from your own wallet so it has a live price. How much liquidity is your choice. Then fill in this form.',
+    openSton: 'Create a pool on STON.fi',
+    token: 'Token contract address (jetton master)',
+    pool: 'STON.fi pool address (optional; the most liquid pool is used when empty)',
+    check: 'Check token',
+    website: 'Website',
+    telegram: 'Telegram (@name)',
+    twitter: 'X / Twitter',
+    description: 'Short project description',
+    contact: 'How to reach you (email or Telegram, admin only)',
+    fee: (amount: string, asset: string) => `Listing fee: ${amount} ${asset}, taken from your exchange balance on approval.`,
+    free: 'Listing is free.',
+    next:
+      'After approval the token and the spot market you chose (TOKEN/GRAM or TOKEN/USDT) are created, priced live from STON.fi. The market opens once you put liquidity (token and GRAM or USDT) on the exchange.',
+    pair: 'Spot market pair',
+    pairHint: 'Most TON tokens have their liquidity against GRAM. Pick USDT if your pool is against USDT.',
+    submit: 'Send application',
+    doneTitle: 'Your application was sent.',
+    doneText: 'Follow its status under “My applications” on this page.',
+    close: 'Close',
+    price: 'Price',
+    liquidity: 'Pool liquidity',
+    passed: 'The token passed the checks.',
+    failed: 'This token cannot be registered right now:',
+    warnings: 'Warnings (they do not block the application):',
+  },
+};
+
 /** "Register your project": check the token, then send the application. */
 export function ProjectApplyModal({
-  fa,
   defaultFee,
   feeAsset,
   onClose,
   onSubmitted,
 }: {
-  fa: boolean;
   defaultFee: string;
   feeAsset: string;
   onClose: () => void;
@@ -84,75 +144,13 @@ export function ProjectApplyModal({
     }
   };
 
-  const T = fa
-    ? {
-        title: 'ثبت پروژه و لیست در Sepex',
-        intro:
-          'اول در STON.fi از والت خودتان یک استخر (توکن شما / USDT یا GRAM) بسازید تا قیمت زنده داشته باشد. مقدار نقدینگی به انتخاب خودتان است. بعد این فرم را پر کنید.',
-        openSton: 'ساخت استخر در STON.fi',
-        token: 'آدرس قرارداد توکن (Jetton master)',
-        pool: 'آدرس استخر STON.fi (اختیاری؛ اگر خالی باشد پرنقدینگی‌ترین استخر انتخاب می‌شود)',
-        check: 'بررسی توکن',
-        website: 'وب‌سایت',
-        telegram: 'تلگرام (@name)',
-        twitter: 'X / توییتر',
-        description: 'معرفی کوتاه پروژه',
-        contact: 'راه تماس با شما (ایمیل یا تلگرام، فقط برای ادمین)',
-        fee:
-          Number(defaultFee) > 0
-            ? `هزینه لیست: ${defaultFee} ${feeAsset}. هنگام تأیید از موجودی صرافی شما کم می‌شود.`
-            : 'لیست شدن رایگان است.',
-        next:
-          'پس از تأیید، توکن و بازار اسپات انتخابی شما (TOKEN/GRAM یا TOKEN/USDT) با قیمت زنده STON.fi ساخته می‌شود. برای باز شدن بازار باید نقدینگی (توکن و GRAM یا USDT) در صرافی بگذارید.',
-        pair: 'جفت بازار در اسپات',
-        pairHint: 'بیشتر توکن‌های TON با GRAM نقدینگی دارند. اگر استخر شما با USDT است، USDT را انتخاب کنید.',
-        submit: 'ارسال درخواست',
-        doneTitle: 'درخواست شما ثبت شد.',
-        doneText: 'وضعیت آن را در «درخواست‌های من» همین صفحه می‌بینید.',
-        close: 'بستن',
-        price: 'قیمت',
-        liquidity: 'نقدینگی استخر',
-        passed: 'توکن بررسی‌ها را گذراند.',
-        failed: 'این توکن فعلاً قابل ثبت نیست:',
-        warnings: 'هشدارها (مانع ثبت نیستند):',
-      }
-    : {
-        title: 'Register your project on Sepex',
-        intro:
-          'First create a pool (your token / USDT or GRAM) on STON.fi from your own wallet so it has a live price. How much liquidity is your choice. Then fill in this form.',
-        openSton: 'Create a pool on STON.fi',
-        token: 'Token contract address (jetton master)',
-        pool: 'STON.fi pool address (optional; the most liquid pool is used when empty)',
-        check: 'Check token',
-        website: 'Website',
-        telegram: 'Telegram (@name)',
-        twitter: 'X / Twitter',
-        description: 'Short project description',
-        contact: 'How to reach you (email or Telegram, admin only)',
-        fee:
-          Number(defaultFee) > 0
-            ? `Listing fee: ${defaultFee} ${feeAsset}, taken from your exchange balance on approval.`
-            : 'Listing is free.',
-        next:
-          'After approval the token and the spot market you chose (TOKEN/GRAM or TOKEN/USDT) are created, priced live from STON.fi. The market opens once you put liquidity (token and GRAM or USDT) on the exchange.',
-        pair: 'Spot market pair',
-        pairHint: 'Most TON tokens have their liquidity against GRAM. Pick USDT if your pool is against USDT.',
-        submit: 'Send application',
-        doneTitle: 'Your application was sent.',
-        doneText: 'Follow its status under “My applications” on this page.',
-        close: 'Close',
-        price: 'Price',
-        liquidity: 'Pool liquidity',
-        passed: 'The token passed the checks.',
-        failed: 'This token cannot be registered right now:',
-        warnings: 'Warnings (they do not block the application):',
-      };
+  const T = trTable(TEXT);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
       <form
         onSubmit={submit}
-        dir={fa ? 'rtl' : 'ltr'}
+        dir={textDir()}
         className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-[#111827] border border-slate-800 rounded-t-2xl sm:rounded-xl p-5 space-y-4"
       >
         <div className="flex items-center justify-between gap-3">
@@ -235,7 +233,7 @@ export function ProjectApplyModal({
                     </p>
                     <ul className="list-disc ps-5 text-rose-200 space-y-0.5">
                       {check.blockers.map((b) => (
-                        <li key={b}>{checkText(b, fa)}</li>
+                        <li key={b}>{checkText(b)}</li>
                       ))}
                     </ul>
                   </div>
@@ -247,7 +245,7 @@ export function ProjectApplyModal({
                     </p>
                     <ul className="list-disc ps-5 text-amber-100 space-y-0.5">
                       {check.warnings.map((w) => (
-                        <li key={w}>{checkText(w, fa)}</li>
+                        <li key={w}>{checkText(w)}</li>
                       ))}
                     </ul>
                   </div>
@@ -307,7 +305,7 @@ export function ProjectApplyModal({
                   <input className={input} maxLength={200} value={contact} onChange={(e) => setContact(e.target.value)} />
                 </div>
                 <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 text-xs leading-6 text-slate-300 space-y-1">
-                  <p className="font-semibold text-white">{T.fee}</p>
+                  <p className="font-semibold text-white">{Number(defaultFee) > 0 ? T.fee(defaultFee, feeAsset) : T.free}</p>
                   <p>{T.next}</p>
                 </div>
               </>

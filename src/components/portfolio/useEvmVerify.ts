@@ -5,6 +5,7 @@ import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet } from '../../firebase';
 import { securePost } from '../security/SecondFactor';
 import { openEvmWalletModal } from '../../providers/Web3Provider';
+import { tr } from '../../i18n';
 
 export const BSC_CHAIN_ID = 56;
 
@@ -14,7 +15,6 @@ export const BSC_CHAIN_ID = 56;
  */
 export function useEvmVerify(wallets: Array<{ raw: string; chain?: string }>, onVerified: () => void) {
   const { language } = useAuthBridge();
-  const fa = language === 'fa';
   const { address, chainId } = useAccount();
   const { connectAsync, connectors } = useConnect();
   const { signMessageAsync } = useSignMessage();
@@ -33,9 +33,9 @@ export function useEvmVerify(wallets: Array<{ raw: string; chain?: string }>, on
   const connect = useCallback(async () => {
     if (openEvmWalletModal()) return;
     const injected = connectors.find((c) => c.type === 'injected') || connectors[0];
-    if (!injected) throw new Error(fa ? 'کیف پول EVM پیدا نشد (MetaMask، Trust یا Binance Wallet).' : 'No EVM wallet found (MetaMask, Trust or Binance Wallet).');
+    if (!injected) throw new Error(tr('کیف پول EVM پیدا نشد (MetaMask، Trust یا Binance Wallet).', 'No EVM wallet found (MetaMask, Trust or Binance Wallet).'));
     await connectAsync({ connector: injected, chainId: BSC_CHAIN_ID });
-  }, [connectors, connectAsync, fa]);
+  }, [connectors, connectAsync, language]);
 
   const verifyWallet = useCallback(async () => {
     setVerifyMsg(null);
@@ -52,7 +52,7 @@ export function useEvmVerify(wallets: Array<{ raw: string; chain?: string }>, on
       if (!r.ok) throw new Error(r.data.error || 'Wallet verification failed');
       setVerifyMsg({
         kind: 'ok',
-        text: fa ? `کیف پول ${r.data.address} با امضا تأیید شد.` : `Wallet ${r.data.address} verified by signature.`,
+        text: tr('کیف پول {0} با امضا تأیید شد.', 'Wallet {0} verified by signature.', r.data.address),
       });
       onVerified();
     } catch (err) {
@@ -60,7 +60,7 @@ export function useEvmVerify(wallets: Array<{ raw: string; chain?: string }>, on
     } finally {
       setVerifying(false);
     }
-  }, [address, connect, signMessageAsync, onVerified, fa]);
+  }, [address, connect, signMessageAsync, onVerified, language]);
 
   /** Sends a deposit on BSC from the connected wallet; returns the tx hash. `amount` is in on-chain units. */
   const sendDeposit = useCallback(

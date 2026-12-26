@@ -7,6 +7,7 @@ import type { CustomPool } from '../types/exchange';
 import { fmtUsd, shortAddr } from './listings/labels';
 import { LiquidityModal } from './listings/LiquidityModal';
 import { ProjectApplyModal } from './listings/ProjectApplyModal';
+import { tr, trPair } from '../i18n';
 
 /** An approved project (GET /api/listings). */
 interface ListedProject {
@@ -52,7 +53,6 @@ interface ProjectOverview {
 export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => void } = {}) {
   const { language, customPools, user, setAuthModalOpen } = useAuthBridge();
   const labels = t(language).pools;
-  const fa = language === 'fa';
 
   const [projects, setProjects] = useState<ListedProject[]>([]);
   const [mine, setMine] = useState<MyApplication[]>([]);
@@ -127,9 +127,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
       'noopener,noreferrer',
     );
     setLpStatus(
-      language === 'fa'
-        ? 'صفحه افزودن نقدینگی در برگه جدید باز شد.'
-        : 'The add-liquidity page opened in a new tab.',
+      tr('صفحه افزودن نقدینگی در برگه جدید باز شد.', 'The add-liquidity page opened in a new tab.'),
     );
   };
 
@@ -149,14 +147,13 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
           className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
         >
           <Rocket className="w-4 h-4" />
-          {fa ? 'ثبت پروژه / لیست توکن' : 'Register your project'}
+          {tr('ثبت پروژه / لیست توکن', 'Register your project')}
         </button>
         </div>
       </div>
 
       {mine.length > 0 && (
         <MyApplications
-          fa={fa}
           items={mine}
           liquidity={liquidity}
           onCancel={cancelApplication}
@@ -170,7 +167,6 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
             <ProjectCard
               key={p.id}
               p={p}
-              fa={fa}
               overview={overview[p.id]}
               onTrade={onNavigate ? () => onNavigate('spot') : undefined}
             />
@@ -183,9 +179,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
           <div className="bg-[#111827] border border-slate-800 rounded-xl p-8 text-center space-y-3">
             <Layers className="w-8 h-8 text-slate-500 mx-auto" />
             <p className="text-sm text-slate-300">
-              {fa
-                ? 'هنوز پروژه‌ای لیست نشده است.'
-                : 'No projects listed yet.'}
+              {tr('هنوز پروژه‌ای لیست نشده است.', 'No projects listed yet.')}
             </p>
             <button
               type="button"
@@ -193,7 +187,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
             >
               <Rocket className="w-4 h-4" />
-              {fa ? 'ثبت پروژه / لیست توکن' : 'Register your project'}
+              {tr('ثبت پروژه / لیست توکن', 'Register your project')}
             </button>
           </div>
           )
@@ -252,7 +246,6 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
 
       {applyOpen && (
         <ProjectApplyModal
-          fa={fa}
           defaultFee={feeInfo.defaultFee}
           feeAsset={feeInfo.feeAsset}
           onClose={() => setApplyOpen(false)}
@@ -261,7 +254,6 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
       )}
       {liqModal && (
         <LiquidityModal
-          fa={fa}
           listingId={liqModal.id}
           owner={liqModal.owner}
           onClose={() => {
@@ -309,17 +301,11 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
   );
 }
 
-const STATUS_FA: Record<MyApplication['status'], string> = {
-  pending: 'در انتظار بررسی',
-  approved: 'تأیید شد',
-  rejected: 'رد شد',
-  cancelled: 'لغو شد',
-};
-const STATUS_EN: Record<MyApplication['status'], string> = {
-  pending: 'Waiting for review',
-  approved: 'Approved',
-  rejected: 'Rejected',
-  cancelled: 'Cancelled',
+const STATUS: Record<MyApplication['status'], { fa: string; en: string }> = {
+  pending: { fa: 'در انتظار بررسی', en: 'Waiting for review' },
+  approved: { fa: 'تأیید شد', en: 'Approved' },
+  rejected: { fa: 'رد شد', en: 'Rejected' },
+  cancelled: { fa: 'لغو شد', en: 'Cancelled' },
 };
 const STATUS_CLS: Record<MyApplication['status'], string> = {
   pending: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
@@ -360,12 +346,10 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
 
 function ProjectCard({
   p,
-  fa,
   overview,
   onTrade,
 }: {
   p: ListedProject;
-  fa: boolean;
   overview?: ProjectOverview;
   onTrade?: () => void;
 }) {
@@ -385,7 +369,7 @@ function ProjectCard({
                 open ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300' : 'border-slate-600 bg-slate-800 text-slate-300'
               }`}
             >
-              {open ? (fa ? 'بازار باز است' : 'Market open') : fa ? 'به‌زودی در اسپات' : 'Spot soon'}
+              {open ? (tr('بازار باز است', 'Market open')) : tr('به‌زودی در اسپات', 'Spot soon')}
             </span>
           </div>
           <p className="text-xs text-slate-400 truncate">{p.name}</p>
@@ -407,15 +391,15 @@ function ProjectCard({
       {p.description && <p className="text-xs leading-6 text-slate-300 line-clamp-4 whitespace-pre-line">{p.description}</p>}
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 pt-3 border-t border-slate-800">
-        <Stat label={fa ? 'ارزش بازار' : 'Market cap'} value={compact(overview?.marketCapUsd, true)} />
-        <Stat label={fa ? 'حجم ۲۴ ساعته' : '24h volume'} value={compact(overview?.volume24hUsd, true)} />
-        <Stat label={fa ? 'عرضه کل' : 'Total supply'} value={overview?.totalSupply != null ? `${compact(overview.totalSupply)} ${p.symbol}` : '—'} />
-        <Stat label={fa ? 'نقدینگی' : 'Liquidity'} value={compact(overview?.reserveUsd, true)} tone="text-emerald-300" />
+        <Stat label={tr('ارزش بازار', 'Market cap')} value={compact(overview?.marketCapUsd, true)} />
+        <Stat label={tr('حجم ۲۴ ساعته', '24h volume')} value={compact(overview?.volume24hUsd, true)} />
+        <Stat label={tr('عرضه کل', 'Total supply')} value={overview?.totalSupply != null ? `${compact(overview.totalSupply)} ${p.symbol}` : '—'} />
+        <Stat label={tr('نقدینگی', 'Liquidity')} value={compact(overview?.reserveUsd, true)} tone="text-emerald-300" />
       </div>
 
       {overview && overview.reserve.length > 0 && (
         <div className="pt-3 border-t border-slate-800 space-y-2">
-          <div className="text-[11px] text-slate-400">{fa ? 'ذخیره نقدینگی' : 'Liquidity reserve'}</div>
+          <div className="text-[11px] text-slate-400">{tr('ذخیره نقدینگی', 'Liquidity reserve')}</div>
           {overview.reserve.map((r) => (
             <div key={r.asset} className="flex items-center justify-between gap-3 text-xs">
               <span className="font-semibold text-slate-100">{r.asset}</span>
@@ -429,7 +413,7 @@ function ProjectCard({
       )}
 
       <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-800 text-xs">
-        <span className="text-slate-400">{fa ? 'قرارداد' : 'Contract'}</span>
+        <span className="text-slate-400">{tr('قرارداد', 'Contract')}</span>
         <a
           href={`https://tonscan.org/jetton/${p.tokenAddress}`}
           target="_blank"
@@ -445,7 +429,7 @@ function ProjectCard({
         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
           {p.website && (
             <a href={p.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-white">
-              <Globe className="w-3.5 h-3.5" /> {fa ? 'سایت' : 'Website'}
+              <Globe className="w-3.5 h-3.5" /> {tr('سایت', 'Website')}
             </a>
           )}
           {p.telegram && (
@@ -468,7 +452,7 @@ function ProjectCard({
           className="mt-auto w-full flex items-center justify-center gap-1.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
         >
           <ArrowRightLeft className="w-4 h-4" />
-          {fa ? `معامله ${p.symbol}` : `Trade ${p.symbol}`}
+          {tr('معامله {0}', 'Trade {0}', p.symbol)}
         </button>
       )}
     </div>
@@ -476,13 +460,11 @@ function ProjectCard({
 }
 
 function MyApplications({
-  fa,
   items,
   liquidity,
   onCancel,
   onManage,
 }: {
-  fa: boolean;
   items: MyApplication[];
   liquidity: Record<string, string>;
   onCancel: (id: string) => void;
@@ -490,7 +472,7 @@ function MyApplications({
 }) {
   return (
     <div className="bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-3">
-      <h2 className="text-sm font-semibold text-white">{fa ? 'درخواست‌های من' : 'My applications'}</h2>
+      <h2 className="text-sm font-semibold text-white">{tr('درخواست‌های من', 'My applications')}</h2>
       <div className="divide-y divide-slate-800">
         {items.map((a) => (
           <div key={a.id} className="py-3 flex flex-wrap items-center gap-3 text-xs">
@@ -501,24 +483,18 @@ function MyApplications({
               </div>
               <div className="text-slate-400">
                 {Number(a.fee) > 0
-                  ? fa
-                    ? `هزینه لیست: ${a.fee} ${a.feeAsset} (هنگام تأیید از موجودی شما کم می‌شود)`
-                    : `Listing fee: ${a.fee} ${a.feeAsset} (taken from your balance on approval)`
-                  : fa
-                    ? 'لیست رایگان'
-                    : 'Free listing'}
+                  ? tr('هزینه لیست: {0} {1} (هنگام تأیید از موجودی شما کم می‌شود)', 'Listing fee: {0} {1} (taken from your balance on approval)', a.fee, a.feeAsset)
+                  : tr('لیست رایگان', 'Free listing')}
               </div>
-              {a.reviewNote && <div className="text-slate-300 mt-0.5">{fa ? 'یادداشت ادمین: ' : 'Admin note: '}{a.reviewNote}</div>}
+              {a.reviewNote && <div className="text-slate-300 mt-0.5">{tr('یادداشت ادمین: ', 'Admin note: ')}{a.reviewNote}</div>}
               {a.status === 'approved' && a.market && a.marketStatus !== 'active' && !liquidity[a.id] && (
                 <div className="text-sky-300 mt-0.5">
-                  {fa
-                    ? `بازار ${a.market} ساخته شد. برای باز شدن، توکن و ${a.market.split('/')[1] || 'USDT'} نقدینگی را در صرافی بگذارید و با ادمین هماهنگ کنید.`
-                    : `Market ${a.market} was created. To open it, put token and ${a.market.split('/')[1] || 'USDT'} liquidity on the exchange and contact the admin.`}
+                  {tr('بازار {0} ساخته شد. برای باز شدن، توکن و {1} نقدینگی را در صرافی بگذارید و با ادمین هماهنگ کنید.', 'Market {0} was created. To open it, put token and {1} liquidity on the exchange and contact the admin.', a.market, a.market.split('/')[1] || 'USDT')}
                 </div>
               )}
             </div>
             <span className={`rounded-full border px-2 py-0.5 font-semibold ${STATUS_CLS[a.status]}`}>
-              {(fa ? STATUS_FA : STATUS_EN)[a.status]}
+              {trPair(STATUS[a.status])}
             </span>
             {liquidity[a.id] && (
               <button
@@ -527,12 +503,12 @@ function MyApplications({
                 className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 font-semibold text-white cursor-pointer"
               >
                 <Wallet className="w-3.5 h-3.5" />
-                {fa ? 'مدیریت نقدینگی' : 'Manage liquidity'}
+                {tr('مدیریت نقدینگی', 'Manage liquidity')}
               </button>
             )}
             {a.status === 'pending' && (
               <button type="button" onClick={() => onCancel(a.id)} className="text-slate-400 hover:text-rose-300 cursor-pointer">
-                {fa ? 'لغو' : 'Cancel'}
+                {tr('لغو', 'Cancel')}
               </button>
             )}
           </div>

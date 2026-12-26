@@ -16,6 +16,7 @@ import {
   Gift,
   X,
 } from 'lucide-react';
+import { LanguageMenu } from './LanguageMenu';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
 
@@ -38,13 +39,14 @@ import { Avatar, shortAddr } from './account/AccountBits';
 import type { NavSection } from '../types/exchange';
 import { auth } from '../firebase';
 import { useAlerts } from '../p2p/alertsCore';
+import { tr } from '../i18n';
 
 /** Unread P2P alerts on the exchange too (only for people who use P2P; one small request a minute). */
-function useP2PUnread(fa: boolean) {
+function useP2PUnread() {
   const [signedIn, setSignedIn] = useState(Boolean(auth.currentUser));
   useEffect(() => auth.onAuthStateChanged((u) => setSignedIn(Boolean(u))), []);
   const trader = typeof localStorage !== 'undefined' && localStorage.getItem('p2p_trader') === '1';
-  const { alerts } = useAlerts({ enabled: signedIn && trader, everyMs: 60_000, fa, openOrder: (id) => (window.location.href = `/p2p#/order/${id}`) });
+  const { alerts } = useAlerts({ enabled: signedIn && trader, everyMs: 60_000, openOrder: (id) => (window.location.href = `/p2p#/order/${id}`) });
   return alerts?.unread || 0;
 }
 
@@ -116,11 +118,11 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
   } = useAuthBridge();
   const labels = t(language);
   const futures = activeSection === 'futures';
-  const p2pUnread = useP2PUnread(language === 'fa');
+  const p2pUnread = useP2PUnread();
   // admins keep the link while it is off, to test it before opening it
   const showP2P = useP2POn() || isAdmin;
 
-  const L = (fa: string, en: string) => (language === 'fa' ? fa : en);
+  const L = tr;
   const [openMenu, setOpenMenu] = useState<MenuGroup | null>(null);
   const desktopNavRef = useRef<HTMLElement>(null);
 
@@ -245,13 +247,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
               Language Switch + Primary Connect / Account Settings */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
             <div id={HEADER_SLOT_ID} className="md:hidden flex items-center empty:hidden" />
-            <button
-              type="button"
-              onClick={() => setLanguage(language === 'fa' ? 'en' : 'fa')}
-              className="px-2.5 py-2 min-h-[36px] text-xs font-medium text-slate-300 hover:text-white bg-slate-900 border border-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {language === 'fa' ? 'EN' : 'فا'}
-            </button>
+            <LanguageMenu language={language} onChange={setLanguage} />
 
             {accountKind === 'member' ? (
               <button
@@ -279,7 +275,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
                     {guestWallet}
                   </span>
                 ) : (
-                  <span>{language === 'fa' ? 'ورود / اتصال' : 'Sign in'}</span>
+                  <span>{tr('ورود / اتصال', 'Sign in')}</span>
                 )}
               </button>
             )}
@@ -339,7 +335,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
 
       {/* Fixed Mobile Bottom Navigation (sibling outside <header> so backdrop-filter never traps fixed positioning) */}
       <nav
-        aria-label="Mobile Navigation"
+        aria-label={L('منوی اصلی', 'Main menu')}
         data-mobile-nav
         className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-slate-800 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid ${
           isAdmin ? 'grid-cols-5' : showP2P ? 'grid-cols-4' : 'grid-cols-3'

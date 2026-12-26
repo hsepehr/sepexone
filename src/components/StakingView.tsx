@@ -22,6 +22,7 @@ import { TokenIcon } from './swap/TokenIcon';
 import { guessLogo } from './swap/tokens';
 import { DetailRows } from './portfolio/AssetChips';
 import { Notice, PrimaryButton, Segmented } from './portfolio/Sheet';
+import { tr } from '../i18n';
 
 const DEFAULT_PAISA_MASTER = 'EQAu7zBy4Th0fZ5qe8jRZhFn0bh_XV1CFEdUQqEhUfwKy9LY';
 
@@ -281,39 +282,31 @@ export function StakingView() {
     }
     if (!treasuryAddress) {
       setVaultError(
-        language === 'fa'
-          ? 'آدرس خزانه (Treasury Address) هنوز توسط ادمین تنظیم نشده است.'
-          : 'Treasury Address has not been configured by the admin yet.',
+        tr('آدرس خزانه (Treasury Address) هنوز توسط ادمین تنظیم نشده است.', 'Treasury Address has not been configured by the admin yet.'),
       );
       return;
     }
     if (!activePlan) {
       setVaultError(
-        language === 'fa'
-          ? 'هیچ پلن استیکینگ فعالی تعریف نشده است. ادمین باید پلن‌ها را ثبت کند.'
-          : 'No active staking plan available yet.',
+        tr('هیچ پلن استیکینگ فعالی تعریف نشده است. ادمین باید پلن‌ها را ثبت کند.', 'No active staking plan available yet.'),
       );
       return;
     }
 
     const amountNum = Number(stakeAmount);
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
-      setVaultError(language === 'fa' ? 'مقدار معتبر وارد کنید.' : 'Enter a valid stake amount.');
+      setVaultError(tr('مقدار معتبر وارد کنید.', 'Enter a valid stake amount.'));
       return;
     }
     if (amountNum < activePlan.minStake) {
       setVaultError(
-        language === 'fa'
-          ? `حداقل مقدار برای این پلن ${activePlan.minStake} PAISA است.`
-          : `Minimum stake for ${activePlan.label} is ${activePlan.minStake} PAISA.`,
+        tr('حداقل مقدار برای این پلن {1} PAISA است.', 'Minimum stake for {0} is {1} PAISA.', activePlan.label, activePlan.minStake),
       );
       return;
     }
     if (paisaWalletBal > 0 && amountNum > paisaWalletBal) {
       setVaultError(
-        language === 'fa'
-          ? `موجودی PAISA کیف پول کافی نیست (موجودی: ${fmtNum(paisaWalletBal)} PAISA).`
-          : `Insufficient PAISA wallet balance (${fmtNum(paisaWalletBal)} PAISA).`,
+        tr('موجودی PAISA کیف پول کافی نیست (موجودی: {0} PAISA).', 'Insufficient PAISA wallet balance ({0} PAISA).', fmtNum(paisaWalletBal)),
       );
       return;
     }
@@ -321,9 +314,7 @@ export function StakingView() {
     setVaultSubmitting(true);
     try {
       setVaultStepMsg(
-        language === 'fa'
-          ? '۱/۳ در حال ساخت تراکنش استاندارد Jetton Transfer (TEP-74)...'
-          : '1/3 Building TEP-74 Jetton transfer payload...',
+        tr('۱/۳ در حال ساخت تراکنش استاندارد Jetton Transfer (TEP-74)...', '1/3 Building TEP-74 Jetton transfer payload...'),
       );
       const intentRes = await authedPost<{
         intentId?: string;
@@ -340,9 +331,7 @@ export function StakingView() {
       }
 
       setVaultStepMsg(
-        language === 'fa'
-          ? '۲/۳ لطفاً انتقال PAISA به خزانه را در کیف پول TON امضا کنید...'
-          : '2/3 Confirm the PAISA transfer to Treasury in your TON wallet...',
+        tr('۲/۳ لطفاً انتقال PAISA به خزانه را در کیف پول TON امضا کنید...', '2/3 Confirm the PAISA transfer to Treasury in your TON wallet...'),
       );
       await tonConnectUI.sendTransaction({
         validUntil: built.validUntil || Math.floor(Date.now() / 1000) + 300,
@@ -351,24 +340,21 @@ export function StakingView() {
       rememberPendingIntent(built.intentId);
 
       setVaultStepMsg(
-        language === 'fa'
-          ? '۳/۳ سرور در حال تأیید انتقال روی بلاکچین TON است (تا یک دقیقه)...'
-          : '3/3 Server is verifying the transfer on TON (up to a minute)...',
+        tr('۳/۳ سرور در حال تأیید انتقال روی بلاکچین TON است (تا یک دقیقه)...', '3/3 Server is verifying the transfer on TON (up to a minute)...'),
       );
       const outcome = await confirmIntentWithRetry(built.intentId, 8);
 
       setVaultStepMsg(
-        language === 'fa'
-          ? outcome === 'confirmed'
-            ? `سپرده ${fmtNum(amountNum)} PAISA روی بلاکچین تأیید و پوزیشن شما باز شد.`
-            : `انتقال امضا شد. به محض ثبت روی شبکه TON، پوزیشن خودکار باز می‌شود (این صفحه را بعداً دوباره باز کنید).`
-          : outcome === 'confirmed'
-            ? `Deposited ${fmtNum(amountNum)} PAISA. Verified on TON and your position is open.`
-            : `Transfer signed. Your position opens automatically once TON indexes it (revisit this page later).`,
+        outcome === 'confirmed'
+          ? tr('سپرده {0} PAISA روی بلاکچین تأیید و پوزیشن شما باز شد.', 'Deposited {0} PAISA. Verified on TON and your position is open.', fmtNum(amountNum))
+          : tr(
+              'انتقال امضا شد. به محض ثبت روی شبکه TON، پوزیشن خودکار باز می‌شود (این صفحه را بعداً دوباره باز کنید).',
+              'Transfer signed. Your position opens automatically once TON indexes it (revisit this page later).',
+            ),
       );
       refreshBalancesAfterTx();
     } catch (err) {
-      setVaultError(err instanceof Error ? err.message : 'Deposit cancelled or failed');
+      setVaultError(err instanceof Error ? err.message : tr('واریز لغو شد یا انجام نشد.', 'The deposit was cancelled or failed.'));
       setVaultStepMsg('');
     } finally {
       setVaultSubmitting(false);
@@ -394,9 +380,7 @@ export function StakingView() {
     );
     if (alreadyPending) {
       setVaultError(
-        language === 'fa'
-          ? 'شما هم‌اکنون یک درخواست در انتظار تایید برای این پوزیشن دارید.'
-          : 'You already have a pending withdrawal request for this position.',
+        tr('شما هم‌اکنون یک درخواست در انتظار تایید برای این پوزیشن دارید.', 'You already have a pending withdrawal request for this position.'),
       );
       return;
     }
@@ -405,17 +389,13 @@ export function StakingView() {
     if (kind === 'reward') {
       if (availReward < minWithdrawal) {
         setVaultError(
-          language === 'fa'
-            ? `حداقل موجودی برای ثبت درخواست برداشت سود ${fmtNum(minWithdrawal, 2)} PAISA است (موجودی فعلی: ${fmtNum(availReward, 4)} PAISA).`
-            : `Minimum profit withdrawal is ${fmtNum(minWithdrawal, 2)} PAISA (current: ${fmtNum(availReward, 4)} PAISA).`,
+          tr('حداقل موجودی برای ثبت درخواست برداشت سود {0} PAISA است (موجودی فعلی: {1} PAISA).', 'Minimum profit withdrawal is {0} PAISA (current: {1} PAISA).', fmtNum(minWithdrawal, 2), fmtNum(availReward, 4)),
         );
         return;
       }
       if (availReward <= withdrawalFee) {
         setVaultError(
-          language === 'fa'
-            ? `موجودی سود باید بیشتر از کارمزد شبکه (${fmtNum(withdrawalFee, 2)} PAISA) باشد.`
-            : `Reward balance must exceed the network fee (${fmtNum(withdrawalFee, 2)} PAISA).`,
+          tr('موجودی سود باید بیشتر از کارمزد شبکه ({0} PAISA) باشد.', 'Reward balance must exceed the network fee ({0} PAISA).', fmtNum(withdrawalFee, 2)),
         );
         return;
       }
@@ -432,18 +412,20 @@ export function StakingView() {
         '/api/staking/paisa/request-withdrawal',
         { positionId: pos.id, kind },
       );
-      if (!wdRes.ok) throw new Error(wdRes.data.error || 'Withdrawal request failed');
+      if (!wdRes.ok) throw new Error(wdRes.data.error || tr('درخواست برداشت ثبت نشد.', 'The withdrawal request failed.'));
       setVaultStepMsg(
-        language === 'fa'
-          ? kind === 'reward'
-            ? `درخواست برداشت سود ثبت شد (خالص قابل واریز: ${fmtNum(netAmount, 4)} PAISA پس از کسر ${fmtNum(feeAmount, 2)} کارمزد شبکه).`
-            : `درخواست بازپرداخت اصل سرمایه (${fmtNum(netAmount, 4)} PAISA) در صف تایید ادمین قرار گرفت.`
-          : kind === 'reward'
-            ? `Profit withdrawal queued: ${fmtNum(netAmount, 4)} PAISA net payout (Gross ${fmtNum(grossAmount, 4)} − ${fmtNum(feeAmount, 2)} network fee).`
-            : `Principal unstake request (${fmtNum(netAmount, 4)} PAISA) queued for cold-wallet settlement.`,
+        kind === 'reward'
+          ? tr(
+              'درخواست برداشت سود ثبت شد (خالص قابل واریز: {0} PAISA پس از کسر {2} کارمزد شبکه).',
+              'Profit withdrawal queued: {0} PAISA net payout (Gross {1} − {2} network fee).',
+              fmtNum(netAmount, 4),
+              fmtNum(grossAmount, 4),
+              fmtNum(feeAmount, 2),
+            )
+          : tr('درخواست بازپرداخت اصل سرمایه ({0} PAISA) در صف تایید ادمین قرار گرفت.', 'Principal unstake request ({0} PAISA) queued for cold-wallet settlement.', fmtNum(netAmount, 4)),
       );
     } catch (err) {
-      setVaultError(err instanceof Error ? err.message : 'Withdrawal request failed');
+      setVaultError(err instanceof Error ? err.message : tr('درخواست برداشت ثبت نشد.', 'The withdrawal request failed.'));
     } finally {
       setActionBusyId('');
     }
@@ -512,7 +494,7 @@ export function StakingView() {
         });
       }
     } catch (err) {
-      setJvaultErr(err instanceof Error ? err.message : 'Unable to fetch JVault pool');
+      setJvaultErr(err instanceof Error ? err.message : tr('اطلاعات استخر JVault دریافت نشد.', 'Could not load the JVault pool.'));
     } finally {
       setJvaultLoading(false);
     }
@@ -590,9 +572,7 @@ export function StakingView() {
       }
 
       setJvaultMsg(
-        language === 'fa'
-          ? `تراکنش ${action} با موفقیت در قرارداد هوشمند JVault ارسال شد.`
-          : `JVault ${action} transaction sent on TON.`,
+        tr('تراکنش {0} با موفقیت در قرارداد هوشمند JVault ارسال شد.', 'JVault {0} transaction sent on TON.', action),
       );
       setTimeout(() => {
         loadJvaultPool();
@@ -611,8 +591,7 @@ export function StakingView() {
   );
 
   const nowMs = Date.now();
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => (fa ? f : e);
+  const L = tr;
   const [tab, setTab] = useState<'vault' | 'jvault'>('vault');
   const paisaLogo = paisaJetton?.logoUrl || guessLogo('TON', paisaMaster);
 
@@ -692,8 +671,8 @@ export function StakingView() {
                 <Zap className="w-3.5 h-3.5" />
                 {L('بدون کارمزد و بدون حداقل', 'No fee, no minimum')}
               </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] text-slate-300" dir="ltr">
-                Emission {fmtNum(dailyEmission)} PAISA/d · Epoch {stakingConfig?.lastEpochDate || '—'}
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] text-slate-300">
+                {L('پاداش روزانه', 'Daily emission')} <bdi>{fmtNum(dailyEmission)} PAISA</bdi> · {L('آخرین', 'Last')} <bdi>{stakingConfig?.lastEpochDate || '—'}</bdi>
               </span>
             </div>
           </div>
@@ -730,8 +709,8 @@ export function StakingView() {
                               ×{plan.multiplier.toFixed(1)}
                             </span>
                           </div>
-                          <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 font-mono-num" dir="ltr">
-                            <span>{plan.lockDays === 0 ? labels.flexible : `${plan.lockDays}d`} · min {plan.minStake}</span>
+                          <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 font-mono-num">
+                            <span>{plan.lockDays === 0 ? labels.flexible : L('{0} روز', '{0} days', plan.lockDays)} · {L('حداقل', 'Min')} <bdi>{plan.minStake}</bdi></span>
                             <span className="text-sky-300">{(planDaily * 365).toFixed(1)}% APR</span>
                           </div>
                         </button>
@@ -778,7 +757,7 @@ export function StakingView() {
                     [L('قدرت اضافه‌شده', 'Power added'), <span className="font-mono-num text-emerald-300" dir="ltr">{fmtNum(previewAddedPower, 2)} ({selectedMultiplier}x)</span>],
                     [L('سود روزانه تخمینی', 'Est. daily reward'), <span className="font-mono-num" dir="ltr">≈ {fmtNum(safeYourDailyEstimate, 3)} PAISA</span>],
                     [L('سود ماهانه تخمینی', 'Est. monthly'), <span className="font-mono-num" dir="ltr">≈ {fmtNum(safeYourDailyEstimate * 30, 2)} PAISA</span>],
-                    [L('دوره قفل', 'Lock'), activePlan ? (activePlan.lockDays === 0 ? labels.flexible : L(`${activePlan.lockDays} روز`, `${activePlan.lockDays} days`)) : '—'],
+                    [L('دوره قفل', 'Lock'), activePlan ? (activePlan.lockDays === 0 ? labels.flexible : L('{0} روز', '{0} days', activePlan.lockDays)) : '—'],
                     [
                       L('خزانه', 'Treasury'),
                       treasuryAddress ? (
@@ -803,10 +782,7 @@ export function StakingView() {
                       : L('استیک', 'Stake')}
                 </PrimaryButton>
                 <p className="px-2 text-[11px] text-slate-500 leading-relaxed">
-                  {L(
-                    'سود = (قدرت شما ÷ قدرت کل شبکه) × بودجه روزانه. درصدها تضمینی نیستند و با ورود و خروج سرمایه تغییر می‌کنند.',
-                    'Reward = (your power ÷ network power) × daily emission. Rates are variable, not guaranteed.',
-                  )}
+                  {L('سود = (قدرت شما ÷ قدرت کل شبکه) × بودجه روزانه. درصدها تضمینی نیستند و با ورود و خروج سرمایه تغییر می‌کنند.', 'Reward = (your power ÷ network power) × daily emission. Rates are variable, not guaranteed.')}
                 </p>
               </div>
             </form>
@@ -856,7 +832,7 @@ export function StakingView() {
                                     ? L('تسویه‌شده', 'Withdrawn')
                                     : unlocked
                                       ? L('آزاد شده', 'Unlocked')
-                                      : L(`${daysLeft} روز تا آزادسازی`, `${daysLeft}d until unlock`)}
+                                      : L('{0} روز تا آزادسازی', '{0}d until unlock', daysLeft)}
                                 </div>
                               </div>
                             </div>
@@ -883,7 +859,7 @@ export function StakingView() {
                                   ? L('در صف تسویه', 'Unstake pending')
                                   : unlocked
                                     ? L('برداشت اصل سرمایه', 'Unstake')
-                                    : L(`قفل · ${daysLeft} روز`, `Locked · ${daysLeft}d`)}
+                                    : L('قفل · {0} روز', 'Locked · {0}d', daysLeft)}
                               </button>
                             )}
                           </div>
@@ -893,10 +869,7 @@ export function StakingView() {
                   )}
                   {legacyPending.length > 0 && (
                     <Notice kind="warn">
-                      {L(
-                        'درخواست برداشت سود قبلی شما هنوز توسط ادمین پرداخت می‌شود؛ بقیه سودها خودکار به حساب صرافی می‌آیند.',
-                        'Your earlier reward withdrawal request is still paid by an admin; all other rewards arrive automatically.',
-                      )}
+                      {L('درخواست برداشت سود قبلی شما هنوز توسط ادمین پرداخت می‌شود؛ بقیه سودها خودکار به حساب صرافی می‌آیند.', 'Your earlier reward withdrawal request is still paid by an admin; all other rewards arrive automatically.')}
                     </Notice>
                   )}
                 </div>
@@ -1015,7 +988,7 @@ export function StakingView() {
                   <Layers className="w-4 h-4 text-sky-400" />
                   {L('استخر غیرمتمرکز JVault', 'JVault on-chain pool')}
                 </h2>
-                <button type="button" onClick={loadJvaultPool} className="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.05] text-slate-300 hover:text-white cursor-pointer" aria-label="Refresh">
+                <button type="button" onClick={loadJvaultPool} className="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.05] text-slate-300 hover:text-white cursor-pointer" aria-label={L('تازه‌سازی', 'Refresh')}>
                   <RefreshCw className={`w-4 h-4 ${jvaultLoading ? 'animate-spin' : ''}`} />
                 </button>
               </div>
@@ -1029,7 +1002,7 @@ export function StakingView() {
                   onChange={(e) => setSelectedJvaultAddr(e.target.value)}
                   className="w-full px-4 py-3 bg-[#0B0F19] border border-slate-800 rounded-2xl text-sm text-white font-mono-num"
                 >
-                  {configuredJvaultPool && <option value={configuredJvaultPool}>Sepex pool · {shortAddr(configuredJvaultPool)}</option>}
+                  {configuredJvaultPool && <option value={configuredJvaultPool}>{L('استخر سیپیکس', 'Sepex pool')} · {shortAddr(configuredJvaultPool)}</option>}
                   {jvaultDirectory
                     .filter((p) => p.address !== configuredJvaultPool)
                     .map((p) => (
@@ -1150,7 +1123,7 @@ export function StakingView() {
                       <div className="flex items-center justify-between text-sm font-mono-num" dir="ltr">
                         <span className="font-semibold text-white">{pos.lockPeriodDays}d</span>
                         <span className="text-emerald-400">
-                          {pos.stakedHuman} staked · {pos.maturedHuman} matured
+                          {L('استیک‌شده', 'Staked')} <bdi>{pos.stakedHuman}</bdi> · {L('سررسیدشده', 'matured')} <bdi>{pos.maturedHuman}</bdi>
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-2 text-xs">

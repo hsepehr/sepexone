@@ -13,6 +13,7 @@ import {
   submitOrderlyAddKey,
   submitOrderlyRegisterAccount,
 } from '../../utils/orderlyClient';
+import { tr } from '../../i18n';
 
 /** Advanced: Orderly futures account + trading key (moved here from the old identity modal). */
 export function OrderlyKeyCard() {
@@ -40,7 +41,7 @@ export function OrderlyKeyCard() {
 
   const handleActivateOrderly = async () => {
     if (!evmAddress) {
-      setErrorMessage(language === 'fa' ? 'ابتدا کیف پول EVM را متصل کنید.' : 'Connect an EVM wallet first.');
+      setErrorMessage(tr('ابتدا کیف پول EVM را متصل کنید.', 'Connect an EVM wallet first.'));
       return;
     }
     setErrorMessage('');
@@ -144,12 +145,10 @@ export function OrderlyKeyCard() {
       }
       await refreshBalances();
       setStatusMessage(
-        language === 'fa'
-          ? 'کلید معاملاتی فیوچرز ثبت و فعال شد؛ موجودی‌ها بروزرسانی شدند.'
-          : 'Futures account & trading key registered; balances refreshed.',
+        tr('کلید معاملاتی فیوچرز ثبت و فعال شد؛ موجودی‌ها بروزرسانی شدند.', 'Futures account & trading key registered; balances refreshed.'),
       );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Futures key registration cancelled or failed');
+      setErrorMessage(err instanceof Error ? err.message : tr('ساخت کلید فیوچرز لغو شد یا انجام نشد.', 'Registering the futures key was cancelled or failed.'));
     } finally {
       setBusy(false);
     }
@@ -194,9 +193,7 @@ export function OrderlyKeyCard() {
       {discoveredBrokers.length > 0 && (
         <div className="p-2.5 bg-emerald-950/30 border border-emerald-800/50 rounded-lg space-y-1.5 text-xs">
           <div className="text-emerald-300 font-medium">
-            {language === 'fa'
-              ? 'حساب‌های فیوچرز ثبت‌شده برای کیف پول شما:'
-              : 'Registered futures accounts detected for your wallet:'}
+            {tr('حساب‌های فیوچرز ثبت‌شده برای کیف پول شما:', 'Registered futures accounts detected for your wallet:')}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {discoveredBrokers.map((item) => (

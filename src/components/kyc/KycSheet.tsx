@@ -4,6 +4,7 @@ import { authedPost } from '../../firebase';
 import { Sheet } from '../portfolio/Sheet';
 import { COUNTRIES, countryLabel, ID_TYPES, idTypeLabel, latinDigits, preparePhoto, uploadKycFile, type FileKind, type KycView } from './kycApi';
 import { SelfieRecorder } from './SelfieRecorder';
+import { currentLanguage, dateLocale, regionName, tr, trPair } from '../../i18n';
 
 const input =
   'w-full min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-base sm:text-sm text-white outline-none focus:border-emerald-500 placeholder:text-slate-500 [color-scheme:dark]';
@@ -25,8 +26,8 @@ const yearsAgo = (n: number) => {
 };
 
 /** The verification itself, in four short steps. Files are saved one by one, so a lost connection costs one file at most. */
-export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boolean; onClose: () => void; onChange: (k: KycView) => void }) {
-  const L = (f: string, e: string) => (fa ? f : e);
+export function KycSheet({ kyc, onClose, onChange }: { kyc: KycView; onClose: () => void; onChange: (k: KycView) => void }) {
+  const L = tr;
   const [step, setStep] = useState(0);
   /** Only these files are wanted again; null = the whole form. */
   const [resend, setResend] = useState(kyc.resend);
@@ -57,7 +58,7 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
     setForm({ ...form, [k]: e.target.value });
     setErrors({ ...errors, [k]: '' });
   };
-  const countries = [...COUNTRIES].sort((a, b) => (fa ? a.nameFa.localeCompare(b.nameFa, 'fa') : a.name.localeCompare(b.name)));
+  const countries = COUNTRIES.map((c) => ({ ...c, label: regionName('region', c) })).sort((a, b) => a.label.localeCompare(b.label, currentLanguage()));
   const photos: Array<{ kind: FileKind; title: string }> =
     form.idType === 'passport'
       ? [{ kind: 'id_front', title: L('صفحه مشخصات پاسپورت', 'Passport page with your picture') }]
@@ -122,7 +123,7 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
       setFiles((f) => (f.includes(kind) ? f : [...f, kind]));
       setErrors({});
     } catch (e) {
-      setErr(L(`ذخیره نشد: ${(e as Error).message}`, `Not saved: ${(e as Error).message}`));
+      setErr(L('ذخیره نشد: {0}', 'Not saved: {0}', (e as Error).message));
       throw e;
     } finally {
       setUploading(null);
@@ -156,7 +157,7 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
       <option value="">{L('انتخاب کنید', 'Choose')}</option>
       {countries.map((c) => (
         <option key={c.code} value={c.code}>
-          {fa ? c.nameFa : c.name}
+          {c.label}
         </option>
       ))}
     </select>
@@ -207,7 +208,7 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
   }
 
   return (
-    <Sheet open onClose={onClose} title={titles[step]} subtitle={L(`مرحله ${(step + 1).toLocaleString('fa')} از ۴`, `Step ${step + 1} of 4`)} icon={<IdCard className="h-5 w-5 text-emerald-400" />}>
+    <Sheet open onClose={onClose} title={titles[step]} subtitle={L('مرحله {0} از ۴', 'Step {0} of 4', (step + 1).toLocaleString(dateLocale('fa')))} icon={<IdCard className="h-5 w-5 text-emerald-400" />}>
       <div className="space-y-4">
         <div className="flex gap-1.5" aria-hidden>
           {titles.map((t, i) => (
@@ -233,7 +234,7 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
                   onClick={() => setForm({ ...form, idType: t.id })}
                   className={`min-h-11 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${form.idType === t.id ? 'border-emerald-500 bg-emerald-500/10 text-emerald-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`}
                 >
-                  {fa ? t.fa : t.en}
+                  {trPair(t)}
                 </button>
               ))}
             </div>
@@ -298,7 +299,7 @@ export function KycSheet({ kyc, fa, onClose, onChange }: { kyc: KycView; fa: boo
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs leading-6 text-slate-300">
               <div className="font-semibold text-white">{form.fullName}</div>
               <div>
-                {idTypeLabel(form.idType, fa)} · {countryLabel(form.country, fa)} · <bdi className="font-mono-num">{form.idNumber}</bdi>
+                {idTypeLabel(form.idType)} · {countryLabel(form.country)} · <bdi className="font-mono-num">{form.idNumber}</bdi>
               </div>
             </div>
           </>

@@ -20,13 +20,14 @@ import {
 } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import type { NavSection } from '../types/exchange';
-import { Avatar, GoogleIcon, pick, shortAddr, TelegramIcon, TonIcon, EvmIcon } from './account/AccountBits';
+import { Avatar, GoogleIcon, shortAddr, TelegramIcon, TonIcon, EvmIcon } from './account/AccountBits';
 import { SignInButtons, useAccountActions, WalletRow } from './account/AccountSheet';
 import { OrderlyKeyCard } from './account/OrderlyKeyCard';
 import { KycCard } from './account/KycCard';
 import { SecurityCard } from './security/SecurityCard';
 import { PayoutCard } from './account/PayoutCard';
 import { ProfileEditor } from './account/ProfileEditor';
+import { dateLocale, tr } from '../i18n';
 
 function fmt(n: number, max = 4) {
   return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: max }) : '0';
@@ -106,8 +107,8 @@ interface VerifiedWallet {
 
 /** Wallets proven by signature (used for deposits and fast withdrawals) and wallets saved in the profile. */
 function WalletLinksCard() {
-  const { language, user, profile, liveTonAddress, liveEvmAddress, forgetSavedWallet } = useAuthBridge();
-  const L = (fa: string, en: string) => pick(language, fa, en);
+  const { user, profile, liveTonAddress, liveEvmAddress, forgetSavedWallet } = useAuthBridge();
+  const L = tr;
   const [wallets, setWallets] = useState<VerifiedWallet[]>([]);
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState('');
@@ -145,7 +146,7 @@ function WalletLinksCard() {
         body: JSON.stringify({ chain: w.chain, raw: w.raw }),
       });
       const data = (await res.json()) as { error?: string };
-      if (!res.ok) setError(data.error || 'Could not unlink wallet');
+      if (!res.ok) setError(data.error || L('کیف پول جدا نشد.', 'Could not unlink the wallet.'));
       setConfirm('');
       await load();
     } finally {
@@ -161,10 +162,7 @@ function WalletLinksCard() {
   return (
     <Card title={L('والت‌های ثبت‌شده در حساب', 'Wallets linked to this account')} icon={<Link2 className="w-4 h-4 text-emerald-400" />}>
       <p className="text-[11px] text-slate-500 mb-3 leading-relaxed">
-        {L(
-          'والت تأییدشده برای واریز و برداشت سریع (۲۴ ساعت بعد از وصل شدن) استفاده می‌شود و هر والت فقط به یک حساب وصل می‌شود. اگر نمی‌خواهید، حذفش کنید؛ هر وقت خواستید دوباره (در همین یا حساب دیگر) تأیید کنید.',
-          'A verified wallet is used for deposits and, 24 hours after linking, for fast withdrawals, and belongs to one account only. Unlink it if you no longer want it here; you can verify it again later, on this or another account.',
-        )}
+        {L('والت تأییدشده برای واریز و برداشت سریع (۲۴ ساعت بعد از وصل شدن) استفاده می‌شود و هر والت فقط به یک حساب وصل می‌شود. اگر نمی‌خواهید، حذفش کنید؛ هر وقت خواستید دوباره (در همین یا حساب دیگر) تأیید کنید.', 'A verified wallet is used for deposits and, 24 hours after linking, for fast withdrawals, and belongs to one account only. Unlink it if you no longer want it here; you can verify it again later, on this or another account.')}
       </p>
       {error && <div className="mb-2 p-2.5 rounded-lg bg-rose-950/60 border border-rose-800/70 text-xs text-rose-200">{error}</div>}
       <div className="space-y-2">
@@ -216,8 +214,8 @@ function WalletLinksCard() {
 
 /** Google and Telegram on one account: shows both, with a Link button for the missing one. */
 function SignInMethodsCard() {
-  const { language, user, profile, telegramUser, accountHandle, linkTelegram, linkGoogle } = useAuthBridge();
-  const L = (fa: string, en: string) => pick(language, fa, en);
+  const { user, profile, telegramUser, accountHandle, linkTelegram, linkGoogle } = useAuthBridge();
+  const L = tr;
   const [busy, setBusy] = useState<'' | 'google' | 'telegram'>('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   if (!user) return null;
@@ -269,10 +267,7 @@ function SignInMethodsCard() {
         {row('telegram', Boolean(tgId), tgLabel, !isTg)}
       </div>
       <p className="text-[11px] text-slate-500 mt-2.5 leading-relaxed">
-        {L(
-          'با وصل کردن هر دو، ورود با گوگل یا تلگرام هر دو همین حساب را باز می‌کنند.',
-          'Link both and signing in with Google or Telegram opens this same account.',
-        )}
+        {L('با وصل کردن هر دو، ورود با گوگل یا تلگرام هر دو همین حساب را باز می‌کنند.', 'Link both and signing in with Google or Telegram opens this same account.')}
       </p>
       {msg && (
         <div className={`mt-2 p-2.5 rounded-lg text-xs ${msg.ok ? 'bg-emerald-950/60 text-emerald-200' : 'bg-rose-950/60 text-rose-200'}`}>{msg.text}</div>
@@ -283,7 +278,6 @@ function SignInMethodsCard() {
 
 export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => void }) {
   const {
-    language,
     user,
     accountKind,
     accountName,
@@ -304,10 +298,10 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
   const accountNo = useAccountNumber();
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const L = (fa: string, en: string) => pick(language, fa, en);
+  const L = tr;
 
   const memberSince = user?.metadata.creationTime
-    ? new Date(user.metadata.creationTime).toLocaleDateString(language === 'fa' ? 'fa-IR' : 'en-US', { year: 'numeric', month: 'long' })
+    ? new Date(user.metadata.creationTime).toLocaleDateString(dateLocale('fa-IR', 'en-US'), { year: 'numeric', month: 'long' })
     : '';
 
   const tonTotalUsd = (tonBalance?.usdValue || 0) + jettonBalances.reduce((a, j) => a + (j.usdValue || 0), 0);
@@ -368,10 +362,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
               <>
                 <h1 className="text-xl sm:text-2xl font-bold text-white">{accountKind === 'guest' ? L('شما مهمان هستید', 'You are a guest') : L('وارد نشده‌اید', 'Not signed in')}</h1>
                 <p className="text-sm text-slate-400 max-w-xl">
-                  {L(
-                    'با گوگل یا تلگرام حساب بسازید تا نام و عکس شما نمایش داده شود و در رفرال، تسک، استیکینگ و ماینینگ شرکت کنید. برای خرید و فروش ساده، فقط کیف پول وصل کنید.',
-                    'Create an account with Google or Telegram to keep a profile and join referrals, tasks, staking and mining. To just buy or sell, connect a wallet.',
-                  )}
+                  {L('با گوگل یا تلگرام حساب بسازید تا نام و عکس شما نمایش داده شود و در رفرال، تسک، استیکینگ و ماینینگ شرکت کنید. برای خرید و فروش ساده، فقط کیف پول وصل کنید.', 'Create an account with Google or Telegram to keep a profile and join referrals, tasks, staking and mining. To just buy or sell, connect a wallet.')}
                 </p>
               </>
             )}
@@ -412,7 +403,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
             title={L('کیف پول‌های من', 'My wallets')}
             icon={<KeyRound className="w-4 h-4 text-emerald-400" />}
             action={
-              <button type="button" onClick={() => void refreshBalances()} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer" title="Refresh">
+              <button type="button" onClick={() => void refreshBalances()} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer" title={L('تازه‌سازی', 'Refresh')}>
                 <RefreshCw className={`w-4 h-4 ${balancesLoading ? 'animate-spin' : ''}`} />
               </button>
             }

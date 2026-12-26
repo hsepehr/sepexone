@@ -94,7 +94,12 @@ function ExchangeShell() {
         {activeSection === 'staking' && <StakingView />}
         {activeSection === 'portfolio' && <PortfolioView />}
         {activeSection === 'profile' && <ProfileView onNavigate={setActiveSection} />}
-        {activeSection === 'admin' && <AdminPanelView />}
+        {activeSection === 'admin' && (
+          // the admin panel is written in Persian and English only
+          <div dir={language === 'fa' ? 'rtl' : 'ltr'}>
+            <AdminPanelView />
+          </div>
+        )}
       </main>
 
       <SecondFactorDialog language={language} />

@@ -11,6 +11,7 @@ import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
 import { FuturesLoading } from './FuturesLoading';
 import { WagmiWalletConnector } from './WagmiWalletConnector';
+import { tr, type Language } from '../../i18n';
 import './orderly.css';
 
 /**
@@ -40,25 +41,25 @@ function readSymbol(): string {
  * The SDK's own texts that name the protocol. Sepex is its own exchange, so these say nothing about
  * the provider (other texts are kept as the SDK ships them).
  */
-const BRAND_TEXTS: Record<'en' | 'fa', Record<string, string>> = {
-  en: {
-    'markets.symbolInfoBar.24hVolume.tooltip': '24 hour total trading volume.',
-    'orderEntry.permissionlessNotice.content2':
-      'It is not created, reviewed, or endorsed by Sepex. Such markets may involve low liquidity, high volatility, incomplete information, or increased liquidation risk.',
-    'tradingRewards.otherOrderlyDex': 'Other DEX',
-    'tradingView.noScriptSrc.2': '2. Please try again later.',
-    'affiliate.referralLink.earn.tooltip': "{{brokerName}}'s net fee after deducting the network fee",
-    'vaults.card.orderly.title': 'OmniVault',
-  },
-  fa: {
-    'markets.symbolInfoBar.24hVolume.tooltip': 'کل حجم معاملات ۲۴ ساعته.',
-    'orderEntry.permissionlessNotice.content2':
-      'توسط Sepex ساخته، بازبینی یا تأیید نشده است. چنین مارکت‌هایی ممکن است نقدینگی کم، نوسان بالا، اطلاعات ناقص یا ریسک لیکوییدیشن بالاتر داشته باشند.',
-    'tradingRewards.otherOrderlyDex': 'DEX دیگر',
-    'tradingView.noScriptSrc.2': '۲. لطفاً بعداً دوباره تلاش کنید.',
-    'affiliate.referralLink.earn.tooltip': 'کارمزد خالص {{brokerName}} پس از کسر کارمزد شبکه',
-    'vaults.card.orderly.title': 'OmniVault',
-  },
+const brandTexts = (): Record<string, string> => ({
+  'markets.symbolInfoBar.24hVolume.tooltip': tr('کل حجم معاملات ۲۴ ساعته.', '24 hour total trading volume.'),
+  'orderEntry.permissionlessNotice.content2': tr('توسط Sepex ساخته، بازبینی یا تأیید نشده است. چنین مارکت‌هایی ممکن است نقدینگی کم، نوسان بالا، اطلاعات ناقص یا ریسک لیکوییدیشن بالاتر داشته باشند.', 'It is not created, reviewed, or endorsed by Sepex. Such markets may involve low liquidity, high volatility, incomplete information, or increased liquidation risk.'),
+  'tradingRewards.otherOrderlyDex': tr('DEX دیگر', 'Other DEX'),
+  'tradingView.noScriptSrc.2': tr('۲. لطفاً بعداً دوباره تلاش کنید.', '2. Please try again later.'),
+  'affiliate.referralLink.earn.tooltip': tr('کارمزد خالص {{brokerName}} پس از کسر کارمزد شبکه', "{{brokerName}}'s net fee after deducting the network fee"),
+  'vaults.card.orderly.title': 'OmniVault',
+});
+
+/** The page languages the SDK has texts for; the others (Pashto, Urdu) use its English ones. */
+const SDK_LOCALES: Partial<Record<Language, () => Promise<{ default?: unknown }>>> = {
+  en: () => import('@orderly.network/i18n/locales/en.json'),
+  fa: () => import('@orderly.network/i18n/locales/fa.json'),
+  ar: () => import('@orderly.network/i18n/locales/ar.json'),
+  tr: () => import('@orderly.network/i18n/locales/tr.json'),
+  ru: () => import('@orderly.network/i18n/locales/ru.json'),
+  fr: () => import('@orderly.network/i18n/locales/fr.json'),
+  es: () => import('@orderly.network/i18n/locales/es.json'),
+  id: () => import('@orderly.network/i18n/locales/id.json'),
 };
 
 /** The SDK's strings for the page language, with the provider's name taken out. */
@@ -66,15 +67,15 @@ function useLocaleResource(locale: LocaleCode) {
   const [resource, setResource] = useState<{ locale: LocaleCode; texts: Record<string, string> } | undefined>();
   useEffect(() => {
     let cancelled = false;
-    const load = locale === 'fa' ? import('@orderly.network/i18n/locales/fa.json') : import('@orderly.network/i18n/locales/en.json');
-    load.then((mod) => {
+    SDK_LOCALES[locale as Language]!().then((mod) => {
       if (cancelled) return;
       const base = (mod.default ?? mod) as Record<string, string>;
-      const lang = locale === 'fa' ? 'fa' : 'en';
-      const texts: Record<string, string> = { ...base, ...BRAND_TEXTS[lang] };
+      const texts: Record<string, string> = { ...base, ...brandTexts() };
       // anything a newer SDK adds: never show the provider's name
       for (const [k, v] of Object.entries(texts)) {
-        if (typeof v === 'string' && /orderly/i.test(v)) texts[k] = v.replace(/\s*(on|in|on the|in the)?\s*Orderly Network/gi, '').replace(/Orderly/gi, 'Sepex');
+        if (typeof v === 'string' && /orderly/i.test(v)) {
+          texts[k] = (locale === 'en' || locale === 'fa' ? v.replace(/\s*(on|in|on the|in the)?\s*Orderly Network/gi, '') : v).replace(/Orderly( Network)?/gi, 'Sepex');
+        }
       }
       setResource({ locale, texts });
     });
@@ -131,7 +132,7 @@ const WIDGET_CONFIGS = { announcement: { excludeOfficial: true } };
 
 export default function OrderlyFutures() {
   const { language, setAuthModalOpen } = useAuthBridge();
-  const locale = (language === 'fa' ? 'fa' : 'en') as LocaleCode;
+  const locale = (SDK_LOCALES[language] ? language : 'en') as LocaleCode;
   const resource = useLocaleResource(locale);
   const [symbol, setSymbol] = useState(readSymbol);
 

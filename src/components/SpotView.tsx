@@ -8,6 +8,7 @@ import type { ChartFeed } from './spot/chartData';
 import { TradingViewChart } from './spot/TradingViewChart';
 import { useAssetMeta } from './portfolio/assetMeta';
 import { TokenIcon } from './swap/TokenIcon';
+import { textDir, tr } from '../i18n';
 
 interface Ticker {
   last: string | null;
@@ -134,9 +135,8 @@ function stepDecimals(step: string, decimals: number): number {
 }
 
 export function SpotView() {
-  const { language, user, setAuthModalOpen } = useAuthBridge();
-  const fa = language === 'fa';
-  const L = (f: string, e: string) => (fa ? f : e);
+  const { user, setAuthModalOpen } = useAuthBridge();
+  const L = tr;
 
   const [markets, setMarkets] = useState<Market[]>([]);
   const [symbol, setSymbol] = useState('');
@@ -395,7 +395,7 @@ export function SpotView() {
         ok: true,
         text:
           o.status === 'filled'
-            ? L(`انجام شد: ${done}`, `Filled: ${done}`)
+            ? L('انجام شد: {0}', 'Filled: {0}', done)
             : o.status === 'cancelled'
               ? filled
                 ? `${L('بخشی انجام شد', 'Partly filled')}: ${done} (${reasonText(o.cancelReason)})`
@@ -418,7 +418,7 @@ export function SpotView() {
 
   const cancel = async (id: string) => {
     const r = await authedPost(`/api/spot/orders/${id}/cancel`, {});
-    if (!r.ok) setMsg({ ok: false, text: r.data.error || 'Cancel failed' });
+    if (!r.ok) setMsg({ ok: false, text: r.data.error || L('لغو نشد.', 'Could not cancel.') });
     void loadMine();
     void loadMarketData(true);
   };
@@ -510,7 +510,7 @@ export function SpotView() {
     </>
   );
 
-  const chartEl = chartMarket && <TradingViewChart market={chartMarket} priceDp={priceDp} livePrice={nowPriceNum} fa={fa} />;
+  const chartEl = chartMarket && <TradingViewChart market={chartMarket} priceDp={priceDp} livePrice={nowPriceNum} />;
 
   const formEl = (compact: boolean) => (
     <div className={`rounded-xl border border-slate-800 bg-[#111827] ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}>
@@ -621,11 +621,8 @@ export function SpotView() {
           </div>
         )}
         {m?.tradable === false && (
-          <div data-no-liquidity dir={fa ? 'rtl' : 'ltr'} className="rounded-lg bg-amber-500/10 p-2 text-amber-300">
-            {L(
-              `نقدینگی برای ${m.base} هنوز موجود نیست؛ فعلاً خرید و فروش فوری ممکن نیست.`,
-              `No liquidity for ${m.base} yet; it cannot be bought or sold instantly for now.`,
-            )}
+          <div data-no-liquidity dir={textDir()} className="rounded-lg bg-amber-500/10 p-2 text-amber-300">
+            {L('نقدینگی برای {0} هنوز موجود نیست؛ فعلاً خرید و فروش فوری ممکن نیست.', 'No liquidity for {0} yet; it cannot be bought or sold instantly for now.', m.base)}
           </div>
         )}
         {/* the notice above already says it, in the user's language */}
@@ -655,8 +652,8 @@ export function SpotView() {
       </button>
       {msg && <div className={`text-xs ${msg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>{msg.text}</div>}
       {m && (
-        <div className="text-[11px] text-slate-500" dir="ltr">
-          min {fq(m.minOrder)} {m.base} · min value {formatUnits(m.minNotional, m.quoteDecimals)} {m.quote}
+        <div className="text-[11px] text-slate-500">
+          {L('حداقل', 'Min')} <bdi>{fq(m.minOrder)} {m.base}</bdi> · {L('حداقل ارزش', 'min value')} <bdi>{formatUnits(m.minNotional, m.quoteDecimals)} {m.quote}</bdi>
         </div>
       )}
     </div>
@@ -740,7 +737,7 @@ export function SpotView() {
         <button onClick={() => setTab('history')} className={tab === 'history' ? 'text-white font-semibold' : 'text-slate-400'}>
           {L('تاریخچه', 'History')}
         </button>
-        <button onClick={() => void loadMine()} className="ms-auto text-slate-500 hover:text-slate-300" aria-label="refresh">
+        <button onClick={() => void loadMine()} className="ms-auto text-slate-500 hover:text-slate-300" aria-label={L('تازه‌سازی', 'Refresh')}>
           <RefreshCw className="h-4 w-4" />
         </button>
       </div>
@@ -774,7 +771,7 @@ export function SpotView() {
                   </td>
                   <td className="text-right">
                     {tab === 'open' && (
-                      <button onClick={() => void cancel(o.id)} className="text-slate-400 hover:text-rose-400" aria-label="cancel">
+                      <button onClick={() => void cancel(o.id)} className="text-slate-400 hover:text-rose-400" aria-label={L('لغو', 'Cancel')}>
                         <X className="h-4 w-4" />
                       </button>
                     )}

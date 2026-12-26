@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { auth } from '../firebase';
 import { startAutoRefresh } from '../lib/autoRefresh';
+import { trEn } from '../i18n';
 
 export type AlertKind = 'order_new' | 'paid' | 'released' | 'cancelled' | 'appeal' | 'resolved' | 'message';
 export interface Alert {
@@ -22,49 +23,48 @@ export interface Alerts {
 }
 
 /** Title and body in the user's language. */
-export function alertText(a: Pick<Alert, 'kind' | 'data'>, fa: boolean): { title: string; body: string } {
+export function alertText(a: Pick<Alert, 'kind' | 'data'>): { title: string; body: string } {
   const d = a.data;
-  const L = (en: string, f: string) => (fa ? f : en);
-  const trade = L(`${d.amount} ${d.asset} for ${d.fiatAmount} ${d.fiat}`, `${d.amount} ${d.asset} به ${d.fiatAmount} ${d.fiat}`);
+  const L = trEn;
+  const trade = L('{0} {1} for {2} {3}', '{0} {1} به {2} {3}', d.amount, d.asset, d.fiatAmount, d.fiat);
   const from = d.from === 'Support' ? L('Support', 'پشتیبانی') : d.from;
   switch (a.kind) {
     case 'order_new':
       return d.role === 'seller'
         ? {
-            title: L(`New order: ${from} is buying`, `سفارش جدید: ${from} می‌خرد`),
-            body: L(`${trade}. Stay online and release once the money is in your account.`, `${trade}. آنلاین بمانید و بعد از رسیدن پول، رمزارز را آزاد کنید.`),
+            title: L('New order: {0} is buying', 'سفارش جدید: {0} می‌خرد', from),
+            body: L('{0}. Stay online and release once the money is in your account.', '{0}. آنلاین بمانید و بعد از رسیدن پول، رمزارز را آزاد کنید.', trade),
           }
         : {
-            title: L(`New order: ${from} is selling to you`, `سفارش جدید: ${from} به شما می‌فروشد`),
-            body: L(`${trade}. Pay within ${d.window || 15} minutes, then mark as paid.`, `${trade}. ظرف ${d.window || 15} دقیقه پرداخت کنید و «پرداخت کردم» را بزنید.`),
+            title: L('New order: {0} is selling to you', 'سفارش جدید: {0} به شما می‌فروشد', from),
+            body: L('{0}. Pay within {1} minutes, then mark as paid.', '{0}. ظرف {1} دقیقه پرداخت کنید و «پرداخت کردم» را بزنید.', trade, d.window || 15),
           };
     case 'paid':
       return {
-        title: L(`${from} marked the order as paid`, `${from} سفارش را پرداخت‌شده علامت زد`),
-        body: L(
-          `${d.fiatAmount} ${d.fiat}${d.method ? ` via ${d.method}` : ''}. Check your own account, then release ${d.amount} ${d.asset}.`,
-          `${d.fiatAmount} ${d.fiat}${d.method ? ` با ${d.method}` : ''}. حساب خود را بررسی کنید و ${d.amount} ${d.asset} را آزاد کنید.`,
-        ),
+        title: L('{0} marked the order as paid', '{0} سفارش را پرداخت‌شده علامت زد', from),
+        body: d.method
+          ? L('{0} {1} via {2}. Check your own account, then release {3} {4}.', '{0} {1} با {2}. حساب خود را بررسی کنید و {3} {4} را آزاد کنید.', d.fiatAmount, d.fiat, d.method, d.amount, d.asset)
+          : L('{0} {1}. Check your own account, then release {2} {3}.', '{0} {1}. حساب خود را بررسی کنید و {2} {3} را آزاد کنید.', d.fiatAmount, d.fiat, d.amount, d.asset),
       };
     case 'released':
-      return { title: L('Crypto received', 'رمزارز دریافت شد'), body: L(`${d.amount} ${d.asset} is in your Sepex wallet.`, `${d.amount} ${d.asset} به کیف پول سیپیکس شما رسید.`) };
+      return { title: L('Crypto received', 'رمزارز دریافت شد'), body: L('{0} {1} is in your Sepex wallet.', '{0} {1} به کیف پول سیپیکس شما رسید.', d.amount, d.asset) };
     case 'cancelled':
       return {
         title: L('Order cancelled', 'سفارش لغو شد'),
         body:
           d.reason === 'timeout'
             ? L('The payment time ran out. The crypto went back to the seller.', 'زمان پرداخت تمام شد. رمزارز به فروشنده برگشت.')
-            : L(`${from} cancelled the order.`, `${from} سفارش را لغو کرد.`),
+            : L('{0} cancelled the order.', '{0} سفارش را لغو کرد.', from),
       };
     case 'appeal':
-      return { title: L('Appeal opened', 'اعتراض ثبت شد'), body: L(`${from} opened an appeal. Add your proof in the chat.`, `${from} اعتراض ثبت کرد. مدارک خود را در چت بفرستید.`) };
+      return { title: L('Appeal opened', 'اعتراض ثبت شد'), body: L('{0} opened an appeal. Add your proof in the chat.', '{0} اعتراض ثبت کرد. مدارک خود را در چت بفرستید.', from) };
     case 'resolved':
       return {
         title: L('Support decided the order', 'پشتیبانی درباره سفارش تصمیم گرفت'),
         body: d.decision === 'release' ? L('The crypto was released to the buyer.', 'رمزارز به خریدار آزاد شد.') : L('The crypto was returned to the seller.', 'رمزارز به فروشنده برگشت.'),
       };
     case 'message':
-      return { title: L(`Message from ${from}`, `پیام از ${from}`), body: d.text || (d.image ? L('📷 Image', '📷 تصویر') : '') };
+      return { title: L('Message from {0}', 'پیام از {0}', from), body: d.text || (d.image ? L('📷 Image', '📷 تصویر') : '') };
   }
 }
 
@@ -114,7 +114,7 @@ async function fetchAlerts(): Promise<Alerts | null> {
  * Polls alerts while the tab is visible (a hidden tab makes no requests; Telegram alerts still arrive). New unread alerts (not for the order already on screen) ring a chime, show a system notification
  * when allowed, and are handed to `onNew` for an in-app toast.
  */
-export function useAlerts(opts: { enabled: boolean; everyMs: number; idleMs?: number; fa: boolean; currentOrder?: string | null; openOrder: (id: string) => void; onNew?: (a: Alert) => void }) {
+export function useAlerts(opts: { enabled: boolean; everyMs: number; idleMs?: number; currentOrder?: string | null; openOrder: (id: string) => void; onNew?: (a: Alert) => void }) {
   const [alerts, setAlerts] = useState<Alerts | null>(null);
   const lastId = useRef<bigint | null>(null);
   const live = useRef(opts);
@@ -132,7 +132,7 @@ export function useAlerts(opts: { enabled: boolean; everyMs: number; idleMs?: nu
         const latest = fresh[fresh.length - 1];
         o.onNew?.(latest);
         if (notifyPermission() === 'granted' && (document.hidden || !o.onNew)) {
-          const t = alertText(latest, o.fa);
+          const t = alertText(latest);
           try {
             const n = new Notification(t.title, { body: t.body, tag: `p2p-${latest.order}`, icon: '/favicon.ico' });
             n.onclick = () => {

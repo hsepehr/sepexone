@@ -1,4 +1,4 @@
-export type Language = 'fa' | 'en';
+export type { Language } from '../i18n';
 
 export type NavSection = 'swap' | 'spot' | 'futures' | 'pools' | 'staking' | 'portfolio' | 'profile' | 'admin';
 

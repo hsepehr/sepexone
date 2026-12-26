@@ -4,6 +4,7 @@ import { auth } from '../firebase';
 import { securePost } from '../components/security/securePost';
 import { formatUnits, parseUnits } from '../lib/units';
 import world from './countries.json';
+import { activateLanguage, currentLanguage, dateLocale, regionName, rememberLanguage, type Language } from '../i18n';
 
 export { formatUnits, parseUnits };
 
@@ -34,21 +35,20 @@ export function currencyFlag(code: string): string {
 }
 export const countriesForCurrency = (code: string) => COUNTRIES.filter((c) => c.currency === code).map((c) => c.code);
 export const fiatDec = (code: string) => currency(code)?.decimals ?? 2;
-export const countryName = (code: string | null | undefined, fa: boolean) => {
+export const countryName = (code: string | null | undefined, _fa?: boolean) => {
   const c = country(code);
-  return c ? (fa ? c.nameFa : c.name) : code || '—';
+  return c ? regionName('region', c) : code || '—';
 };
 
 /* ---------------- language ---------------- */
-export type Lang = 'en' | 'fa';
+export type Lang = Language;
 export function useLang(): [Lang, (l: Lang) => void] {
-  const [lang, setLang] = useState<Lang>(() => (typeof localStorage !== 'undefined' && localStorage.getItem('sepex_lang') === 'fa' ? 'fa' : 'en'));
-  useEffect(() => {
-    localStorage.setItem('sepex_lang', lang);
-    document.documentElement.lang = lang;
-    document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
-  }, [lang]);
-  return [lang, setLang];
+  const [lang, setLang] = useState<Lang>(currentLanguage);
+  const change = (l: Lang) => {
+    rememberLanguage(l);
+    void activateLanguage(l).then(() => setLang(l));
+  };
+  return [lang, change];
 }
 
 /* ---------------- auth + API ---------------- */
@@ -145,9 +145,9 @@ export function useNow(intervalMs = 1000) {
   }, [intervalMs]);
   return now;
 }
-export function when(d: string | Date | null | undefined, fa: boolean) {
+export function when(d: string | Date | null | undefined, _fa?: boolean) {
   if (!d) return '—';
-  return new Date(d).toLocaleString(fa ? 'fa-AF' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return new Date(d).toLocaleString(dateLocale('fa-AF', 'en-GB'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 /* ---------------- shared types ---------------- */

@@ -18,6 +18,7 @@ import {
   sameAddress,
   type SwapAsset,
 } from './tokens';
+import { tr, trTable } from '../../i18n';
 
 interface XQuote {
   quoteId: string;
@@ -179,8 +180,8 @@ function loadHistory(): XHistoryItem[] {
   }
 }
 
-export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage: string }) {
-  const t = T[lang];
+export function CrossChainSwap({ slippage }: { slippage: string }) {
+  const t = trTable(T);
   const { user, evmAddress, evmBalances, listedTokens, logTransaction, setAuthModalOpen, refreshBalancesAfterTx } = useAuthBridge();
   const { chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
@@ -485,7 +486,7 @@ export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage
     } catch (err) {
       setExecMsg('');
       const m = err instanceof Error ? err.message : 'Swap cancelled';
-      setExecError(/user (rejected|denied)/i.test(m) ? (lang === 'fa' ? 'در کیف پول لغو شد.' : 'Cancelled in wallet.') : m.slice(0, 220));
+      setExecError(/user (rejected|denied)/i.test(m) ? (tr('در کیف پول لغو شد.', 'Cancelled in wallet.')) : m.slice(0, 220));
     } finally {
       setExecuting(false);
     }
@@ -660,7 +661,7 @@ export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage
             type="button"
             onClick={flip}
             className="absolute -top-5 w-11 h-11 flex items-center justify-center rounded-2xl bg-[#111a2e] border-4 border-[#0d1424] text-slate-300 hover:text-emerald-400 hover:rotate-180 transition-all duration-300 cursor-pointer"
-            aria-label="Flip"
+            aria-label={tr('جابه‌جا کردن', 'Swap sides')}
           >
             <ArrowDownUp className="w-[18px] h-[18px]" />
           </button>
@@ -848,7 +849,6 @@ export function CrossChainSwap({ lang, slippage }: { lang: 'fa' | 'en'; slippage
         rows={pickerRows}
         selectedAddress={picker === 'sell' ? sellAsset.address : buyAsset.address}
         onSelect={onPick}
-        lang={lang}
       />
     </>
   );
