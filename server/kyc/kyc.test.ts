@@ -13,7 +13,7 @@ import { runMigrations } from '../ledger/migrate.ts';
 import { connectBot, isFromTelegram, webhookSecret, type Tg } from '../telegram/api.ts';
 import { handleUpdate, tellResult, type TgUpdate } from './bot.ts';
 import { decryptFile, encryptFile, openForAdmin, saveDraftFile, selfieCode, sniffType, withUploadSlot } from './files.ts';
-import { assertCanSendOut, check, deleteKycFile, editKycDetails, getKyc, identityOf, isVerified, listKyc, moveKyc, myKyc, replaceKycFile, resendFiles, reviewKyc, setRequired, submitKyc } from './kyc.ts';
+import { assertCanSendOut, check, deleteKycFile, editKycDetails, getKyc, identityOf, isVerified, listKyc, moveKyc, myKyc, replaceKycFile, resendFiles, reviewKyc, setRequired, submitKyc, withdrawKyc } from './kyc.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -316,8 +316,78 @@ describe('submission and review', () => {
     await reviewKyc('e1', 'verified', null, 'boss', pool);
     assert.equal(stored(), n, 'the replaced photo is gone after the decision');
     assert.equal((await identityOf(pool, 'e1')).fullName, 'Maria Souza');
-    await status(editKycDetails('e1', { fullName: 'Someone Else' }, 'x', 'boss', pool), 409);
-    await status(replaceKycFile('e1', 'id_front', PNG, 'x', 'boss', pool), 409);
+  });
+  const history = async (uid: string) => Number((await pool.query('SELECT count(*) FROM user_kyc_history WHERE uid = $1', [uid])).rows[0].count);
+  test('after approval an admin corrects details and photos; the user stays verified', async () => {
+    await upload('v1');
+    await submitKyc('v1', { ...DETAILS, idExpiry: '2090-01-01' }, 'web', pool);
+    await reviewKyc('v1', 'verified', null, 'boss', pool);
+    const h = await history('v1');
+    await editKycDetails('v1', { phone: '+93 700 111 222', fullName: 'Maria Souza', country: 'PT', idExpiry: '2080-01-01' }, 'User asked', 'boss', pool);
+    assert.ok((await history('v1')) > h);
+    const id = await identityOf(pool, 'v1');
+    assert.deepEqual([id.status, id.fullName, id.country, id.verifiedUntil], ['verified', 'Maria Souza', 'PT', '2080-01-01']);
+    assert.equal((await getKyc('v1', pool))!.phone, '+93700111222');
+    const h2 = await history('v1');
+    await replaceKycFile('v1', 'id_front', JPG, 'Sharper photo', 'boss', pool);
+    assert.ok((await history('v1')) > h2, 'a file change is in the history too');
+    assert.equal(await isVerified(pool, 'v1'), true);
+    assert.equal((await listKyc('verified', pool)).find((r) => r.uid === 'v1')!.files.length, 4);
+    // an earlier last day chosen by an admin is not moved by a later document date
+    await pool.query("UPDATE user_kyc SET verified_until = '2050-01-01' WHERE uid = 'v1'");
+    await editKycDetails('v1', { idExpiry: '2085-01-01' }, 'x', 'boss', pool);
+    assert.equal((await identityOf(pool, 'v1')).verifiedUntil, '2050-01-01');
+  });
+  test('an approved record from before documents were kept can be corrected and given a photo', async () => {
+    await pool.query("INSERT INTO user_kyc (uid, status, full_name, country, contact, verified_at, verified_name, verified_country, updated_by) VALUES ('leg', 'verified', 'Old Name', 'AFGHANISTAN', '0700', now(), 'Old Name', 'AFGHANISTAN', 'test')");
+    await editKycDetails('leg', { fullName: 'New Name' }, 'x', 'boss', pool);
+    await replaceKycFile('leg', 'id_front', JPG, 'x', 'boss', pool);
+    assert.equal((await identityOf(pool, 'leg')).fullName, 'New Name');
+    assert.equal((await listKyc('verified', pool)).find((r) => r.uid === 'leg')!.files.length, 1);
+  });
+  test('revoke: no longer verified, sending paused, the form still filled in', async () => {
+    await status(withdrawKyc('v1', 'revoke', '', true, 'boss', pool), 400);
+    await status(withdrawKyc('v1', 'other', 'x', true, 'boss', pool), 400);
+    await status(withdrawKyc('nobody', 'reset', 'x', true, 'boss', pool), 409);
+    const h = await history('v1');
+    await withdrawKyc('v1', 'revoke', 'Name does not match', true, 'boss', pool);
+    assert.ok((await history('v1')) > h);
+    assert.equal(await isVerified(pool, 'v1'), false);
+    await status(assertCanSendOut(pool, 'v1'), 403);
+    const mine = (await myKyc('v1', pool)) as Awaited<ReturnType<typeof myKyc>> & { fullName?: string | null };
+    assert.deepEqual([mine.status, mine.revoked, mine.canSend, mine.reviewNote, mine.fullName, mine.kept], ['rejected', true, true, 'Name does not match', 'Maria Souza', ['id_back', 'id_front', 'selfie']]);
+    assert.ok((await listKyc('revoked', pool)).some((r) => r.uid === 'v1'));
+    await status(withdrawKyc('v1', 'revoke', 'x', false, 'boss', pool), 409, /not verified/);
+    await submitKyc('v1', DETAILS, 'web', pool);
+    assert.equal((await getKyc('v1', pool))!.revoked, false);
+    await reviewKyc('v1', 'verified', null, 'boss', pool);
+    await assertCanSendOut(pool, 'v1');
+  });
+  test('reset: everything is emptied and deleted, a new video code, and the user can register again', async () => {
+    const n = stored();
+    const code = (await getKyc('v1', pool))!.submission;
+    await withdrawKyc('v1', 'reset', 'Register again', false, 'boss', pool);
+    assert.equal(stored(), n - 3);
+    const k = (await getKyc('v1', pool))!;
+    assert.deepEqual([k.status, k.full_name, k.id_number, k.phone, k.revoked, k.review_note], ['none', null, null, null, true, 'Register again']);
+    assert.equal(k.submission, code, 'kept, so an old selfie video does not fit again');
+    assert.equal((await identityOf(pool, 'v1')).status, 'none');
+    assert.equal((await pool.query("SELECT 1 FROM kyc_file_deletions WHERE uid = 'v1'")).rowCount, 3);
+    assert.equal((await listKyc('revoked', pool)).find((r) => r.uid === 'v1')!.edits[0].field, 'reset');
+    await upload('v1');
+    await submitKyc('v1', DETAILS, 'web', pool);
+    await reviewKyc('v1', 'verified', null, 'boss', pool);
+    assert.equal(await isVerified(pool, 'v1'), true);
+  });
+  test('taking back an ended verification does not free the account; a waiting renewal stays', async () => {
+    await pool.query("UPDATE user_kyc SET verified_until = current_date - 1, required = false WHERE uid = 'v1'");
+    await status(assertCanSendOut(pool, 'v1'), 403, /expired/);
+    await upload('v1');
+    await submitKyc('v1', DETAILS, 'web', pool);
+    await withdrawKyc('v1', 'revoke', 'Old one was wrong', false, 'boss', pool);
+    assert.equal((await getKyc('v1', pool))!.status, 'submitted');
+    assert.equal((await pool.query("SELECT 1 FROM kyc_files WHERE uid = 'v1'")).rowCount, 3);
+    await status(assertCanSendOut(pool, 'v1'), 403);
   });
   test('an admin adds the missing photo to a rejected request: back in the queue; incomplete is never approved', async () => {
     await upload('e2');
@@ -522,6 +592,8 @@ describe('Telegram bot', () => {
 
   test('the result arrives in the person\'s language', async () => {
     await tap(9, 'lang:fa');
+    await tellResult(tg, '9', 'revoked', 'نام درست نیست', pool);
+    assert.match(last(), /لغو شد[\s\S]*نام درست نیست/);
     await tellResult(tg, '9', 'rejected', 'عکس تار است', pool);
     assert.match(last(), /قبول نشد[\s\S]*عکس تار است/);
   });

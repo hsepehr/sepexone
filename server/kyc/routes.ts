@@ -7,7 +7,7 @@ import { alertAdminChat } from '../p2p/p2p.ts';
 import { botStatus, connectBot, isFromTelegram, telegram } from '../telegram/api.ts';
 import { handleUpdate, tellResult, type TgUpdate } from './bot.ts';
 import { FILE_KINDS, KycError, limitUploads, MAX_VIDEO_BYTES, openForAdmin, saveDraftFile, withUploadSlot, type FileKind } from './files.ts';
-import { deleteKycFile, editKycDetails, getKyc, listKyc, myKyc, replaceKycFile, resendFiles, reviewKyc, setRequired, submitKyc, type AdminKycRow, type KycRow } from './kyc.ts';
+import { deleteKycFile, editKycDetails, getKyc, listKyc, myKyc, replaceKycFile, resendFiles, reviewKyc, setRequired, submitKyc, withdrawKyc, type AdminKycRow, type KycRow } from './kyc.ts';
 
 const adminView = (k: KycRow & Partial<AdminKycRow>) => ({
   uid: k.uid,
@@ -35,7 +35,7 @@ const adminView = (k: KycRow & Partial<AdminKycRow>) => ({
   files: k.files ?? [],
   deletions: k.deletions ?? [],
   edits: k.edits ?? [],
-  canCorrect: Boolean(k.submission) && (k.status === 'submitted' || k.status === 'rejected'),
+  revoked: k.revoked,
   sameId: k.same_id ?? [],
   submittedAt: k.submitted_at,
   reviewNote: k.review_note,
@@ -65,6 +65,11 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
     const r = await deps.getAdminFirestoreDb().collection('telegram_links').where('uid', '==', uid).limit(1).get();
     return r.empty ? null : r.docs[0].id;
   };
+  /** Waited for: the server may be paused as soon as it has answered. */
+  const tell = (uid: string, result: Parameters<typeof tellResult>[2], note: string | null) =>
+    telegramOf(uid)
+      .then((tgId) => (tgId ? tellResult(telegram, tgId, result, note) : undefined))
+      .catch((e: Error) => console.warn('[kyc] result not sent to Telegram:', e.message)); // e.g. never opened the bot
   /** The page must not wait for Telegram. */
   const quickBotStatus = () => Promise.race([botStatus().catch(() => null), new Promise<null>((r) => setTimeout(r, 2500, null))]);
   // no name or number in the message: the admin opens the panel to see them
@@ -95,7 +100,7 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
       const user = await requireUser(req, deps);
       const k = await getKyc(user.uid);
       res.setHeader('Cache-Control', 'private, no-store');
-      res.json({ status: k?.status ?? 'none', note: k?.status === 'rejected' ? k.review_note : null, at: k?.reviewed_at ?? null });
+      res.json({ status: k?.status ?? 'none', revoked: k?.revoked ?? false, note: k?.status === 'rejected' || k?.revoked ? k.review_note : null, at: k?.reviewed_at ?? null });
     } catch (err) {
       fail(res, err, 'Could not load verification');
     }
@@ -189,7 +194,21 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
     }
   });
 
-  // corrections before approval, for people who can only send a photo by chat; marked and logged
+  // take an approved verification back, or empty the form for a new one
+  app.post('/api/admin/kyc/withdraw', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const b = req.body || {};
+      const row = await withdrawKyc(String(b.uid || ''), b.mode, b.reason, b.block === true, admin.uid);
+      if (row) await tell(row.uid, b.mode === 'reset' ? 'reset' : 'revoked', String(b.reason).trim());
+      res.json({ record: row ? adminView(row) : null });
+    } catch (err) {
+      fail(res, err, 'Could not change the verification');
+    }
+  });
+
+  // corrections, for people who can only send a photo by chat or ask for a new mobile number; marked and logged
   app.post('/api/admin/kyc/details', async (req, res) => {
     try {
       if (!needLedger(res)) return;
@@ -263,11 +282,7 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
       const b = req.body || {};
       const row = await reviewKyc(String(b.uid || ''), b.decision, b.note, admin.uid, undefined, b.validUntil, b.resend);
       if (row && (row.status === 'verified' || row.status === 'rejected')) {
-        const { status, review_note } = row;
-        // waited for: the server may be paused as soon as it has answered
-        await telegramOf(row.uid)
-          .then((tgId) => (tgId ? tellResult(telegram, tgId, status, review_note) : undefined))
-          .catch((e: Error) => console.warn('[kyc] result not sent to Telegram:', e.message)); // e.g. never opened the bot
+        await tell(row.uid, row.status, row.review_note);
       }
       res.json({ record: row ? adminView(row) : null });
     } catch (err) {

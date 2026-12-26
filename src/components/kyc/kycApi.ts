@@ -33,6 +33,8 @@ export interface KycView {
   /** The last documents they sent; a renewal can be under review while status is verified. */
   request: 'none' | 'submitted' | 'verified' | 'rejected';
   canSend: boolean;
+  /** An admin took the verification back; reviewNote says why. */
+  revoked?: boolean;
   /** Last valid day, or null when it has no end. */
   verifiedUntil: string | null;
   required: boolean;
