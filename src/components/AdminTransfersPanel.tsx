@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPost } from '../firebase';
-import { formatUnits, toInput } from '../lib/units';
+import { toInput } from '../lib/units';
+import { useConsole } from './admin/ui';
 
 interface AssetSetting {
   asset: string;
@@ -14,29 +15,18 @@ interface Settings {
   global: { enabled: boolean; max_per_day: number };
   assets: AssetSetting[];
 }
-interface Row {
-  id: string;
-  asset: string;
-  decimals: number;
-  amount: string;
-  from: { uid: string; accountNo: string; label: string };
-  to: { uid: string; accountNo: string; label: string };
-  via: string;
-  note: string | null;
-  createdAt: string;
-}
 interface Draft {
   enabled: boolean;
   minAmount: string;
   dailyCap: string;
 }
 
-/** Admin: switch internal transfers on/off, per-asset limits, and the latest transfers. */
+/** Admin: switch internal transfers on/off, and per-asset limits. */
 export function AdminTransfersPanel({ fa }: { fa: boolean }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [maxPerDay, setMaxPerDay] = useState('20');
-  const [rows, setRows] = useState<Row[]>([]);
+  const nav = useConsole();
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -51,13 +41,9 @@ export function AdminTransfersPanel({ fa }: { fa: boolean }) {
   };
 
   const load = useCallback(async () => {
-    const [s, r] = await Promise.all([
-      authedGet<Settings>('/api/admin/transfers/settings'),
-      authedGet<{ transfers: Row[] }>('/api/admin/transfers?limit=50'),
-    ]);
+    const s = await authedGet<Settings>('/api/admin/transfers/settings');
     if (s.ok) apply(s.data);
     else setMsg(s.data.error || 'Could not load');
-    if (r.ok) setRows(r.data.transfers || []);
   }, []);
 
   useEffect(() => {
@@ -160,33 +146,9 @@ export function AdminTransfersPanel({ fa }: { fa: boolean }) {
         </table>
       </div>
 
-      {rows.length > 0 && (
-        <div className="overflow-x-auto">
-          <h3 className="text-xs font-semibold text-slate-300 mb-1">{fa ? 'آخرین انتقال‌ها' : 'Latest transfers'}</h3>
-          <table className="w-full text-[11px]">
-            <thead className="text-slate-400">
-              <tr>
-                <th className="text-start py-1">ID</th>
-                <th className="text-start py-1">{fa ? 'از' : 'From'}</th>
-                <th className="text-start py-1">{fa ? 'به' : 'To'}</th>
-                <th className="text-start py-1">{fa ? 'مقدار' : 'Amount'}</th>
-                <th className="text-start py-1">{fa ? 'زمان' : 'Time'}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} className="border-t border-slate-800 text-slate-200">
-                  <td className="py-1 font-mono-num">{r.id}</td>
-                  <td className="py-1" title={r.from.uid}>{r.from.label} <span className="text-slate-500 font-mono-num">#{r.from.accountNo}</span></td>
-                  <td className="py-1" title={r.to.uid}>{r.to.label} <span className="text-slate-500 font-mono-num">#{r.to.accountNo}</span> <span className="text-slate-500">({r.via})</span></td>
-                  <td className="py-1 font-mono-num" dir="ltr">{formatUnits(r.amount, r.decimals, 6)} {r.asset}</td>
-                  <td className="py-1 text-slate-400 whitespace-nowrap">{new Date(r.createdAt).toLocaleString(fa ? 'fa-IR' : 'en-US')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <button type="button" onClick={() => nav?.openTransactions({ kind: 'transfer' })} className="text-xs text-sky-300 cursor-pointer">
+        {fa ? 'دیدن همه انتقال‌ها در بخش تراکنش‌ها' : 'See every transfer under Transactions'}
+      </button>
     </section>
   );
 }

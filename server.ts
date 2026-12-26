@@ -22,6 +22,7 @@ import { registerProfileRoutes } from './server/profile/routes.ts';
 import { registerSecurityRoutes } from './server/security/routes.ts';
 import { registerMessageRoutes } from './server/messages/routes.ts';
 import { registerP2PRoutes } from './server/p2p/routes.ts';
+import { registerAdminConsoleRoutes } from './server/admin/routes.ts';
 import { registerStakingRewardRoutes, runStakingSettlement } from './server/staking/routes.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
 import { buildStonfiSwapMessages, simulateStonfiSwap, spotPriceInTon } from './server/swap/tonStonfi.ts';
@@ -372,6 +373,7 @@ export async function createApp() {
   registerProfileRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerMessageRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerP2PRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerAdminConsoleRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerStakingRewardRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();
 

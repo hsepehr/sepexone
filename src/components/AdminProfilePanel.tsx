@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { authedGet, authedPost } from '../firebase';
 import { Avatar } from './account/AccountBits';
 
@@ -13,9 +13,9 @@ interface AdminProfile {
 }
 
 /** Admin: find a user, correct the nickname or remove the photo. Every change is recorded with the admin and reason. */
-export function AdminProfilePanel({ fa }: { fa: boolean }) {
+export function AdminProfilePanel({ fa, user = '' }: { fa: boolean; user?: string }) {
   const L = (f: string, e: string) => (fa ? f : e);
-  const [who, setWho] = useState('');
+  const [who, setWho] = useState(user);
   const [found, setFound] = useState<AdminProfile | null>(null);
   const [name, setName] = useState('');
   const [reason, setReason] = useState('');
@@ -44,6 +44,11 @@ export function AdminProfilePanel({ fa }: { fa: boolean }) {
     }
     return false;
   };
+  // opened from an account: show it at once
+  useEffect(() => {
+    if (user) void run(() => authedGet(`/api/admin/profile?user=${encodeURIComponent(user)}`), '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
   const save = async (change: { name?: string; removePhoto?: boolean }) => {
     if (await run(() => authedPost('/api/admin/profile', { uid: found?.uid, reason, ...change }), L('ذخیره شد.', 'Saved.'))) setReason('');
   };

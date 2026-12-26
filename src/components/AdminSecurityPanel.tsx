@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPost } from '../firebase';
+import { usePager } from './admin/ui';
 
 interface Account {
   uid: string;
@@ -20,9 +21,9 @@ interface BlockedRow {
 }
 
 /** Admin: close or open withdrawals and sends of one account, remove a lost authenticator, set the USD limit. */
-export function AdminSecurityPanel({ fa }: { fa: boolean }) {
+export function AdminSecurityPanel({ fa, user = '' }: { fa: boolean; user?: string }) {
   const L = (f: string, e: string) => (fa ? f : e);
-  const [who, setWho] = useState('');
+  const [who, setWho] = useState(user);
   const [account, setAccount] = useState<Account | null>(null);
   const [blocked, setBlocked] = useState<BlockedRow[]>([]);
   const [limitUsd, setLimitUsd] = useState<number | null | undefined>(undefined);
@@ -59,6 +60,12 @@ export function AdminSecurityPanel({ fa }: { fa: boolean }) {
     setAccount(null);
     return run(() => authedGet(`/api/admin/security?user=${encodeURIComponent(user)}`), () => '');
   };
+  // opened from an account: show it at once
+  useEffect(() => {
+    if (user) void find(user);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+  const closedPage = usePager(blocked, 10);
   const block = async (on: boolean) => {
     await run(
       () => authedPost('/api/admin/security/block', { uid: account?.uid, blocked: on, reason }),
@@ -194,7 +201,7 @@ export function AdminSecurityPanel({ fa }: { fa: boolean }) {
         <div className="text-xs">
           <h3 className="mb-1 font-semibold text-slate-200">{L('حساب‌های بسته', 'Closed accounts')}</h3>
           <ul className="divide-y divide-slate-800">
-            {blocked.map((b) => (
+            {closedPage.rows.map((b) => (
               <li key={b.uid} className="flex items-center justify-between gap-3 py-2 text-slate-300">
                 <span className="min-w-0 truncate">
                   <bdi className="font-mono-num text-white">{b.accountNo || b.uid}</bdi> · {b.reason}
@@ -205,6 +212,7 @@ export function AdminSecurityPanel({ fa }: { fa: boolean }) {
               </li>
             ))}
           </ul>
+          {closedPage.pager}
         </div>
       )}
     </section>

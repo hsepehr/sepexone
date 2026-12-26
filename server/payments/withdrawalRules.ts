@@ -47,7 +47,7 @@ export async function isTrusted(db: Db, uid: string): Promise<boolean> {
 /** USD price of one whole token; null when it is unknown or its sources disagree. */
 export type UsdOf = (a: { code: string; chain: string; decimals: number; contract_address: string | null }) => Promise<number | null>;
 
-const marketUsd: UsdOf = async (a) => {
+export const marketUsd: UsdOf = async (a) => {
   if (STABLES.has(a.code)) return 1;
   // loaded on use, so this file does not tie the payments code to the Spot code
   const { assetUsdPrice } = await import('../spot/oracle.ts');

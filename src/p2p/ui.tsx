@@ -87,7 +87,7 @@ export function Seg<T extends string>({
           type="button"
           onClick={() => onChange(o.value)}
           className={cx(
-            'flex-1 rounded-lg px-5 py-1.5 text-sm font-bold transition',
+            'flex-1 whitespace-nowrap rounded-lg px-5 py-1.5 text-sm font-bold transition',
             value === o.value
               ? o.tone === 'sell'
                 ? 'bg-[#f6465d] text-white'

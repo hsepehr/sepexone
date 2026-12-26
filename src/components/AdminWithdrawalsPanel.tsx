@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPost } from '../firebase';
 import { formatUnits } from '../lib/units';
+import { useConsole, usePager } from './admin/ui';
 
 interface Row {
   id: string;
@@ -29,6 +30,8 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
   const [status, setStatus] = useState<Status>('review');
   const [rows, setRows] = useState<Row[]>([]);
   const [msg, setMsg] = useState('');
+  const nav = useConsole();
+  const { rows: shown, pager } = usePager(rows, 15);
 
   const load = useCallback(async () => {
     const r = await authedGet<{ withdrawals: Row[] }>(`/api/admin/withdrawals?status=${status}`);
@@ -72,16 +75,22 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
         </p>
       )}
       {msg && <p className="text-xs text-slate-300">{msg}</p>}
-      <table className="w-full text-xs">
+      <div className="overflow-x-auto">
+      <table className="w-full min-w-[640px] text-xs">
         <tbody>
           {rows.length === 0 && (
             <tr>
               <td className="py-2 text-slate-500">{fa ? 'موردی نیست.' : 'Nothing here.'}</td>
             </tr>
           )}
-          {rows.map((w) => (
+          {shown.map((w) => (
             <tr key={w.id} className="border-t border-slate-800 text-slate-200">
-              <td className="py-2 font-mono-num">{w.id}</td>
+              <td className="py-2 font-mono-num">
+                <button type="button" onClick={() => nav?.search(w.id)} className="text-sky-300 cursor-pointer">{w.id}</button>
+                <button type="button" onClick={() => nav?.openAccount({ user: w.uid })} className="block text-[11px] text-slate-500 hover:text-sky-300 cursor-pointer">
+                  {fa ? 'دیدن حساب کاربر' : 'Open the account'}
+                </button>
+              </td>
               <td className="py-2">
                 {w.asset}
                 {w.first && <span className="ms-1 px-1 rounded bg-rose-500/20 text-rose-200 text-[10px]">{fa ? 'اولین برداشت' : 'first withdrawal'}</span>}
@@ -121,6 +130,8 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
           ))}
         </tbody>
       </table>
+      </div>
+      {pager}
     </section>
   );
 }
