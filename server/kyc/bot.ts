@@ -1,4 +1,6 @@
 /**
+ * The Telegram bot: its menu, the way to the support chat (../messages/support.ts), and identity verification.
+ *
  * Identity verification inside the Telegram bot: the same questions, checks, storage and admin queue as the website.
  * One question at a time; the place in the questions is kept in kyc_bot_sessions, so a person can stop and go on later.
  * Photos, the video and the document number are deleted from the chat as soon as they are saved.
@@ -7,6 +9,7 @@ import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { countryInfo, matchCountry } from '../p2p/p2p.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
+import { answerFromSupport, supportChat, toSupport } from '../messages/support.ts';
 import { TelegramFileTooBig, type Tg } from '../telegram/api.ts';
 import { isKycReady, KycError, limitUploads, saveDraftFile, withUploadSlot, type FileKind } from './files.ts';
 import { check, getKyc, ID_TYPES, myKyc, neededFiles, resendFiles, submitKyc, userView, type IdType } from './kyc.ts';
@@ -31,8 +34,9 @@ interface TgFile {
 export interface TgMessage {
   message_id: number;
   chat: { id: number; type: string };
-  from?: { id: number; is_bot?: boolean; language_code?: string };
+  from?: { id: number; is_bot?: boolean; language_code?: string; first_name?: string; last_name?: string; username?: string };
   text?: string;
+  reply_to_message?: { message_id: number };
   photo?: TgFile[];
   document?: TgFile;
   video?: TgFile;
@@ -271,6 +275,29 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
     await ask();
   };
 
+  /* ---------------- support chat ---------------- */
+  const askSupport = () =>
+    say(
+      s.step
+        ? L({ fa: 'احراز هویت شما هنوز تمام نشده است. سؤال خود را این‌طور در یک پیام بنویسید:\n/support سؤال شما', en: 'Your identity verification is still open. Write your question in one message like this:\n/support your question' })
+        : L({ fa: 'پیام خود را همین‌جا بنویسید. تیم پشتیبانی در همین چت جواب می‌دهد.', en: 'Write your message here. The support team will answer in this chat.' }),
+    );
+  const passOn = async (message: TgMessage, text = message.text) => {
+    if (!row) await save(); // remembers the language for later messages
+    const result = await toSupport(message, { tgId, uid }, tg, pool, text);
+    if (result === 'again') return;
+    await say(
+      L(
+        {
+          first: { fa: '✅ پیام شما به پشتیبانی رسید. جواب را همین‌جا می‌فرستیم.', en: '✅ Support has your message. We will answer here.' },
+          too_many: { fa: 'پیام‌های زیادی فرستادید. لطفاً چند دقیقه بعد دوباره بنویسید.', en: 'You have sent many messages. Please write again in a few minutes.' },
+          closed: { fa: 'پشتیبانی از این چت هنوز فعال نیست. لطفاً بعداً دوباره امتحان کنید.', en: 'Support is not open in this chat yet. Please try again later.' },
+          failed: { fa: '❌ پیام شما نرسید. لطفاً کمی بعد دوباره بفرستید.', en: '❌ Your message was not delivered. Please send it again in a moment.' },
+        }[result],
+      ),
+    );
+  };
+
   /* ---------------- buttons ---------------- */
   const cb = u.callback_query;
   if (cb) {
@@ -280,7 +307,8 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
       s.lang = value === 'fa' ? 'fa' : 'en';
       await save();
       await ask();
-    } else if (action === 'start') await start();
+    } else if (action === 'support') await askSupport();
+    else if (action === 'start') await start();
     else if (action === 'restart' && s.step) await start();
     else if (action === 'whole') await start(true);
     else if (action === 'same' && value === s.step) {
@@ -325,9 +353,17 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
   const input = (m.text || '').trim();
   const command = /^\/([a-z]+)(?:@\w+)?(?:\s+(.*))?$/i.exec(input);
 
+  /* ---------------- answers written in the support chat ---------------- */
+  const isSupport = (await supportChat(pool)) === tgId;
+  if (isSupport && (await answerFromSupport(m, tg, pool))) return;
+
   /* ---------------- commands ---------------- */
+  // apart from the others, because the question may have several lines
+  const question = /^\/support(?:@\w+)?(?:\s+([\s\S]+))?$/i.exec(input);
+  if (question && !isSupport) return void (await (question[1] ? passOn(m, question[1]) : askSupport()));
   if (command) {
     const name = command[1].toLowerCase();
+    if (name === 'start' && command[2] === 'support') return void (await askSupport());
     if (name === 'kyc' || (name === 'start' && command[2] === 'kyc')) return void (await start());
     if (name === 'cancel' && s.step) {
       s.step = null;
@@ -336,10 +372,17 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
       return void (await say(L({ fa: 'متوقف شد و جواب‌های شما پاک شد. هر وقت خواستید: /kyc', en: 'Stopped, and your answers were removed. Whenever you like: /kyc' })));
     }
   }
+  if (!s.step && isSupport && !command) {
+    return void (await say('این چت، چت پشتیبانی است. برای جواب دادن، روی پیام کاربر Reply بزنید و جواب را بنویسید.'));
+  }
+  if (!s.step && !command) return void (await passOn(m));
   if (!s.step) {
-    const buttons: Button[][] = [[{ text: L({ fa: 'احراز هویت', en: 'Verify my identity' }), callback_data: 'start' }]];
+    const buttons: Button[][] = [
+      [{ text: L({ fa: 'احراز هویت', en: 'Verify my identity' }), callback_data: 'start' }],
+      [{ text: L({ fa: 'تماس با پشتیبانی', en: 'Contact support' }), callback_data: 'support' }],
+    ];
     if (siteUrl().startsWith('https://')) buttons.unshift([{ text: L({ fa: 'باز کردن سیپیکس', en: 'Open Sepex' }), url: siteUrl() }]);
-    return void (await say(L({ fa: 'به سیپیکس خوش آمدید.', en: 'Welcome to Sepex.' }), buttons));
+    return void (await say(L({ fa: 'به سیپیکس خوش آمدید. اگر سؤالی دارید، همین‌جا بنویسید؛ پیام شما به پشتیبانی می‌رسد.', en: 'Welcome to Sepex. If you have a question, just write it here and it goes to our support team.' }), buttons));
   }
   if (command) return void (await ask());
 

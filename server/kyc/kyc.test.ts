@@ -608,6 +608,6 @@ describe('Telegram bot', () => {
     const set = calls.filter((c) => c.method === 'setWebhook').at(-1)!;
     assert.equal(set.params.secret_token, webhookSecret());
     const menu = calls.filter((c) => c.method === 'setMyCommands').at(-1)!.params.commands as Array<{ command: string }>;
-    assert.deepEqual(menu.map((c) => c.command), ['start', 'kyc']);
+    assert.deepEqual(menu.map((c) => c.command), ['start', 'kyc', 'support']);
   });
 });
