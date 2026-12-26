@@ -263,7 +263,7 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
     const no = (await pool.query<{ account_no: string }>('SELECT account_no FROM user_account_numbers WHERE uid = $1', [uid])).rows[0]?.account_no;
     await say(
       L({
-        fa: `احراز هویت سپکس${no ? ` برای حساب ${no}` : ''}\n\nاین برای حسابی است که با همین تلگرام باز می‌شود. اگر با گوگل وارد می‌شوید، اول در پروفایل سایت تلگرام را وصل کنید.\n\nمدرک شناسایی خود را آماده کنید. حدود ۳ دقیقه وقت می‌گیرد. مدارک رمزگذاری می‌شود و فقط تیم بررسی آن را می‌بیند. عکس‌ها و ویدیو بعد از ذخیره از این چت پاک می‌شود.\n\nبرای توقف: /cancel`,
+        fa: `احراز هویت سیپیکس${no ? ` برای حساب ${no}` : ''}\n\nاین برای حسابی است که با همین تلگرام باز می‌شود. اگر با گوگل وارد می‌شوید، اول در پروفایل سایت تلگرام را وصل کنید.\n\nمدرک شناسایی خود را آماده کنید. حدود ۳ دقیقه وقت می‌گیرد. مدارک رمزگذاری می‌شود و فقط تیم بررسی آن را می‌بیند. عکس‌ها و ویدیو بعد از ذخیره از این چت پاک می‌شود.\n\nبرای توقف: /cancel`,
         en: `Sepex identity verification${no ? ` for account ${no}` : ''}\n\nThis is for the account that opens with this Telegram. If you sign in with Google, link Telegram in your website profile first.\n\nHave your ID ready. It takes about 3 minutes. Your documents are encrypted and only the review team can open them. Photos and the video are deleted from this chat once saved.\n\nTo stop: /cancel`,
       }),
       [[{ text: s.lang === 'fa' ? 'English' : 'فارسی', callback_data: s.lang === 'fa' ? 'lang:en' : 'lang:fa' }]],
@@ -338,8 +338,8 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, langCode: strin
   }
   if (!s.step) {
     const buttons: Button[][] = [[{ text: L({ fa: 'احراز هویت', en: 'Verify my identity' }), callback_data: 'start' }]];
-    if (siteUrl().startsWith('https://')) buttons.unshift([{ text: L({ fa: 'باز کردن سپکس', en: 'Open Sepex' }), url: siteUrl() }]);
-    return void (await say(L({ fa: 'به سپکس خوش آمدید.', en: 'Welcome to Sepex.' }), buttons));
+    if (siteUrl().startsWith('https://')) buttons.unshift([{ text: L({ fa: 'باز کردن سیپیکس', en: 'Open Sepex' }), url: siteUrl() }]);
+    return void (await say(L({ fa: 'به سیپیکس خوش آمدید.', en: 'Welcome to Sepex.' }), buttons));
   }
   if (command) return void (await ask());
 
@@ -400,11 +400,11 @@ export async function tellResult(tg: Tg, tgId: string, status: 'verified' | 'rej
   const text =
     status === 'verified'
       ? fa
-        ? '✅ هویت شما در سپکس تأیید شد.'
+        ? '✅ هویت شما در سیپیکس تأیید شد.'
         : '✅ Your identity is verified on Sepex.'
       : status !== 'rejected'
         ? fa
-          ? `⚠️ تأیید هویت شما در سپکس لغو شد.\nدلیل: ${note}\n\nبرای ثبت دوباره: /kyc`
+          ? `⚠️ تأیید هویت شما در سیپیکس لغو شد.\nدلیل: ${note}\n\nبرای ثبت دوباره: /kyc`
           : `⚠️ Your verification on Sepex was withdrawn.\nReason: ${note}\n\nTo verify again: /kyc`
       : fa
         ? `❌ احراز هویت شما قبول نشد.\nدلیل: ${note}\n\nبرای ارسال دوباره: /kyc`

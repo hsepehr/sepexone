@@ -246,8 +246,8 @@ export function Empty({ children }: { children: React.ReactNode }) {
 export function Logo({ suffix }: { suffix?: string }) {
   return (
     <a href="/" className="flex items-center gap-2 font-bold" dir="ltr">
-      <span className="rounded-lg border border-emerald-800 bg-emerald-950 px-1.5 text-sm text-emerald-300">S1</span>
-      <span className="text-lg">Sepex One</span>
+      <img src="/sepex-icon.svg" alt="" width={32} height={32} className="h-8 w-8 shrink-0" />
+      <span className="text-lg">Sepex</span>
       {suffix && <span className="rounded-md bg-amber-400/10 px-1.5 py-0.5 text-xs font-extrabold text-amber-300">{suffix}</span>}
     </a>
   );

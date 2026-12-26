@@ -39,7 +39,7 @@ function Console({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa
     }
   }, [L]);
   useEffect(() => {
-    document.title = 'Sepex One P2P Admin';
+    document.title = 'Sepex P2P Admin';
   }, []);
   useEffect(() => {
     if (ready && user) {

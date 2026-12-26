@@ -56,7 +56,7 @@ const TYPES: Array<{
   },
 ];
 
-/** Internal transfer to another Sepex One user: instant, free, off-chain. */
+/** Internal transfer to another Sepex user: instant, free, off-chain. */
 export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose: () => void; funds: ExchangeFunds }) {
   const { language } = useAuthBridge();
   const fa = language === 'fa';

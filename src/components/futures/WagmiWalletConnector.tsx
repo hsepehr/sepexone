@@ -6,7 +6,7 @@ import { useConnection, useDisconnect, useSwitchChain } from 'wagmi';
 
 /**
  * Bridges the site's own wagmi / Reown AppKit wallet to the Orderly SDK, so the
- * futures page uses the same EVM wallet as the rest of Sepex One instead of
+ * futures page uses the same EVM wallet as the rest of Sepex instead of
  * opening a second wallet modal.
  */
 export function WagmiWalletConnector({

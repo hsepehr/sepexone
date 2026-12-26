@@ -67,7 +67,7 @@ function makeDatafeed(markets: { current: Markets }) {
       setTimeout(() => {
         if (!m) return onError('unknown_symbol');
         // the legend shows only the pair and timeframe, never where the candles come from
-        const exchange = 'Sepex One';
+        const exchange = 'Sepex';
         onResolve({
           name: m.symbol,
           ticker: m.symbol,
