@@ -161,8 +161,8 @@ export const LEGAL: Record<LegalPageId, LegalDoc> = {
         h: { fa: '۲. برای چه استفاده می‌شود', en: '2. What it is used for' },
         p: [
           {
-            fa: 'برای اجرای حساب و معاملات شما، امنیت، حل اختلاف P2P، پشتیبانی، پیام‌های مهم در تلگرام و انجام وظایف قانونی. اطلاعات شما را نمی‌فروشیم.',
-            en: 'To run your account and trades, for security, P2P disputes, support, important Telegram messages and legal duties. We do not sell your data.',
+            fa: 'برای اجرای حساب و معاملات شما، امنیت، حل اختلاف P2P، پشتیبانی، پیام‌های مهم در تلگرام و ایمیل و انجام وظایف قانونی. اطلاعات شما را نمی‌فروشیم.',
+            en: 'To run your account and trades, for security, P2P disputes, support, important messages by Telegram and email, and legal duties. We do not sell your data.',
           },
         ],
       },
@@ -170,8 +170,8 @@ export const LEGAL: Record<LegalPageId, LegalDoc> = {
         h: { fa: '۳. چه کسانی آن را می‌بینند', en: '3. Who else sees it' },
         p: [
           {
-            fa: 'خدماتی که سایت با آن‌ها کار می‌کند: Google Cloud و Firebase (میزبانی و ورود)، Neon (دیتابیس) و Telegram (ورود و پیام).',
-            en: 'Services the site runs on: Google Cloud and Firebase (hosting and sign-in), Neon (database) and Telegram (sign-in and messages).',
+            fa: 'خدماتی که سایت با آن‌ها کار می‌کند: Google Cloud و Firebase (میزبانی و ورود)، Neon (دیتابیس)، Telegram (ورود و پیام) و Gmail (ایمیل‌های امنیتی).',
+            en: 'Services the site runs on: Google Cloud and Firebase (hosting and sign-in), Neon (database), Telegram (sign-in and messages) and Gmail (security emails).',
           },
           {
             fa: 'وقتی از سواپ، فیوچرز یا اتصال کیف پول استفاده می‌کنید، آدرس کیف پول و درخواست شما به ارائه‌دهندگان همان خدمت می‌رسد؛ مانند STON.fi، ‏0x، ‏KyberSwap، ‏Orderly و Reown/WalletConnect. نمودارها قیمت را مستقیم از خدمات بیرونی می‌گیرند. این خدمات ممکن است دادهٔ فنی خود را جمع کنند.',

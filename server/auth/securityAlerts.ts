@@ -1,14 +1,16 @@
 /**
- * Account security messages to the user's own Telegram (free Bot API, same bot as sign-in).
+ * Account security messages to the user's own Telegram (free Bot API, same bot as sign-in) and to their email.
  *
- * They go to EVERY Telegram account that can sign in to the exchange account, not only the newest one, so
+ * On Telegram they go to EVERY account that can sign in to the exchange account, not only the newest one, so
  * someone who got into the account cannot silence them by linking a Telegram of their own.
- * Best effort: a user without Telegram, or who never started the bot, gets no message; the security wait still applies.
+ * The email goes to the confirmed address of the Google sign-in, so a user without Telegram is told too (./mail.ts).
+ * Best effort: if neither can be reached the security wait still applies.
  */
 import { sendTelegram } from '../p2p/p2p.ts';
 import type { SecureRouteDeps } from '../secureRoutes.ts';
+import { emailAlert } from './mail.ts';
 
-const MAX_WAIT_MS = 3000;
+const MAX_WAIT_MS = 5000; // the server may be paused once the request is answered, so a slow email needs this time
 
 export async function telegramIdsOf(uid: string, deps: SecureRouteDeps): Promise<string[]> {
   const ids = new Set<string>();
@@ -39,12 +41,23 @@ export function heldWithdrawalText(amount: string, asset: string, address: strin
   );
 }
 
-/** Sends to all of the user's Telegram accounts. Never throws, and never holds the request up for long. */
-export async function alertUser(uid: string, text: string, deps: SecureRouteDeps, send: typeof sendTelegram = sendTelegram): Promise<void> {
-  const work = Promise.resolve()
-    .then(() => telegramIdsOf(uid, deps))
-    .then((ids) => Promise.all(ids.map((id) => send(id, text).catch(() => false))))
-    .catch((err: unknown) => console.error('[security] user alert failed', (err as Error).message));
+/** Sends to all of the user's Telegram accounts and their email. Never throws, and never holds the request up for long. */
+export async function alertUser(
+  uid: string,
+  text: string,
+  deps: SecureRouteDeps,
+  send: typeof sendTelegram = sendTelegram,
+  email: (uid: string, text: string, deps: SecureRouteDeps) => Promise<unknown> = emailAlert,
+): Promise<void> {
+  // Two separate ways: one failing never stops the other.
+  const attempt = (way: string, run: () => Promise<unknown>) =>
+    Promise.resolve()
+      .then(run)
+      .catch((err: unknown) => console.error(`[security] user alert by ${way} failed`, (err as Error).message));
+  const work = Promise.all([
+    attempt('Telegram', async () => Promise.all((await telegramIdsOf(uid, deps)).map((id) => send(id, text).catch(() => false)))),
+    attempt('email', () => email(uid, text, deps)),
+  ]);
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([work, new Promise((r) => (timer = setTimeout(r, MAX_WAIT_MS)))]);
   clearTimeout(timer);
