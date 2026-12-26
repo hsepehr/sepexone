@@ -17,6 +17,7 @@ import { buildJettonTransfer } from './tonPayloads.ts';
 import {
   adminDecide,
   cancelWithdrawal,
+  linkWallet,
   parseAmount,
   promoteDelayed,
   publicView,
@@ -25,13 +26,14 @@ import {
   WithdrawalError,
   type WithdrawalRow,
 } from './withdrawals.ts';
+import { confirmable } from '../security/routes.ts';
 import { alertReviews, isTrusted, KYC_WINDOW_DAYS, loadRules, saveRules } from './withdrawalRules.ts';
 import { alertUser, heldWithdrawalText, newWalletText } from '../auth/securityAlerts.ts';
 
 export function fail(res: Response, err: unknown, fallback: string) {
   const status = (err as { status?: number }).status;
   if (status && (status < 500 || status === 503)) {
-    res.status(status).json({ error: (err as Error).message });
+    res.status(status).json({ error: (err as Error).message, ...(err as { info?: Record<string, unknown> }).info });
     return;
   }
   console.error(`[payments] ${fallback}`, err);
@@ -150,12 +152,9 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       });
       if (!result.ok) throw new WithdrawalError(400, result.reason);
       const raw = result.address.toRawString();
-      const ins = await getPool().query(
-        `INSERT INTO wallet_links (uid, chain, address, public_key) VALUES ($1, 'TON', $2, $3)
-         ON CONFLICT (chain, address) DO NOTHING`,
-        [user.uid, raw, result.publicKey],
-      );
-      if (!ins.rowCount) {
+      const publicKey = result.publicKey;
+      const isNew = await confirmable(user.uid, req.body, deps, (proof) => linkWallet(user.uid, 'TON', raw, publicKey, proof));
+      if (!isNew) {
         const owner = await getPool().query<{ uid: string }>(`SELECT uid FROM wallet_links WHERE chain = 'TON' AND address = $1`, [raw]);
         if (owner.rows[0]?.uid !== user.uid) throw new WithdrawalError(409, 'This wallet is already linked to another account');
       } else {
@@ -335,13 +334,16 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
       const body = req.body as { asset?: unknown; amount?: unknown; toAddress?: unknown; network?: unknown };
-      const w = await requestWithdrawal({
-        uid: user.uid,
-        asset: String(body.asset || ''),
-        amount: String(body.amount || ''),
-        toAddress: String(body.toAddress || ''),
-        network: body.network === 'BSC' ? 'BSC' : 'TON',
-      });
+      const w = await confirmable(user.uid, req.body, deps, (proof) =>
+        requestWithdrawal({
+          uid: user.uid,
+          asset: String(body.asset || ''),
+          amount: String(body.amount || ''),
+          toAddress: String(body.toAddress || ''),
+          network: body.network === 'BSC' ? 'BSC' : 'TON',
+          proof,
+        }),
+      );
       if (w.status === 'approved') wakeSigner('withdrawal approved automatically');
       if (w.status === 'review') await alertReviews(getPool()).catch((err: unknown) => console.error('[payments] review alert', err));
       const view = publicView(w);
@@ -382,13 +384,14 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!needLedger(res)) return;
       await requireAdmin(req, deps);
       const status = String(req.query.status || 'review');
-      const r = await getPool().query<WithdrawalRow & { decimals: number; first: boolean; kyc: string | null }>(
+      const r = await getPool().query<WithdrawalRow & { decimals: number; first: boolean; kyc: string | null; blocked: boolean }>(
         `SELECT w.*, a.decimals, k.status AS kyc,
+                EXISTS (SELECT 1 FROM user_security s WHERE s.uid = w.uid AND (s.blocked OR s.hold_until > now())) AS blocked,
                 NOT EXISTS (SELECT 1 FROM withdrawals d WHERE d.uid = w.uid AND d.status = 'completed' AND d.reviewed_by IS NOT NULL) AS first
            FROM withdrawals w JOIN assets a ON a.code = w.asset LEFT JOIN user_identity k ON k.uid = w.uid WHERE w.status = $1 ORDER BY w.id LIMIT 200`,
         [status],
       );
-      res.json({ withdrawals: r.rows.map((w) => ({ ...publicView(w), uid: w.uid, error: w.error, decimals: w.decimals, first: w.first, kycVerified: w.kyc === 'verified' })) });
+      res.json({ withdrawals: r.rows.map((w) => ({ ...publicView(w), uid: w.uid, error: w.error, decimals: w.decimals, first: w.first, blocked: w.blocked, kycVerified: w.kyc === 'verified' })) });
     } catch (err) {
       fail(res, err, 'Could not load withdrawals');
     }

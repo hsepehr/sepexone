@@ -22,7 +22,8 @@ import {
 import { BSC_HEARTBEAT_KEY, CRON_HEARTBEAT_KEY, readHeartbeat } from './hotWallet.ts';
 import { fail, proofSecret, requireAdmin } from './routes.ts';
 import { wakeSigner } from './signerWake.ts';
-import { parseAmount, WithdrawalError } from './withdrawals.ts';
+import { linkWallet, parseAmount, WithdrawalError } from './withdrawals.ts';
+import { confirmable } from '../security/routes.ts';
 import { alertUser, newWalletText } from '../auth/securityAlerts.ts';
 
 let clientOverride: BscClient | null = null;
@@ -74,11 +75,8 @@ export function registerBscRoutes(app: Express, deps: SecureRouteDeps, needLedge
         .catch(() => false);
       if (!ok) throw new WithdrawalError(400, 'The signature does not match this wallet');
       const pool = getPool();
-      const ins = await pool.query(
-        `INSERT INTO wallet_links (uid, chain, address) VALUES ($1, 'BSC', $2) ON CONFLICT (chain, address) DO NOTHING`,
-        [user.uid, address],
-      );
-      if (!ins.rowCount) {
+      const isNew = await confirmable(user.uid, req.body, deps, (proof) => linkWallet(user.uid, 'BSC', address, null, proof));
+      if (!isNew) {
         const owner = await pool.query<{ uid: string }>(`SELECT uid FROM wallet_links WHERE chain = 'BSC' AND address = $1`, [address]);
         if (owner.rows[0]?.uid !== user.uid) throw new WithdrawalError(409, 'This wallet is already linked to another account');
       } else {

@@ -16,6 +16,9 @@ import { loadAssets } from './deposits.ts';
 import { normalizeEvmAddress } from '../chain/bscClient.ts';
 import { loadBscListings, ownBscAddresses, toOnchain } from './bsc.ts';
 import { assertCanSendOut } from '../kyc/kyc.ts';
+import { guardNewWallet, guardSend, type Proof } from '../security/guard.ts';
+import { SecurityError } from '../security/controls.ts';
+import { human } from './hotWallet.ts';
 import { kycCheck, KYC_WINDOW_DAYS, loadUsdPrices } from './withdrawalRules.ts';
 
 export type Network = 'TON' | 'BSC';
@@ -38,6 +41,20 @@ export async function moveWalletLinks(fromUid: string, toUid: string, pool: pg.P
     [toUid, fromUid],
   );
   return r.rows;
+}
+
+/** Links a wallet the user just proved by signature. false when it was linked before (to anyone). */
+export async function linkWallet(uid: string, chain: Network, address: string, publicKey: string | null, proof: Proof, pool: pg.Pool = getPool()): Promise<boolean> {
+  return withTx(pool, async (c) => {
+    const ins = await c.query('INSERT INTO wallet_links (uid, chain, address, public_key) VALUES ($1, $2, $3, $4) ON CONFLICT (chain, address) DO NOTHING', [
+      uid,
+      chain,
+      address,
+      publicKey,
+    ]);
+    if (ins.rowCount) await guardNewWallet(c, uid, proof);
+    return Boolean(ins.rowCount);
+  });
 }
 
 export class WithdrawalError extends Error {
@@ -108,6 +125,8 @@ export interface RequestWithdrawalInput {
   amount: string; // human units, gross (fee included)
   toAddress: string;
   network?: Network; // default TON
+  /** the user's second step, see server/security/guard.ts */
+  proof?: Proof;
 }
 
 /** What a network's listing of an asset allows (amounts in ledger units). */
@@ -199,6 +218,22 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
         );
       }
 
+      const shownTo = network === 'TON' ? Address.parseRaw(destRaw).toString({ bounceable: false, urlSafe: true }) : destRaw;
+      const sum = `${human(amount.toString(), asset.decimals)} ${asset.code}`;
+      await guardSend(
+        c,
+        input.uid,
+        {
+          asset: asset.code,
+          amount,
+          withdrawal: true,
+          action: `withdrawal:${network}:${asset.code}:${amount}:${destRaw}`,
+          message: `برداشت ${sum} به آدرس (${network})\nWithdrawal of ${sum} to (${network})\n\n${shownTo}`,
+        },
+        prices,
+        input.proof,
+      );
+
       const link = await c.query<{ verified_at: Date }>('SELECT verified_at FROM wallet_links WHERE uid = $1 AND chain = $2 AND address = $3', [
         input.uid,
         network,
@@ -235,7 +270,7 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
       return w;
     });
   } catch (err) {
-    if (err instanceof WithdrawalError) throw err;
+    if (err instanceof WithdrawalError || err instanceof SecurityError) throw err;
     const le = toLedgerError(err);
     if (le.code === 'insufficient_funds') throw new WithdrawalError(400, 'Insufficient balance');
     throw le;

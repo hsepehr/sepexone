@@ -84,8 +84,8 @@ before(async () => {
   assert.equal((await pool.query(`SELECT paused FROM hot_wallet_settings`)).rows[0].paused, true, 'hot wallet starts paused');
   await pool.query(`UPDATE assets SET auto_approve_max = $1, hot_daily_cap = $2 WHERE code = 'GRAM'`, [String(100n * TON), String(100_000n * TON)]);
   await pool.query(`UPDATE hot_wallet_settings SET paused = false`);
-  // the account rules of migration 022 have their own tests
-  await pool.query(`UPDATE hot_wallet_settings SET first_needs_admin = false, kyc_above_usd = NULL`);
+  // the account rules of migrations 022 and 026 have their own tests
+  await pool.query(`UPDATE hot_wallet_settings SET first_needs_admin = false, kyc_above_usd = NULL, second_factor_above_usd = NULL`);
 });
 after(async () => {
   await pool.end();

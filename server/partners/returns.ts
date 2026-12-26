@@ -14,6 +14,8 @@ import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { assertCanSendOut } from '../kyc/kyc.ts';
+import { SecurityError } from '../security/controls.ts';
+import { guardSend, loadSendPrices, type Proof } from '../security/guard.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import { uidFromAccount } from '../transfers/payouts.ts';
 import { TransferError, type UserDirectory } from '../transfers/transfers.ts';
@@ -123,7 +125,7 @@ export async function pickTelegramId(uid: string, linked: string[], pool: pg.Poo
 
 /** `telegramId` must come from the server's own record of a verified Telegram sign-in or link, never from the request. */
 export async function createReturn(
-  input: { uid: string; telegramId: string | null; projectId: unknown; asset: unknown; amount: unknown; requestKey: unknown },
+  input: { uid: string; telegramId: string | null; projectId: unknown; asset: unknown; amount: unknown; requestKey: unknown; proof?: Proof },
   dir: UserDirectory,
   pool: pg.Pool = getPool(),
 ) {
@@ -153,6 +155,7 @@ export async function createReturn(
   const user = await dir.getUser(uid);
   if (!user || user.disabled) throw new TransferError(403, 'This account cannot send transfers', 'account_disabled');
 
+  const prices = await loadSendPrices(pool, uid, asset);
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
@@ -164,8 +167,8 @@ export async function createReturn(
       return { transfer: userRow(raced), created: false };
     }
     await assertCanSendOut(c, uid, (status, msg) => new TransferError(status, msg, 'sender_blocked'));
-    const p = await c.query<{ sender_uid: string; daily_cap: string }>(
-      `SELECT p.sender_uid, l.daily_cap::text FROM partner_projects p JOIN partner_return_limits l ON l.project_id = p.id AND l.asset = $2
+    const p = await c.query<{ sender_uid: string; daily_cap: string; label: string }>(
+      `SELECT p.sender_uid, l.daily_cap::text, (SELECT label FROM payout_senders s WHERE s.uid = p.sender_uid) AS label FROM partner_projects p JOIN partner_return_limits l ON l.project_id = p.id AND l.asset = $2
          JOIN partner_return_users u ON u.project_id = p.id AND u.uid = $3 AND u.allowed
         WHERE p.id = $1 AND p.enabled AND p.key_hash IS NOT NULL AND p.webhook_url IS NOT NULL AND l.daily_cap > 0`,
       [projectId, asset, uid],
@@ -180,6 +183,19 @@ export async function createReturn(
     if ((await usedToday(c, projectId, asset)) + amount > BigInt(p.rows[0].daily_cap)) {
       throw new TransferError(400, "Today's limit for this transfer is reached", 'daily_amount_limit');
     }
+    const sum = `${human(amount.toString(), dec.rows[0].decimals)} ${asset}`;
+    await guardSend(
+      c,
+      uid,
+      {
+        asset,
+        amount,
+        action: `return:${projectId}:${asset}:${amount}:${telegramId}`,
+        message: `انتقال ${sum} به ${p.rows[0].label}، تلگرام ${telegramId}\nTransfer of ${sum} to ${p.rows[0].label}, Telegram ${telegramId}`,
+      },
+      prices,
+      input.proof,
+    );
     const id = `R${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
     await postTransactionInClient(c, {
       idempotencyKey: `return-hold:${id}`,
@@ -202,7 +218,7 @@ export async function createReturn(
     return { transfer: userRow(row), created: true };
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {});
-    if (err instanceof TransferError) throw err;
+    if (err instanceof TransferError || err instanceof SecurityError) throw err;
     const le = toLedgerError(err);
     if (le.code === 'insufficient_funds') throw new TransferError(400, 'Insufficient balance', 'insufficient_balance');
     throw le;

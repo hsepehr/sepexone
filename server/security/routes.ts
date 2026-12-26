@@ -1,0 +1,237 @@
+import type { Express, Request, Response } from 'express';
+import type pg from 'pg';
+import { alertUser } from '../auth/securityAlerts.ts';
+import { getPool, isLedgerConfigured } from '../ledger/db.ts';
+import type { TgUpdate } from '../kyc/bot.ts';
+import { fail, requireAdmin } from '../payments/routes.ts';
+import { findUser } from '../profile/routes.ts';
+import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
+import { botStatus, telegram, type Tg } from '../telegram/api.ts';
+import { limit } from '../transfers/routes.ts';
+import { loadControls, SecurityError, setBlocked } from './controls.ts';
+import {
+  confirmationStatus, createConfirmation, decideConfirmation, readProof, readyAt, saveSendLimit, sendLimitUsd, TelegramNeeded, type Proof,
+} from './guard.ts';
+import { disableTotp, enableTotp, isTotpReady, renewBackupCodes, resetTotp, startTotp, totpEnabledAt } from './totp.ts';
+
+/* ------------------------------------------------------------------ */
+/* Telegram as the second step                                         */
+/* ------------------------------------------------------------------ */
+
+/** Telegram accounts that open this exchange account, and since when each may confirm a large send. */
+export async function telegramFactors(uid: string, deps: SecureRouteDeps): Promise<Array<{ id: string; readyAt: Date }>> {
+  const out = new Map<string, Date>();
+  if (/^tg_\d{1,20}$/.test(uid)) out.set(uid.slice(3), new Date(0));
+  const links = await deps.getAdminFirestoreDb().collection('telegram_links').where('uid', '==', uid).get();
+  for (const d of links.docs) {
+    const at = Number(d.get('linkedAt')?.toMillis?.() || 0);
+    out.set(d.id, at ? readyAt(new Date(at)) : new Date(0)); // written by the server with every link
+  }
+  return [...out].map(([id, ready]) => ({ id, readyAt: ready }));
+}
+
+const BUTTONS = (id: string) => ({
+  inline_keyboard: [[{ text: '✅ تأیید / Confirm', callback_data: `sf:y:${id}` }], [{ text: '❌ من نبودم / Not me', callback_data: `sf:n:${id}` }]],
+});
+
+/** Asks the user in Telegram and returns what the website needs to wait for the answer, or why it can't be asked. */
+export async function askInTelegram(uid: string, need: TelegramNeeded, deps: SecureRouteDeps, tg: Tg = telegram, pool: pg.Pool = getPool()): Promise<SecurityError> {
+  const now = Date.now();
+  const [factors, bot] = await Promise.all([telegramFactors(uid, deps), botStatus(false, tg).catch(() => null)]);
+  const works = Boolean(bot?.connected);
+  const ready = works ? factors.filter((f) => f.readyAt.getTime() <= now) : [];
+  if (!ready.length) {
+    const soon = [need.codeReadyAt, ...(works ? factors.map((f) => f.readyAt) : [])].filter((d): d is Date => Boolean(d)).sort((a, b) => +a - +b)[0];
+    return soon
+      ? new SecurityError(403, `Large sends open ${soon.toISOString().slice(0, 16).replace('T', ' ')} UTC, 24 hours after you added your authenticator or Telegram`, { need: 'wait', until: soon })
+      : new SecurityError(403, 'Turn on an authenticator app in your profile to send this amount', { need: 'setup', limitUsd: await sendLimitUsd(pool) });
+  }
+  limit(`sf-ask:${uid}`, 10, 10 * 60 * 1000);
+  const q = await createConfirmation(uid, need.send, ready.map((f) => f.id), pool);
+  const text = `🔐 Sepex One\n\n${need.send.message}\n\nاگر خودتان این را خواسته‌اید، تأیید کنید. اگر نه، «من نبودم» را بزنید.\nConfirm only if you asked for this yourself.`;
+  const sent = await Promise.all(
+    ready.map((f) =>
+      tg
+        .call('sendMessage', { chat_id: f.id, text, reply_markup: BUTTONS(q.id), link_preview_options: { is_disabled: true } })
+        .then(() => true)
+        .catch(() => false),
+    ),
+  );
+  if (!sent.includes(true)) return new SecurityError(403, `Open @${bot!.username} in Telegram, press Start, then try again`, { need: 'open_bot', bot: bot!.username });
+  return new SecurityError(428, 'Confirm this in Telegram', { need: 'telegram', confirmation: q.id, expiresAt: q.expiresAt, bot: bot!.username });
+}
+
+/** The user tapped a button under one of our questions. false = the update is something else. */
+export async function handleConfirmTap(u: TgUpdate, tg: Tg = telegram, pool: pg.Pool = getPool()): Promise<boolean> {
+  const cb = u.callback_query;
+  const m = /^sf:([yn]):([0-9a-f]{32})$/.exec(cb?.data || '');
+  if (!cb || !m) return false;
+  const yes = m[1] === 'y';
+  const message = await decideConfirmation(m[2], String(cb.from.id), yes, pool);
+  const result = !message
+    ? '⌛ این درخواست دیگر معتبر نیست.\nThis request is no longer valid.'
+    : yes
+      ? '✅ تأیید شد. به سایت برگردید.\nConfirmed. Go back to the site.'
+      : '❌ رد شد و پولی نرفت. اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.\nStopped, nothing was sent. If this was not you, someone is in your account: contact support now.';
+  await tg.call('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+  if (cb.message) {
+    await tg
+      .call('editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: message ? `🔐 Sepex One\n\n${message}\n\n${result}` : result })
+      .catch(() => {});
+  }
+  return true;
+}
+
+/** Runs a step that may need the user's second step: reads what the request brought, and asks in Telegram when that is missing. */
+export async function confirmable<T>(uid: string, body: unknown, deps: SecureRouteDeps, run: (proof: Proof) => Promise<T>): Promise<T> {
+  try {
+    return await run(await readProof(uid, body));
+  } catch (err) {
+    if (err instanceof TelegramNeeded) throw await askInTelegram(uid, err, deps);
+    throw err;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Messages to the user                                                */
+/* ------------------------------------------------------------------ */
+
+const TOTP_ON = `🔐 کد Google Authenticator برای حساب Sepex One شما روشن شد.
+اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
+
+🔐 An authenticator app was turned on for your Sepex One account.
+If this was not you, someone is in your account: contact support now.`;
+const TOTP_OFF = `🔓 کد Google Authenticator حساب Sepex One شما خاموش شد.
+اگر کار شما نبود، همین حالا به پشتیبانی پیام دهید.
+
+🔓 The authenticator of your Sepex One account was turned off.
+If this was not you, contact support now.`;
+const TOTP_RESET = `🔓 پشتیبانی Google Authenticator حساب Sepex One شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است.
+اگر شما نخواسته بودید، همین حالا به پشتیبانی پیام دهید.
+
+🔓 Support removed the authenticator of your Sepex One account. Withdrawals and sends are closed for 24 hours.
+If you did not ask for this, contact support now.`;
+
+/* ------------------------------------------------------------------ */
+/* Routes                                                              */
+/* ------------------------------------------------------------------ */
+
+export function registerSecurityRoutes(app: Express, deps: SecureRouteDeps): void {
+  type Handler = (req: Request, res: Response, uid: string) => Promise<unknown>;
+  const route = (who: 'user' | 'admin', method: 'get' | 'post', path: string, fallback: string, fn: Handler) =>
+    app[method](path, async (req: Request, res: Response) => {
+      try {
+        if (!isLedgerConfigured()) throw new SecurityError(503, 'Exchange is not configured yet');
+        const u = await (who === 'admin' ? requireAdmin(req, deps) : requireUser(req, deps));
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json(await fn(req, res, u.uid));
+      } catch (err) {
+        fail(res, err, fallback);
+      }
+    });
+  const tries = (uid: string) => limit(`totp:${uid}`, 20, 10 * 60 * 1000);
+
+  const myView = async (uid: string) => {
+    const pool = getPool();
+    const [enabledAt, left, controls, limitUsd, factors, bot] = await Promise.all([
+      totpEnabledAt(pool, uid),
+      pool.query<{ n: string }>('SELECT count(*)::text AS n FROM user_backup_codes WHERE uid = $1 AND used_at IS NULL', [uid]),
+      loadControls(pool, uid),
+      sendLimitUsd(pool),
+      telegramFactors(uid, deps).catch(() => []),
+      Promise.race([botStatus().catch(() => null), new Promise<null>((r) => setTimeout(r, 2500, null))]),
+    ]);
+    const first = factors.map((f) => f.readyAt).sort((a, b) => +a - +b)[0];
+    return {
+      available: isTotpReady(),
+      totp: enabledAt ? { readyAt: readyAt(enabledAt), backupCodesLeft: Number(left.rows[0].n) } : null,
+      telegram: first && bot?.connected ? { readyAt: first } : null,
+      limitUsd,
+      blocked: controls.blocked ? { reason: controls.reason } : null,
+      holdUntil: controls.holdUntil,
+    };
+  };
+
+  route('user', 'get', '/api/security', 'Could not load the security settings', (_req, _res, uid) => myView(uid));
+
+  route('user', 'post', '/api/security/totp/setup', 'Could not start', async (req, _res, uid) => {
+    tries(uid);
+    const u = await requireUser(req, deps);
+    return startTotp(uid, u.email || u.name || (typeof u.tgName === 'string' && u.tgName) || uid);
+  });
+  route('user', 'post', '/api/security/totp/enable', 'Could not turn on the authenticator', async (req, _res, uid) => {
+    tries(uid);
+    const backupCodes = await enableTotp(uid, req.body?.code);
+    await alertUser(uid, TOTP_ON, deps);
+    return { backupCodes };
+  });
+  route('user', 'post', '/api/security/totp/disable', 'Could not turn off the authenticator', async (req, _res, uid) => {
+    tries(uid);
+    await disableTotp(uid, req.body?.code);
+    await alertUser(uid, TOTP_OFF, deps);
+    return { ok: true };
+  });
+  route('user', 'post', '/api/security/totp/backup-codes', 'Could not make new backup codes', async (req, _res, uid) => {
+    tries(uid);
+    return { backupCodes: await renewBackupCodes(uid, req.body?.code) };
+  });
+  // asked every few seconds while the website waits for the tap in Telegram
+  route('user', 'get', '/api/security/confirmations/:id', 'Could not check the confirmation', async (req, _res, uid) => ({
+    status: await confirmationStatus(uid, String(req.params.id)),
+  }));
+
+  /* ---------------- admin ---------------- */
+  const adminView = async (uid: string) => {
+    const pool = getPool();
+    const [controls, enabledAt, factors, queued, events, no] = await Promise.all([
+      loadControls(pool, uid),
+      totpEnabledAt(pool, uid),
+      telegramFactors(uid, deps).catch(() => []),
+      pool.query<{ n: string }>(`SELECT count(*)::text AS n FROM withdrawals WHERE uid = $1 AND status IN ('pending_delay', 'review', 'approved')`, [uid]),
+      pool.query<{ action: string; actor: string; note: string | null; at: Date }>(
+        'SELECT action, actor, note, created_at AS at FROM user_security_events WHERE uid = $1 ORDER BY id DESC LIMIT 10',
+        [uid],
+      ),
+      pool.query<{ account_no: string }>('SELECT account_no FROM user_account_numbers WHERE uid = $1', [uid]),
+    ]);
+    return {
+      uid,
+      accountNo: no.rows[0]?.account_no ?? null,
+      ...controls,
+      totpSince: enabledAt,
+      telegram: factors.length > 0,
+      openWithdrawals: Number(queued.rows[0].n),
+      events: events.rows.map((e) => ({ ...e, actor: e.actor === uid ? 'user' : e.actor })),
+    };
+  };
+  const targetUid = (req: Request) => {
+    const uid = String(req.body?.uid || '');
+    if (!/^[\w-]{1,128}$/.test(uid)) throw new SecurityError(400, 'Unknown user');
+    return uid;
+  };
+
+  route('admin', 'get', '/api/admin/security', 'Could not load the account', async (req) => {
+    if (req.query.user) return { account: await adminView(await findUser(String(req.query.user).trim(), deps.getAdminFirestoreDb)) };
+    const [r, limitUsd] = await Promise.all([
+      getPool().query(
+        `SELECT s.uid, n.account_no AS "accountNo", s.block_reason AS reason, s.updated_at AS at FROM user_security s
+           LEFT JOIN user_account_numbers n ON n.uid = s.uid WHERE s.blocked ORDER BY s.updated_at DESC LIMIT 100`,
+      ),
+      sendLimitUsd(getPool()),
+    ]);
+    return { blocked: r.rows, limitUsd };
+  });
+  route('admin', 'post', '/api/admin/security/limit', 'Could not save the limit', async (req, _res, admin) => ({ limitUsd: await saveSendLimit(req.body?.limitUsd, admin) }));
+  route('admin', 'post', '/api/admin/security/block', 'Could not change the account', async (req, _res, admin) => {
+    if (typeof req.body?.blocked !== 'boolean') throw new SecurityError(400, 'blocked must be true or false');
+    const uid = targetUid(req);
+    const recalled = await setBlocked(uid, req.body.blocked, req.body.reason, admin);
+    return { account: await adminView(uid), recalled };
+  });
+  route('admin', 'post', '/api/admin/security/reset-totp', 'Could not remove the authenticator', async (req, _res, admin) => {
+    const uid = targetUid(req);
+    await resetTotp(uid, req.body?.reason, admin);
+    await alertUser(uid, TOTP_RESET, deps);
+    return { account: await adminView(uid) };
+  });
+}

@@ -14,6 +14,7 @@ import { getPool } from '../ledger/db.ts';
 import { LedgerError, postTransactionInClient, SYSTEM, toLedgerError, userAccount, type Leg } from '../ledger/ledger.ts';
 import { formatUnits, parseUnits } from '../../src/lib/units.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
+import { assertNotBlocked, loadControls } from '../security/controls.ts';
 
 export class P2PError extends Error {
   status: number;
@@ -997,6 +998,12 @@ export async function createOrder(uid: string, input: Record<string, unknown>, p
 
     const buyer = takerBuys ? uid : ad.uid;
     const seller = takerBuys ? ad.uid : uid;
+    // an account an admin closed must not send its crypto away through a sale either
+    if (!takerBuys) await assertNotBlocked(c, seller, err);
+    else {
+      const s = await loadControls(c, seller); // the buyer is not told why
+      if (s.blocked || s.holdUntil) throw err(409, 'This seller cannot sell right now. Choose another ad.');
+    }
     // The buyer will see the seller's receiving accounts (always in the seller's verified name).
     let methods;
     if (takerBuys) {
@@ -1166,6 +1173,7 @@ export async function releaseOrder(uid: string, publicId: string, input: Record<
     const o = await lockOrder(c, publicId);
     if (o.seller_uid !== uid) throw err(403, 'Only the seller can release');
     if (!OPEN.includes(o.status)) throw err(409, 'This order is already finished');
+    await assertNotBlocked(c, uid, (status, msg) => err(status, `${msg} Support decides this order: open an appeal.`));
     await releaseIn(c, o, uid, false);
   });
 }

@@ -13,6 +13,7 @@ import { AuthBridgeProvider, useAuthBridge } from './context/AuthBridgeContext';
 import { Web3Provider } from './providers/Web3Provider';
 import { FuturesLoading } from './components/futures/FuturesLoading';
 import type { NavSection } from './types/exchange';
+import { SecondFactorDialog } from './components/security/SecondFactor';
 import { KycNotice } from './components/kyc/KycNotice';
 import { ReceivedTransfersNotice } from './components/ReceivedTransfersNotice';
 import { TelegramBrowserNotice } from './components/TelegramBrowserNotice';
@@ -96,6 +97,7 @@ function ExchangeShell() {
         {activeSection === 'admin' && <AdminPanelView />}
       </main>
 
+      <SecondFactorDialog />
       <AccountSheet onOpenProfile={() => setActiveSection('profile')} />
     </div>
   );

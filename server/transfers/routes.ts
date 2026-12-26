@@ -17,6 +17,7 @@ import {
   type DirectoryUser,
   type UserDirectory,
 } from './transfers.ts';
+import { confirmable } from '../security/routes.ts';
 import { listUserReturns } from '../partners/returns.ts';
 import { confirmPayout, listPayoutBatches, listPayoutSenders, payoutInfo, previewPayout, setPayoutSender } from './payouts.ts';
 
@@ -131,7 +132,9 @@ export function registerTransferRoutes(app: Express, deps: SecureRouteDeps): voi
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
       limit(`itx-confirm:${user.uid}`, 20, 10 * 60 * 1000);
-      const { transfer, created } = await confirmTransfer(user.uid, (req.body || {}).confirmToken, dir, confirmSecret());
+      const { transfer, created } = await confirmable(user.uid, req.body, deps, (proof) =>
+        confirmTransfer(user.uid, (req.body || {}).confirmToken, dir, confirmSecret(), getPool(), proof),
+      );
       res.status(created ? 201 : 200).json({ transfer: { id: transfer.public_id, asset: transfer.asset, amount: transfer.amount, createdAt: transfer.created_at } });
     } catch (err) {
       fail(res, err, 'Transfer failed');
@@ -184,7 +187,9 @@ export function registerTransferRoutes(app: Express, deps: SecureRouteDeps): voi
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
       limit(`payout-confirm:${user.uid}`, 20, 10 * 60 * 1000);
-      const out = await confirmPayout(user.uid, (req.body || {}).confirmToken, dir, confirmSecret());
+      const out = await confirmable(user.uid, req.body, deps, (proof) =>
+        confirmPayout(user.uid, (req.body || {}).confirmToken, dir, confirmSecret(), getPool(), proof),
+      );
       res.status(out.created ? 201 : 200).json(out);
     } catch (err) {
       fail(res, err, 'Payout failed');

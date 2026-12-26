@@ -9,6 +9,7 @@ import type { StakingPlan, StakingWithdrawal } from '../types/exchange';
 import { AdminSpotPanel } from './AdminSpotPanel';
 import { AdminListingsPanel } from './AdminListingsPanel';
 import { AdminKycPayoutsPanel } from './AdminKycPayoutsPanel';
+import { AdminSecurityPanel } from './AdminSecurityPanel';
 import { AdminProfilePanel } from './AdminProfilePanel';
 import { AdminPartnerApiPanel } from './AdminPartnerApiPanel';
 import { AdminHotWalletPanel } from './AdminHotWalletPanel';
@@ -778,6 +779,7 @@ export function AdminPanelView() {
       <AdminHotWalletPanel fa={language === 'fa'} />
       <AdminBscPanel fa={language === 'fa'} />
       <AdminWithdrawalsPanel fa={language === 'fa'} />
+      <AdminSecurityPanel fa={language === 'fa'} />
       <AdminTransfersPanel fa={language === 'fa'} />
       <AdminListingsPanel fa={language === 'fa'} />
       <AdminKycPayoutsPanel fa={language === 'fa'} />

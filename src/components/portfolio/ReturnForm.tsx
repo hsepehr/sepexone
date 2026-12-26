@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
-import { authedGet, authedPost } from '../../firebase';
+import { authedGet } from '../../firebase';
+import { securePost } from '../security/SecondFactor';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
 import { Notice, PrimaryButton } from './Sheet';
@@ -83,7 +84,7 @@ export function ReturnForm({ project, telegramId, funds, onSent }: { project: Re
     setBusy(true);
     setError('');
     try {
-      const r = await authedPost<{ transfer?: SentReturn }>('/api/returns', {
+      const r = await securePost<{ transfer?: SentReturn }>('/api/returns', {
         project: project.id,
         asset: info.code,
         amount: amount.trim().replace(/,/g, ''),

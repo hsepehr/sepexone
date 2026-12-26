@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTonConnectUI } from '@tonconnect/ui-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
-import { authedGet, authedPost } from '../../firebase';
+import { authedGet } from '../../firebase';
+import { securePost } from '../security/SecondFactor';
 
 /** TON Connect ton_proof: proves the user owns a wallet so deposits from it are credited and payouts to it are instant. */
 export function useTonVerify(wallets: Array<{ raw: string }>, onVerified: () => void) {
@@ -17,7 +18,7 @@ export function useTonVerify(wallets: Array<{ raw: string }>, onVerified: () => 
     return tonConnectUI.onStatusChange(async (wallet) => {
       const item = wallet?.connectItems?.tonProof;
       if (!wallet || !item || !('proof' in item) || !user) return;
-      const res = await authedPost<{ address?: string }>('/api/wallet/ton-proof/verify', {
+      const res = await securePost<{ address?: string }>('/api/wallet/ton-proof/verify', {
         address: wallet.account.address,
         network: wallet.account.chain,
         public_key: wallet.account.publicKey,
