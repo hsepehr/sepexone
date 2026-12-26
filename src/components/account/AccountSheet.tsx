@@ -216,7 +216,7 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
       <div className="absolute inset-x-0 bottom-0 md:bottom-auto md:inset-x-auto md:top-16 md:end-6 w-full md:w-[400px] max-h-[88vh] overflow-y-auto bg-[#111827] border border-slate-800 rounded-t-2xl md:rounded-2xl shadow-2xl pb-[env(safe-area-inset-bottom)]">
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
           <h2 className="text-base font-semibold text-white">
-            {accountKind === 'member' ? pick(language, 'حساب من', 'My account') : pick(language, 'به سپکس وان خوش آمدید', 'Welcome to Sepex One')}
+            {accountKind === 'member' ? pick(language, 'حساب من', 'My account') : pick(language, 'به سیپیکس خوش آمدید', 'Welcome to Sepex')}
           </h2>
           <button type="button" onClick={close} className="p-2 -me-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
             <X className="w-5 h-5" />

@@ -1,5 +1,5 @@
 /**
- * Security-critical server routes for Sepex One.
+ * Security-critical server routes for Sepex.
  *
  * Everything that moves value or proves identity is decided here, on the server,
  * with the Firebase Admin SDK. The browser is never trusted to write staking
@@ -20,6 +20,7 @@ import { FieldValue, Timestamp, type Firestore as AdminFirestore, type QueryDocu
 import { alertUser, newWalletText } from './auth/securityAlerts.ts';
 import { getPool, isLedgerConfigured } from './ledger/db.ts';
 import { moveKyc } from './kyc/kyc.ts';
+import { moveMessages } from './messages/messages.ts';
 import { moveControls } from './security/controls.ts';
 import { moveWalletLinks } from './payments/withdrawals.ts';
 import { claimHeldTransfers, deliverWebhooks, type ReceivedTransfer } from './partners/partners.ts';
@@ -591,6 +592,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
         for (const w of await moveWalletLinks(oldUid, user.uid)) await alertUser(user.uid, newWalletText(w.chain, w.address), deps);
         await moveKyc(oldUid, user.uid);
         await moveControls(oldUid, user.uid);
+        await moveMessages(oldUid, user.uid);
       }
       await linkRef.set({ uid: user.uid, linkedAt: FieldValue.serverTimestamp() });
       await db

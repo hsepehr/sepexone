@@ -74,7 +74,7 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
     }
   }, [route, trading, reloadAlerts]);
   useEffect(() => {
-    document.title = alerts?.unread ? `(${alerts.unread}) Sepex One P2P` : 'Sepex One P2P';
+    document.title = alerts?.unread ? `(${alerts.unread}) Sepex P2P` : 'Sepex P2P';
   }, [alerts?.unread]);
 
   const loadMe = useCallback(async () => {
@@ -117,12 +117,12 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
         return (
           <Card className="mx-auto max-w-md p-6 text-center">
             <h2 className="text-lg font-bold">{L('Sign in to trade P2P', 'برای معامله پی‌تو‌پی وارد شوید')}</h2>
-            <p className="mt-2 text-sm text-slate-400">{L('Use the same account as on Sepex One.', 'با همان حساب سیپکس وان وارد شوید.')}</p>
+            <p className="mt-2 text-sm text-slate-400">{L('Use the same account as on Sepex.', 'با همان حساب سیپیکس وارد شوید.')}</p>
             <Btn className="mt-4 w-full" onClick={signIn}>
               {L('Sign in with Google', 'ورود با گوگل')}
             </Btn>
             <a href="/" className="mt-3 block text-sm text-emerald-300 hover:underline">
-              {L('Other sign-in options on Sepex One', 'روش‌های دیگر ورود در سیپکس وان')}
+              {L('Other sign-in options on Sepex', 'روش‌های دیگر ورود در سیپیکس')}
             </a>
           </Card>
         );
@@ -146,7 +146,7 @@ function Shell({ lang, setLang }: { lang: 'en' | 'fa'; setLang: (l: 'en' | 'fa')
               <Notice tone="blue" className="mt-4">{L('Your verification is being reviewed.', 'احراز هویت شما در حال بررسی است.')}</Notice>
             ) : (
               <a href="/?section=profile" className="mt-4 inline-block rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white">
-                {L('Verify in my Sepex One profile', 'تأیید در پروفایل سیپکس وان')}
+                {L('Verify in my Sepex profile', 'تأیید در پروفایل سیپیکس')}
               </a>
             )}
           </Card>

@@ -1,4 +1,4 @@
-# Deploying Sepex One on Cloud Run + Cloud SQL (PostgreSQL)
+# Deploying Sepex on Cloud Run + Cloud SQL (PostgreSQL)
 
 ## 1. Cloud SQL
 ```bash

@@ -194,7 +194,7 @@ function SecuritySheet({ first, onClose }: { first: Step; onClose: () => void })
             <button type="button" onClick={() => copy('codes', codes.join('\n'))} className={smallButton}>
               {copied === 'codes' ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />} {L('کپی', 'Copy')}
             </button>
-            <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Sepex One backup codes\n\n${codes.join('\n')}\n`)}`} download="sepex-backup-codes.txt" className={smallButton}>
+            <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Sepex backup codes\n\n${codes.join('\n')}\n`)}`} download="sepex-backup-codes.txt" className={smallButton}>
               <Download className="h-4 w-4" /> {L('دانلود', 'Download')}
             </a>
           </div>

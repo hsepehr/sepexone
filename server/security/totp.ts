@@ -181,8 +181,8 @@ export async function startTotp(uid: string, account: string, pool: pg.Pool = ge
   );
   if (!r.rowCount) throw new SecurityError(409, 'The authenticator is already on');
   const s = base32(secret);
-  const label = encodeURIComponent(`Sepex One:${account.replace(/:/g, ' ').slice(0, 80)}`);
-  return { secret: s, uri: `otpauth://totp/${label}?secret=${s}&issuer=${encodeURIComponent('Sepex One')}&algorithm=SHA1&digits=6&period=30` };
+  const label = encodeURIComponent(`Sepex:${account.replace(/:/g, ' ').slice(0, 80)}`);
+  return { secret: s, uri: `otpauth://totp/${label}?secret=${s}&issuer=${encodeURIComponent('Sepex')}&algorithm=SHA1&digits=6&period=30` };
 }
 
 async function newBackupCodes(c: pg.PoolClient, uid: string): Promise<string[]> {

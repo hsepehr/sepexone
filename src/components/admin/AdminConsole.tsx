@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight, BadgeCheck, ChevronDown, CreditCard, Droplets, ExternalLink, Handshake, LayoutDashboard, Landmark, ListChecks, PiggyBank, Plug, Repeat, ScrollText, Search, Users, Wallet,
+  ArrowLeftRight, BadgeCheck, ChevronDown, CreditCard, Droplets, ExternalLink, Handshake, LayoutDashboard, Landmark, ListChecks, MessageSquare, PiggyBank, Plug, Repeat, ScrollText, Search, Users, Wallet,
 } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { t } from '../../i18n/translations';
@@ -10,6 +10,7 @@ import { AdminCrossChainPanel } from '../AdminCrossChainPanel';
 import { AdminHotWalletPanel } from '../AdminHotWalletPanel';
 import { AdminKycPayoutsPanel } from '../AdminKycPayoutsPanel';
 import { AdminListingsPanel } from '../AdminListingsPanel';
+import { AdminMessagesPanel } from '../AdminMessagesPanel';
 import { AdminPanelView } from '../AdminPanelView';
 import { AdminPartnerApiPanel } from '../AdminPartnerApiPanel';
 import { AdminProfilePanel } from '../AdminProfilePanel';
@@ -24,7 +25,7 @@ import { TreasuryPage, type Treasury } from './TreasuryPage';
 import { NavProvider, PageTitle, useLoad, type ConsoleNav, type Owner, type Section, type TxFilter } from './ui';
 
 const TAB_KEY = 'sepex_admin_tab';
-const SECTIONS: Section[] = ['overview', 'treasury', 'transactions', 'withdrawals', 'kyc', 'listings', 'users', 'wallets', 'markets', 'staking', 'projects', 'transfers', 'swap'];
+const SECTIONS: Section[] = ['overview', 'treasury', 'transactions', 'withdrawals', 'kyc', 'listings', 'users', 'messages', 'wallets', 'markets', 'staking', 'projects', 'transfers', 'swap'];
 
 /** ?section=admin&tab=treasury opens that section; otherwise the one used last in this browser tab. */
 function firstSection(): Section {
@@ -135,7 +136,13 @@ function Console() {
         ['listings', L('Project listings', 'لیست پروژه‌ها'), ListChecks, o.listings_pending],
       ],
     ],
-    [L('Users', 'کاربران'), [['users', L('Security and profile', 'امنیت و پروفایل'), Users]]],
+    [
+      L('Users', 'کاربران'),
+      [
+        ['users', L('Security and profile', 'امنیت و پروفایل'), Users],
+        ['messages', L('Messages', 'پیام‌ها'), MessageSquare],
+      ],
+    ],
     [
       L('Settings', 'تنظیمات'),
       [
@@ -249,6 +256,7 @@ function Console() {
               <AdminProfilePanel key={`p${managed}`} fa={fa} user={managed} />
             </>
           )}
+          {section === 'messages' && <AdminMessagesPanel fa={fa} />}
           {section === 'wallets' && (
             <>
               <AdminHotWalletPanel fa={fa} />

@@ -103,10 +103,17 @@ export async function connectBot(tg: Tg = telegram): Promise<BotStatus> {
   if (!now.configured || !url) throw refuse('TELEGRAM_BOT_TOKEN or APP_URL is not set on the server');
   if (now.otherHost) throw refuse(`This bot already sends its messages to ${now.otherHost}. Disconnect it there first.`);
   await tg.call('setWebhook', { url, secret_token: webhookSecret(), allowed_updates: ['message', 'callback_query'] });
-  // add /kyc to the bot's menu without touching commands that are already there
-  const commands = await tg.call<Array<{ command: string; description: string }>>('getMyCommands');
-  if (!commands.some((c) => c.command === 'kyc')) {
-    await tg.call('setMyCommands', { commands: [...commands, { command: 'kyc', description: 'Verify my identity' }] });
-  }
+  await ensureCommands(tg);
   return botStatus(true, tg);
+}
+
+const COMMANDS = [
+  { command: 'kyc', description: 'Verify my identity' },
+  { command: 'support', description: 'Contact support' },
+];
+/** Adds our commands to the bot's menu without touching those that are already there. */
+export async function ensureCommands(tg: Tg = telegram): Promise<void> {
+  const commands = await tg.call<Array<{ command: string; description: string }>>('getMyCommands');
+  const missing = COMMANDS.filter((c) => !commands.some((x) => x.command === c.command));
+  if (missing.length) await tg.call('setMyCommands', { commands: [...commands, ...missing] });
 }

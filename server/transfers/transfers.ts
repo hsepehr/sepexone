@@ -178,9 +178,9 @@ export async function resolveRecipient(db: Db, dir: UserDirectory, rawType: unkn
       uid = r.rows[0]?.uid || '';
     }
   }
-  if (!uid) throw new TransferError(404, 'No Sepex One account was found for this recipient', 'account_not_found');
+  if (!uid) throw new TransferError(404, 'No Sepex account was found for this recipient', 'account_not_found');
   const user = await dir.getUser(uid);
-  if (!user) throw new TransferError(404, 'No Sepex One account was found for this recipient', 'account_not_found');
+  if (!user) throw new TransferError(404, 'No Sepex account was found for this recipient', 'account_not_found');
   if (user.disabled) throw new TransferError(400, 'This account cannot receive transfers', 'account_disabled');
   return { uid, via: type, label: labelOf(user), accountNo: await ensureAccountNo(db, uid) };
 }

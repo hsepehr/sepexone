@@ -47,7 +47,7 @@ export function alertText(a: Pick<Alert, 'kind' | 'data'>, fa: boolean): { title
         ),
       };
     case 'released':
-      return { title: L('Crypto received', 'رمزارز دریافت شد'), body: L(`${d.amount} ${d.asset} is in your Sepex wallet.`, `${d.amount} ${d.asset} به کیف پول سیپکس شما رسید.`) };
+      return { title: L('Crypto received', 'رمزارز دریافت شد'), body: L(`${d.amount} ${d.asset} is in your Sepex wallet.`, `${d.amount} ${d.asset} به کیف پول سیپیکس شما رسید.`) };
     case 'cancelled':
       return {
         title: L('Order cancelled', 'سفارش لغو شد'),
