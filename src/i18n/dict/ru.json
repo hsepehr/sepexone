@@ -995,6 +995,16 @@
  "Transaction number, hash or link": "Номер, хеш или ссылка на транзакцию",
  "Searching…": "Поиск…",
  "Your account has no transaction with this number or link.": "В вашем аккаунте нет транзакции с таким номером или ссылкой.",
- "Fee:": "Комиссия:",
- "On the blockchain": "В блокчейне"
+ "Below the minimum deposit": "Меньше минимального депозита",
+ "Deposits of this token are off": "Депозиты этого токена отключены",
+ "Refunded": "Возвращено",
+ "View on the blockchain": "Открыть в блокчейне",
+ "Transaction hash": "Хеш транзакции",
+ "Could not load the transaction.": "Не удалось загрузить транзакцию.",
+ "Transaction details": "Детали транзакции",
+ "Number": "Номер",
+ "Steps": "Этапы",
+ "Your balance change": "Изменение вашего баланса",
+ "Locked balance": "Заблокированный баланс",
+ "Balance after:": "Баланс после:"
 }

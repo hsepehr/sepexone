@@ -995,6 +995,16 @@
  "Transaction number, hash or link": "Nomor, hash, atau tautan transaksi",
  "Searching…": "Mencari…",
  "Your account has no transaction with this number or link.": "Akun Anda tidak memiliki transaksi dengan nomor atau tautan ini.",
- "Fee:": "Biaya:",
- "On the blockchain": "Di blockchain"
+ "Below the minimum deposit": "Di bawah minimum deposit",
+ "Deposits of this token are off": "Deposit token ini dinonaktifkan",
+ "Refunded": "Dikembalikan",
+ "View on the blockchain": "Lihat di blockchain",
+ "Transaction hash": "Hash transaksi",
+ "Could not load the transaction.": "Transaksi tidak dapat dimuat.",
+ "Transaction details": "Detail transaksi",
+ "Number": "Nomor",
+ "Steps": "Tahapan",
+ "Your balance change": "Perubahan saldo Anda",
+ "Locked balance": "Saldo terkunci",
+ "Balance after:": "Saldo setelahnya:"
 }

@@ -995,6 +995,16 @@
  "Transaction number, hash or link": "İşlem numarası, hash veya bağlantı",
  "Searching…": "Aranıyor…",
  "Your account has no transaction with this number or link.": "Hesabınızda bu numara veya bağlantıyla bir işlem yok.",
- "Fee:": "Ücret:",
- "On the blockchain": "Blok zincirinde"
+ "Below the minimum deposit": "Minimum yatırma tutarının altında",
+ "Deposits of this token are off": "Bu token için yatırma kapalı",
+ "Refunded": "İade edildi",
+ "View on the blockchain": "Blok zincirinde görüntüle",
+ "Transaction hash": "İşlem hash’i",
+ "Could not load the transaction.": "İşlem yüklenemedi.",
+ "Transaction details": "İşlem ayrıntıları",
+ "Number": "Numara",
+ "Steps": "Adımlar",
+ "Your balance change": "Bakiyenizdeki değişim",
+ "Locked balance": "Kilitli bakiye",
+ "Balance after:": "Sonraki bakiye:"
 }

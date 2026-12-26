@@ -995,6 +995,16 @@
  "Transaction number, hash or link": "Número, hash o enlace de la transacción",
  "Searching…": "Buscando…",
  "Your account has no transaction with this number or link.": "Tu cuenta no tiene ninguna transacción con este número o enlace.",
- "Fee:": "Comisión:",
- "On the blockchain": "En la blockchain"
+ "Below the minimum deposit": "Por debajo del depósito mínimo",
+ "Deposits of this token are off": "Los depósitos de este token están desactivados",
+ "Refunded": "Reembolsado",
+ "View on the blockchain": "Ver en la blockchain",
+ "Transaction hash": "Hash de la transacción",
+ "Could not load the transaction.": "No se pudo cargar la transacción.",
+ "Transaction details": "Detalles de la transacción",
+ "Number": "Número",
+ "Steps": "Pasos",
+ "Your balance change": "Cambio en tu saldo",
+ "Locked balance": "Saldo bloqueado",
+ "Balance after:": "Saldo después:"
 }

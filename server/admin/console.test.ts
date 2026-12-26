@@ -9,7 +9,7 @@ import { postTransaction, reconcile, SYSTEM, userAccount, type Leg } from '../le
 import { runMigrations } from '../ledger/migrate.ts';
 import { ensureAccountNo } from '../transfers/transfers.ts';
 import { accountBalances, activity, holders, openWork, statement, treasury } from './stats.ts';
-import { findTransactions, forUser, hashForms, listTransactions, searchText, transactionDetail } from './transactions.ts';
+import { findTransactions, forUser, hashForms, listTransactions, searchText, transactionDetail, userTransaction } from './transactions.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -131,6 +131,17 @@ describe('search', () => {
     assert.ok(!JSON.stringify(mine).includes('"bob"'));
     const wd = (await findTransactions('WAAAAAAAAAAAA', { onlyUid: 'alice' }, pool)).map((t) => forUser(t, 'alice'));
     assert.equal(wd.length, 1);
+    assert.ok(!JSON.stringify(wd).includes('internal reason'));
+  });
+  test('a user sees the details of their own side only', async () => {
+    assert.equal(await userTransaction('alice', { id: 'TBBBBBBBBBBBBBB' }, pool), null);
+    assert.equal(await userTransaction('carol', { id: 'TBBBBBBBBBBBBBB', kind: 'withdrawal' }, pool), null);
+    const got = (await userTransaction('carol', { id: 'TBBBBBBBBBBBBBB' }, pool))!;
+    assert.deepEqual(got.changes.map((c) => [c.amount, c.balanceAfter, c.locked]), [[(5n * USDT).toString(), (5n * USDT).toString(), false]]);
+    assert.ok(!/"bob"|"owner"|"uid"/.test(JSON.stringify(got)));
+    const wd = (await userTransaction('alice', { id: 'WAAAAAAAAAAAA' }, pool))!;
+    assert.deepEqual(wd.changes.map((c) => c.amount), ['-10000000']);
+    assert.equal(wd.tx.address, '0:bb');
     assert.ok(!JSON.stringify(wd).includes('internal reason'));
   });
   test('details show the balance moves', async () => {

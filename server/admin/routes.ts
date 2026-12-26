@@ -5,7 +5,7 @@ import { findUser } from '../profile/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { limit } from '../transfers/routes.ts';
 import { accountBalances, activity, holders, openWork, PERIODS, remember, statement, treasury, type Period } from './stats.ts';
-import { ConsoleError, findTransactions, forUser, KINDS, listTransactions, transactionDetail, type Kind } from './transactions.ts';
+import { ConsoleError, findTransactions, forUser, KINDS, listTransactions, transactionDetail, type Kind, userTransaction } from './transactions.ts';
 
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
@@ -72,5 +72,11 @@ export function registerAdminConsoleRoutes(app: Express, deps: SecureRouteDeps):
   route('user', '/api/transactions/search', 'Search failed', async (req, uid) => {
     limit(`tx-search:${uid}`, 30, 60 * 1000);
     return { rows: (await findTransactions(req.query.q, { onlyUid: uid }, getPool())).map((t) => forUser(t, uid)) };
+  });
+  route('user', '/api/transactions/detail', 'Could not load the transaction', async (req, uid) => {
+    limit(`tx-detail:${uid}`, 60, 60 * 1000);
+    const found = await userTransaction(uid, { id: text(req.query.id), kind: text(req.query.kind) || undefined, at: text(req.query.at) || undefined });
+    if (!found) throw new ConsoleError(404, 'Transaction not found');
+    return found;
   });
 }

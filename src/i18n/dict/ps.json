@@ -995,8 +995,6 @@
  "Transaction number, hash or link": "د معاملې شمېره، هش یا لینک",
  "Searching…": "لټول کېږي…",
  "Your account has no transaction with this number or link.": "ستاسو په حساب کې په دې شمېره یا لینک معامله نشته.",
- "Fee:": "فیس:",
- "On the blockchain": "په بلاکچېن کې",
  "region:AD": "اندورا",
  "region:AE": "متحده عربي امارات",
  "region:AF": "افغانستان",
@@ -1391,5 +1389,17 @@
  "currency:XPF": "CFP فرانک",
  "currency:YER": "یمني ریال",
  "currency:ZAR": "جنوبي افریقاېي رنډ",
- "currency:ZMW": "زیمبي کواچا"
+ "currency:ZMW": "زیمبي کواچا",
+ "Below the minimum deposit": "د لږ تر لږه جمعې څخه کم",
+ "Deposits of this token are off": "د دې ټوکن جمعه کول بند دي",
+ "Refunded": "پیسې بېرته ورکړل شوې",
+ "View on the blockchain": "په بلاکچین کې یې وګورئ",
+ "Transaction hash": "د معاملې هش",
+ "Could not load the transaction.": "معامله پرانیستل نه شوه.",
+ "Transaction details": "د معاملې جزئیات",
+ "Number": "شمېره",
+ "Steps": "پړاوونه",
+ "Your balance change": "ستاسو په بیلانس کې بدلون",
+ "Locked balance": "قفل شوی بیلانس",
+ "Balance after:": "وروسته بیلانس:"
 }

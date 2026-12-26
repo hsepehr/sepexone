@@ -995,6 +995,16 @@
  "Transaction number, hash or link": "ٹرانزیکشن کا نمبر، ہیش یا لنک",
  "Searching…": "تلاش ہو رہی ہے…",
  "Your account has no transaction with this number or link.": "آپ کے اکاؤنٹ میں اس نمبر یا لنک کی کوئی ٹرانزیکشن نہیں۔",
- "Fee:": "فیس:",
- "On the blockchain": "بلاک چین پر"
+ "Below the minimum deposit": "کم از کم ڈپازٹ سے کم",
+ "Deposits of this token are off": "اس ٹوکن کے ڈپازٹ بند ہیں",
+ "Refunded": "رقم واپس ہو گئی",
+ "View on the blockchain": "بلاک چین پر دیکھیں",
+ "Transaction hash": "ٹرانزیکشن ہیش",
+ "Could not load the transaction.": "ٹرانزیکشن لوڈ نہیں ہو سکی۔",
+ "Transaction details": "ٹرانزیکشن کی تفصیلات",
+ "Number": "نمبر",
+ "Steps": "مراحل",
+ "Your balance change": "آپ کے بیلنس میں تبدیلی",
+ "Locked balance": "لاک شدہ بیلنس",
+ "Balance after:": "بعد کا بیلنس:"
 }

@@ -33,6 +33,8 @@ import { WithdrawSheet } from './portfolio/WithdrawSheet';
 import { useEvmVerify } from './portfolio/useEvmVerify';
 import { TransferSheet } from './portfolio/TransferSheet';
 import { TxSearch } from './portfolio/TxSearch';
+import { TxSheet, type OpenTx, type StatusOf } from './portfolio/TxSheet';
+import { explorerTx } from '../lib/explorer';
 import { dateLocale, tr, trPair } from '../i18n';
 
 type SheetKind = 'deposit' | 'withdraw' | 'transfer' | null;
@@ -56,7 +58,20 @@ const STATUS: Record<string, { fa: string; en: string; tone: 'ok' | 'wait' | 'ba
     en: 'Rejected (refunded)',
     tone: 'bad',
   },
+  credited: { fa: 'انجام شد', en: 'Completed', tone: 'ok' },
+  manual_credited: { fa: 'انجام شد', en: 'Completed', tone: 'ok' },
+  accepted: { fa: 'انجام شد', en: 'Completed', tone: 'ok' },
+  below_minimum: { fa: 'کمتر از حداقل واریز', en: 'Below the minimum deposit', tone: 'bad' },
+  disabled_asset: { fa: 'واریز این توکن خاموش است', en: 'Deposits of this token are off', tone: 'bad' },
+  unmatched: { fa: 'در انتظار بررسی', en: 'In review', tone: 'wait' },
+  expired: { fa: 'برگشت خورد', en: 'Refunded', tone: 'bad' },
+  refunded: { fa: 'برگشت خورد', en: 'Refunded', tone: 'bad' },
+  pending_payment: { fa: 'در انتظار پرداخت', en: 'Waiting for payment', tone: 'wait' },
+  paid: { fa: 'پرداخت شد', en: 'Paid', tone: 'wait' },
+  appeal: { fa: 'اعتراض', en: 'Appeal', tone: 'wait' },
 };
+
+const statusOf: StatusOf = (s) => (STATUS[s] ? { name: trPair(STATUS[s]), tone: STATUS[s].tone } : { name: s, tone: 'wait' });
 
 const TX_LABEL: Record<string, { fa: string; en: string }> = {
   SWAP: { fa: 'سواپ', en: 'Swap' },
@@ -120,6 +135,7 @@ interface ActivityItem {
   when: Date | null;
   href?: string;
   onCancel?: () => void;
+  open: OpenTx;
 }
 
 export function PortfolioView() {
@@ -158,6 +174,7 @@ export function PortfolioView() {
     }
   });
   const [copied, setCopied] = useState(false);
+  const [openTx, setOpenTx] = useState<OpenTx | null>(null);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const [showRewards, setShowRewards] = useState(false);
   const [cancelError, setCancelError] = useState('');
@@ -357,8 +374,9 @@ export function PortfolioView() {
         positive: false,
         status: w.status,
         when: toDate(w.createdAt),
-        href: w.txHash ? `https://tonviewer.com/transaction/${encodeURIComponent(w.txHash)}` : undefined,
+        href: w.txHash ? explorerTx(w.network ?? 'TON', w.txHash) : undefined,
         onCancel: w.status === 'pending_delay' || w.status === 'review' ? () => void cancelWithdrawal(w.id) : undefined,
+        open: { id: w.id, kind: 'withdrawal' },
       });
     }
     for (const t of funds.transfers) {
@@ -372,6 +390,7 @@ export function PortfolioView() {
         positive: !out,
         status: t.status ?? 'completed',
         when: toDate(t.createdAt),
+        open: { id: t.id },
       });
     }
     for (const tx of txHistory) {
@@ -386,6 +405,16 @@ export function PortfolioView() {
         positive: tx.type === 'UNSTAKE' || tx.type === 'FUTURES_WITHDRAW',
         status: tx.status,
         when: toDate(tx.createdAt),
+        open: {
+          title: trPair(lbl),
+          amount: `${tx.amountIn} ${tx.assetIn}`,
+          received: tx.assetOut && tx.amountOut ? `${tx.amountOut} ${tx.assetOut}` : undefined,
+          status: tx.status,
+          network: chain,
+          hash: tx.txHash,
+          href: tx.chain === 'TON' && /^([0-9a-f]{64}|[\w+/=-]{43,44})$/i.test(tx.txHash) ? explorerTx('TON', tx.txHash) : undefined,
+          when: toDate(tx.createdAt),
+        },
       });
     }
     return items.sort((a, b) => (b.when?.getTime() || 0) - (a.when?.getTime() || 0));
@@ -813,7 +842,7 @@ export function PortfolioView() {
                 )}
               </div>
               {cancelError && <p className="px-3 pb-2 text-xs text-rose-300">{cancelError}</p>}
-              {user && <TxSearch statusName={(s) => (STATUS[s] ? trPair(STATUS[s]) : s)} />}
+              {user && <TxSearch statusOf={statusOf} onOpen={setOpenTx} />}
               {!user ? (
                 <EmptyState
                   icon={<Repeat className="w-6 h-6" />}
@@ -831,7 +860,7 @@ export function PortfolioView() {
                   {shownActivity.map((a) => {
                     const st = a.status ? STATUS[a.status] : undefined;
                     return (
-                      <div key={a.key} className="flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/[0.02]">
+                      <div key={a.key} onClick={() => setOpenTx(a.open)} className="flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/[0.04] cursor-pointer">
                         <span
                           className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center ${
                             a.icon === 'in'
@@ -855,12 +884,13 @@ export function PortfolioView() {
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-semibold text-white truncate">{a.title}</span>
+                            <button type="button" className="text-sm font-semibold text-white truncate cursor-pointer">{a.title}</button>
                             {a.href && (
                               <a
                                 href={a.href}
                                 target="_blank"
                                 rel="noreferrer"
+                                onClick={(e) => e.stopPropagation()}
                                 className="text-slate-500 hover:text-sky-300"
                                 aria-label="Explorer"
                               >
@@ -887,7 +917,10 @@ export function PortfolioView() {
                               {a.onCancel && (
                                 <button
                                   type="button"
-                                  onClick={a.onCancel}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    a.onCancel?.();
+                                  }}
                                   className="ms-2 text-rose-300 hover:text-rose-200 underline cursor-pointer"
                                 >
                                   {L('لغو', 'Cancel')}
@@ -910,6 +943,7 @@ export function PortfolioView() {
         <>
           <DepositSheet open={sheet === 'deposit'} onClose={closeSheet} funds={funds} ton={ton} evm={evm} />
           <WithdrawSheet open={sheet === 'withdraw'} onClose={closeSheet} funds={funds} initialAsset={withdrawAsset} />
+          {openTx && <TxSheet open={openTx} statusOf={statusOf} onClose={() => setOpenTx(null)} />}
           <TransferSheet open={sheet === 'transfer'} onClose={closeSheet} funds={funds} />
         </>
       )}
