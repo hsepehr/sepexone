@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LocaleProvider, type LocaleCode } from '@orderly.network/i18n';
+import { defaultNS, i18n as sdkI18n, LocaleProvider, type LocaleCode } from '@orderly.network/i18n';
 import { OrderlyAppProvider } from '@orderly.network/react-app';
 import { BottomNavBarWidget, TradingPage } from '@orderly.network/trading';
 import { useMediaQuery } from '@orderly.network/hooks';
@@ -11,7 +11,7 @@ import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
 import { FuturesLoading } from './FuturesLoading';
 import { WagmiWalletConnector } from './WagmiWalletConnector';
-import { tr, type Language } from '../../i18n';
+import { textDir, tr, type Language } from '../../i18n';
 import './orderly.css';
 
 /**
@@ -77,7 +77,11 @@ function useLocaleResource(locale: LocaleCode) {
           texts[k] = (locale === 'en' || locale === 'fa' ? v.replace(/\s*(on|in|on the|in the)?\s*Orderly Network/gi, '') : v).replace(/Orderly( Network)?/gi, 'Sepex');
         }
       }
-      setResource({ locale, texts });
+      // Switch the SDK before it renders: on mount it goes back to the browser's language if that differs.
+      sdkI18n.addResourceBundle(locale, defaultNS, texts, true, true);
+      return sdkI18n.changeLanguage(locale).then(() => {
+        if (!cancelled) setResource({ locale, texts });
+      });
     });
     return () => {
       cancelled = true;
@@ -146,6 +150,16 @@ export default function OrderlyFutures() {
   }, []);
 
   const openWalletModal = useCallback(() => setAuthModalOpen(true), [setAuthModalOpen]);
+
+  // The SDK sets the direction of the whole page for its own languages; keep ours (Pashto and Urdu are not among them).
+  useEffect(() => {
+    const keep = () => {
+      document.documentElement.dir = textDir();
+    };
+    keep();
+    sdkI18n.on('languageChanged', keep);
+    return () => sdkI18n.off('languageChanged', keep);
+  }, [language, resource]);
 
   // Wait for the strings so the page does not flash other texts first.
   if (!resource) return <FuturesLoading />;
