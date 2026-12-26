@@ -21,7 +21,7 @@ export function SecurityCard() {
   const { language, user } = useAuthBridge();
   const fa = language === 'fa';
   const L = (f: string, e: string) => pick(language, f, e);
-  const explain = useSecurityText();
+  const explain = useSecurityText(language);
   const [view, setView] = useState<SecurityView | null>(null);
   const [step, setStep] = useState<Step | null>(null);
 
@@ -57,9 +57,7 @@ export function SecurityCard() {
       {totp ? (
         <>
           <p className="text-xs leading-5 text-slate-400">
-            {limit
-              ? L(`برای هر برداشت، وصل کردن والت تازه و ارسال بیش از ${limit} در ۲۴ ساعت، کد Google Authenticator لازم است.`, `Every withdrawal, every new wallet and sends above ${limit} in 24 hours need a code from your authenticator app.`)
-              : L('برای هر برداشت و وصل کردن والت تازه، کد Google Authenticator لازم است.', 'Every withdrawal and every new wallet needs a code from your authenticator app.')}
+            {L('برای هر برداشت، ترانسفر، آزاد کردن سفارش P2P و وصل کردن والت تازه، کد Google Authenticator لازم است.', 'Every withdrawal, transfer, P2P release and new wallet needs a code from your authenticator app.')}
           </p>
           {wait && <p className="text-xs leading-5 text-amber-200">{L(`برای مبلغ بزرگ از ${wait} کار می‌کند (۲۴ ساعت بعد از روشن شدن).`, `It works for large amounts from ${wait} (24 hours after you turned it on).`)}</p>}
           {totp.backupCodesLeft <= 3 && <p className="text-xs leading-5 text-amber-200">{L(`فقط ${totp.backupCodesLeft.toLocaleString('fa-IR')} کد پشتیبان مانده است. کدهای تازه بگیرید.`, `Only ${totp.backupCodesLeft} backup codes are left. Get new ones.`)}</p>}
@@ -116,7 +114,7 @@ export function SecurityCard() {
 function SecuritySheet({ first, onClose }: { first: Step; onClose: () => void }) {
   const { language } = useAuthBridge();
   const L = (f: string, e: string) => pick(language, f, e);
-  const explain = useSecurityText();
+  const explain = useSecurityText(language);
   const [step, setStep] = useState<Step>(first);
   const [setup, setSetup] = useState<{ secret: string; uri: string; qr: string } | null>(null);
   const [codes, setCodes] = useState<string[]>([]);

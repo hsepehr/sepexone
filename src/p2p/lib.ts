@@ -1,6 +1,7 @@
 /** Shared helpers for the standalone P2P app (/p2p) and its admin console (/p2p/admin). */
 import { useEffect, useState } from 'react';
 import { auth } from '../firebase';
+import { securePost } from '../components/security/securePost';
 import { formatUnits, parseUnits } from '../lib/units';
 import world from './countries.json';
 
@@ -74,6 +75,12 @@ export class ApiError extends Error {
 }
 
 export async function api<T = Record<string, unknown>>(path: string, body?: unknown): Promise<T> {
+  if (body !== undefined && auth.currentUser) {
+    // a release may need the seller's code or a tap in Telegram
+    const r = await securePost<T>(path, body as Record<string, unknown>);
+    if (!r.ok) throw new ApiError(r.status, r.data.error || `Request failed (${r.status})`);
+    return r.data;
+  }
   const headers: Record<string, string> = {};
   const u = auth.currentUser;
   if (u) headers.Authorization = `Bearer ${await u.getIdToken()}`;

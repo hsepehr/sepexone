@@ -10,7 +10,8 @@ import { botStatus, telegram, type Tg } from '../telegram/api.ts';
 import { limit } from '../transfers/routes.ts';
 import { loadControls, SecurityError, setBlocked } from './controls.ts';
 import {
-  confirmationStatus, createConfirmation, decideConfirmation, readProof, readyAt, saveSendLimit, sendLimitUsd, TelegramNeeded, type Proof,
+  canConfirmByCode, confirmationStatus, createConfirmation, decideConfirmation, readProof, readyAt, saveSendLimit, sendLimitUsd, setupNeeded,
+  TelegramNeeded, type CanConfirm, type Proof,
 } from './guard.ts';
 import { disableTotp, enableTotp, isTotpReady, renewBackupCodes, resetTotp, startTotp, totpEnabledAt } from './totp.ts';
 
@@ -34,18 +35,35 @@ const BUTTONS = (id: string) => ({
   inline_keyboard: [[{ text: '✅ تأیید / Confirm', callback_data: `sf:y:${id}` }], [{ text: '❌ من نبودم / Not me', callback_data: `sf:n:${id}` }]],
 });
 
-/** Asks the user in Telegram and returns what the website needs to wait for the answer, or why it can't be asked. */
-export async function askInTelegram(uid: string, need: TelegramNeeded, deps: SecureRouteDeps, tg: Tg = telegram, pool: pg.Pool = getPool()): Promise<SecurityError> {
+/** The user's Telegram accounts that may confirm now, or why there is none. */
+async function telegramNow(uid: string, codeReadyAt: Date | null, deps: SecureRouteDeps, tg: Tg, pool: pg.Pool) {
   const now = Date.now();
   const [factors, bot] = await Promise.all([telegramFactors(uid, deps), botStatus(false, tg).catch(() => null)]);
   const works = Boolean(bot?.connected);
   const ready = works ? factors.filter((f) => f.readyAt.getTime() <= now) : [];
   if (!ready.length) {
-    const soon = [need.codeReadyAt, ...(works ? factors.map((f) => f.readyAt) : [])].filter((d): d is Date => Boolean(d)).sort((a, b) => +a - +b)[0];
-    return soon
+    const soon = [codeReadyAt, ...(works ? factors.map((f) => f.readyAt) : [])].filter((d): d is Date => Boolean(d)).sort((a, b) => +a - +b)[0];
+    const refusal = soon
       ? new SecurityError(403, `Large sends open ${soon.toISOString().slice(0, 16).replace('T', ' ')} UTC, 24 hours after you added your authenticator or Telegram`, { need: 'wait', until: soon })
-      : new SecurityError(403, 'Turn on an authenticator app in your profile to send this amount', { need: 'setup', limitUsd: await sendLimitUsd(pool) });
+      : setupNeeded(await sendLimitUsd(pool));
+    return { refusal };
   }
+  return { ready, username: bot!.username };
+}
+
+/** Can this account confirm a large send now, by code or in Telegram? Asked before a P2P sale starts. */
+export const canConfirm =
+  (deps: SecureRouteDeps, tg: Tg = telegram, pool: pg.Pool = getPool()): CanConfirm =>
+  async (uid) => {
+    if (!(await canConfirmByCode(pool)(uid))) return null;
+    const enabledAt = await totpEnabledAt(pool, uid);
+    return (await telegramNow(uid, enabledAt && readyAt(enabledAt), deps, tg, pool)).refusal ?? null;
+  };
+
+/** Asks the user in Telegram and returns what the website needs to wait for the answer, or why it can't be asked. */
+export async function askInTelegram(uid: string, need: TelegramNeeded, deps: SecureRouteDeps, tg: Tg = telegram, pool: pg.Pool = getPool()): Promise<SecurityError> {
+  const { ready, username, refusal } = await telegramNow(uid, need.codeReadyAt, deps, tg, pool);
+  if (!ready) return refusal;
   limit(`sf-ask:${uid}`, 10, 10 * 60 * 1000);
   const q = await createConfirmation(uid, need.send, ready.map((f) => f.id), pool);
   const text = `🔐 Sepex One\n\n${need.send.message}\n\nاگر خودتان این را خواسته‌اید، تأیید کنید. اگر نه، «من نبودم» را بزنید.\nConfirm only if you asked for this yourself.`;
@@ -57,8 +75,8 @@ export async function askInTelegram(uid: string, need: TelegramNeeded, deps: Sec
         .catch(() => false),
     ),
   );
-  if (!sent.includes(true)) return new SecurityError(403, `Open @${bot!.username} in Telegram, press Start, then try again`, { need: 'open_bot', bot: bot!.username });
-  return new SecurityError(428, 'Confirm this in Telegram', { need: 'telegram', confirmation: q.id, expiresAt: q.expiresAt, bot: bot!.username });
+  if (!sent.includes(true)) return new SecurityError(403, `Open @${username} in Telegram, press Start, then try again`, { need: 'open_bot', bot: username });
+  return new SecurityError(428, 'Confirm this in Telegram', { need: 'telegram', confirmation: q.id, expiresAt: q.expiresAt, bot: username });
 }
 
 /** The user tapped a button under one of our questions. false = the update is something else. */

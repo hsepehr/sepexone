@@ -12,12 +12,13 @@ import { postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledge
 import { runMigrations } from '../ledger/migrate.ts';
 import { setWithdrawalUsd } from '../payments/withdrawalRules.ts';
 import { adminDecide, linkWallet, promoteDelayed, requestWithdrawal } from '../payments/withdrawals.ts';
+import * as p2p from '../p2p/p2p.ts';
 import type { SecureRouteDeps } from '../secureRoutes.ts';
 import type { Tg } from '../telegram/api.ts';
 import { confirmTransfer, previewTransfer, updateSettings, type UserDirectory } from '../transfers/transfers.ts';
 import { loadControls, moveControls, SecurityError, setBlocked } from './controls.ts';
 import { confirmationStatus, readProof, saveSendLimit, TelegramNeeded, type Proof } from './guard.ts';
-import { askInTelegram, handleConfirmTap } from './routes.ts';
+import { askInTelegram, canConfirm, handleConfirmTap } from './routes.ts';
 import { base32, checkCode, disableTotp, enableTotp, matchStep, renewBackupCodes, resetTotp, startTotp, stepNow, totpAt } from './totp.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -217,14 +218,13 @@ describe('sends with an authenticator', () => {
     assert.equal((await withdraw('w1', '500', to, kept)).status, 'approved', 'a withdrawal that failed did not use the code up');
   });
 
-  test('small transfers are free, the total of a day is not, and a confirmed one starts it again', async () => {
+  test('every transfer needs a code, small ones too', async () => {
     await authenticator('t1');
     await fund('t1');
-    await send('t1', '60');
-    await fails(send('t1', '41'), 428, 'code');
-    await send('t1', '41', await code('t1'));
-    await send('t1', '90');
-    await fails(send('t1', '11'), 428, 'code');
+    await fails(send('t1', '1'), 428, 'code');
+    await send('t1', '1', await code('t1'));
+    await send('t1', '500', await code('t1'));
+    await fails(send('t1', '1'), 428, 'code');
   });
 
   test('small sends at the same time cannot slip over the limit together', async () => {
@@ -311,6 +311,18 @@ describe('sends without an authenticator', () => {
     assert.equal(await confirmationStatus('g1', id, pool), 'used');
   });
 
+  test('the total of a day counts, and a confirmed send starts it again', async () => {
+    links.set('750', { uid: 'day', at: Date.now() - 3 * DAY });
+    await fund('day');
+    await send('day', '60');
+    const t = await transfer('day', '41');
+    const q = await ask('day', t.done);
+    await tap(String(q.info!.confirmation), 750);
+    await confirmTransfer('day', t.token, dir, SECRET, pool, { confirmation: String(q.info!.confirmation) });
+    await send('day', '90');
+    await needed(send('day', '11'));
+  });
+
   test('refused, late or unreachable: nothing is sent', async () => {
     await fund('tg_801');
     const { done } = await transfer('tg_801', '150');
@@ -351,6 +363,99 @@ describe('sends without an authenticator', () => {
   test('other buttons of the bot are left alone', async () => {
     assert.equal(await handleConfirmTap({ update_id: 1, callback_query: { id: 'c', from: { id: 1 }, data: 'start' } }, tg, pool), false);
     assert.equal(await handleConfirmTap({ update_id: 1 }, tg, pool), false);
+  });
+});
+
+describe('P2P sales', () => {
+  const can = canConfirm(deps, tg, pool);
+  let method = '';
+  const accounts = new Map<string, string>();
+  const trader = async (uid: string) => {
+    await pool.query(`INSERT INTO user_kyc (uid, status, full_name, country, updated_by) VALUES ($1, 'verified', $1, 'Afghanistan', 'test')`, [uid]);
+    await p2p.setupProfile(uid, { nickname: uid }, pool);
+    await p2p.adminSetProfile('admin', uid, { advertiser: 'approved' }, pool);
+    await fund(uid);
+    accounts.set(uid, (await p2p.addMyMethod(uid, { methodId: method, accountNumber: '0799123456' }, pool)).id);
+  };
+  const ad = (uid: string, amount: string) =>
+    p2p.createAd(uid, { side: 'sell', asset: 'USDT', fiat: 'USD', price: '1', amount, minFiat: '1', maxFiat: '900', methodIds: [accounts.get(uid)] }, pool, can);
+  const buy = (adId: string, amount: string, uid = 'pbuyer') => p2p.createOrder(uid, { adId, amount }, pool, can);
+  const release = (uid: string, order: string, proof?: Proof) => p2p.releaseOrder(uid, order, { confirm: true }, pool, proof);
+
+  before(async () => {
+    await p2p.updateGlobal({ enabled: true, maxOpenOrders: 20 }, 'admin', pool);
+    await p2p.setCountry('AF', { enabled: true }, 'admin', pool);
+    await p2p.setAsset('USDT', { enabled: true, minAmount: '1' }, 'admin', pool);
+    await pool.query(`INSERT INTO user_kyc (uid, status, full_name, country, updated_by) VALUES ('pfirst', 'verified', 'pfirst', 'Afghanistan', 'test')`);
+    await p2p.setupProfile('pfirst', { nickname: 'pfirst' }, pool);
+    method = (await p2p.proposeMethod('pfirst', { country: 'AF', name: 'HesabPay', kind: 'mobile_wallet', accountLabel: 'Phone' }, pool)).id;
+    await p2p.adminSaveMethod('admin', { id: method, status: 'approved' }, pool);
+    await trader('pbuyer');
+  });
+
+  test('with an authenticator every release needs a code, and a refused one releases nothing', async () => {
+    await trader('pcode');
+    await authenticator('pcode');
+    const a = await ad('pcode', '600');
+    const o = await buy(a.id, '5');
+    await fails(release('pcode', o.public_id), 428, 'code');
+    assert.equal((await p2p.getOrder('pcode', o.public_id, pool)).status, 'pending_payment');
+    const proof = await code('pcode');
+    await release('pcode', o.public_id, proof);
+    assert.equal((await p2p.getOrder('pcode', o.public_id, pool)).status, 'completed');
+    const big = await buy(a.id, '500');
+    await fails(release('pcode', big.public_id, proof), 428);
+    await release('pcode', big.public_id, await code('pcode'));
+  });
+
+  test('without one, a large release is confirmed in Telegram, for that order only', async () => {
+    links.set('760', { uid: 'ptg', at: Date.now() - 3 * DAY });
+    await trader('ptg');
+    const a = await ad('ptg', '800');
+    const [small, big, other] = [await buy(a.id, '50'), await buy(a.id, '300'), await buy(a.id, '300')];
+    await release('ptg', small.public_id);
+    const e = await failure(release('ptg', big.public_id));
+    assert.ok(e instanceof TelegramNeeded);
+    const q = await askInTelegram('ptg', e, deps, tg, pool);
+    assert.match(String(calls.at(-1)!.params.text), new RegExp(`Release of 300 USDT to pbuyer, P2P order ${big.public_id}`));
+    const proof = { confirmation: String(q.info!.confirmation) };
+    await tap(proof.confirmation, 760);
+    await fails(release('ptg', other.public_id, proof), 428);
+    await release('ptg', big.public_id, proof);
+  });
+
+  test('with neither, only the limit can be sold, and what was sold can always be released', async () => {
+    await trader('pnone');
+    await fails(ad('pnone', '101'), 403, 'setup');
+    const a = await ad('pnone', '60');
+    const b = await ad('pnone', '60');
+    const o = await buy(a.id, '60');
+    await assert.rejects(buy(b.id, '60'), /cannot sell this amount/);
+    await assert.rejects(send('pnone', '41'), TelegramNeeded, 'an open sale counts');
+    await send('pnone', '40');
+    setWithdrawalUsd(async () => 3);
+    await release('pnone', o.public_id); // the price rose since: the buyer still gets the crypto
+    setWithdrawalUsd(async () => 1);
+    await assert.rejects(send('pnone', '1'), TelegramNeeded, 'a finished sale counts');
+    await fails(p2p.updateAd('pnone', b.id, { amount: '70' }, pool, can), 403, 'setup');
+    await p2p.updateAd('pnone', b.id, { amount: '10' }, pool, can);
+  });
+
+  test('selling into a buy ad follows the same rule; an authenticator added today does not count yet', async () => {
+    await trader('ptake');
+    const a = await p2p.createAd('pbuyer', { side: 'buy', asset: 'USDT', fiat: 'USD', price: '1', amount: '800', minFiat: '1', maxFiat: '900', methodIds: [method] }, pool, can);
+    await authenticator('ptake', false);
+    await fails(buy(a.id, '150', 'ptake'), 403, 'wait');
+    const o = await buy(a.id, '90', 'ptake');
+    await fails(release('ptake', o.public_id), 428, 'code');
+    await release('ptake', o.public_id, await code('ptake'));
+  });
+
+  test('orders sold at the same time cannot slip over the limit together', async () => {
+    await trader('ppar');
+    const ads = [await ad('ppar', '60'), await ad('ppar', '60'), await ad('ppar', '60')];
+    const out = await Promise.allSettled(ads.map((a) => buy(a.id, '60')));
+    assert.equal(out.filter((r) => r.status === 'fulfilled').length, 1);
   });
 });
 

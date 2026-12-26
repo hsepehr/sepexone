@@ -11,6 +11,7 @@ import { CountryClosed, ProfilePage, SetupProfile } from './Profile';
 import { Btn, Card, LangProvider, Logo, Notice, cx, useL } from './ui';
 import { useAlerts, type Alert } from './alertsCore';
 import { AlertBell, AlertToast, NotifyPrompt } from './AlertsUI';
+import { SecondFactorDialog } from '../components/security/SecondFactor';
 
 type Route = { page: 'market' } | { page: 'orders' } | { page: 'order'; id: string } | { page: 'ads' } | { page: 'profile' } | { page: 'advertiser'; nick: string };
 
@@ -28,6 +29,7 @@ export default function P2PApp() {
   return (
     <LangProvider value={lang}>
       <Shell lang={lang} setLang={setLang} />
+      <SecondFactorDialog language={lang} />
     </LangProvider>
   );
 }

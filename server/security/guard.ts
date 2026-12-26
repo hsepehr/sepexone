@@ -1,9 +1,10 @@
 /**
- * The second step before money leaves an account (withdrawal, internal transfer, project payout, return to a project).
+ * The second step before money leaves an account (withdrawal, internal transfer, project payout, return to a project,
+ * release of a P2P sale).
  *
  *  - "Large" = what left in 24 hours together with this send is above the admin's USD limit (or has no known price).
  *    After a confirmed large send the total starts again, so a small send right after it does not ask once more.
- *  - Authenticator on: every withdrawal and every large send needs a code.
+ *  - Authenticator on: every send needs a code, whatever its size.
  *  - No authenticator: a large send needs a tap in the user's own Telegram.
  *  - Whoever gets into an account could add an authenticator or a Telegram of their own. So both count for large sends
  *    only NEW_FACTOR_HOURS after they were added.
@@ -32,8 +33,6 @@ export interface Proof {
 export interface Send {
   asset: string;
   amount: bigint;
-  /** Withdrawals leave the exchange: with an authenticator each one needs a code, whatever its size. */
-  withdrawal?: boolean;
   /** Names exactly this send; a tap in Telegram confirms this and nothing else. */
   action: string;
   /** Shown in Telegram. */
@@ -72,7 +71,10 @@ export async function saveSendLimit(usd: unknown, adminUid: string, pool: pg.Poo
 /** Prices for guardSend. Read before the transaction (network). */
 export const loadSendPrices = (pool: pg.Pool, uid: string, asset: string): Promise<UsdPrices> => loadUsdPrices(pool, uid, asset);
 
-async function isLarge(c: pg.PoolClient, uid: string, s: Send, prices: UsdPrices): Promise<boolean> {
+/** withdrawals, transfers, payouts, returns and P2P sales each have their own lock; the 24 hour total spans all of them */
+const lockSends = (c: pg.PoolClient, uid: string) => c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`out:${uid}`]);
+
+async function isLarge(c: pg.PoolClient, uid: string, s: Pick<Send, 'asset' | 'amount'>, prices: UsdPrices): Promise<boolean> {
   const limit = await sendLimitUsd(c);
   if (limit === null) return false;
   if (limit === 0) return true;
@@ -84,6 +86,11 @@ async function isLarge(c: pg.PoolClient, uid: string, s: Send, prices: UsdPrices
        SELECT asset, amount FROM internal_transfers, since WHERE from_uid = $1 AND created_at > since.at
        UNION ALL
        SELECT asset, amount FROM partner_returns, since WHERE from_uid = $1 AND created_at > since.at AND status <> 'refunded'
+       UNION ALL
+       -- P2P sales the seller released, and open ones that will be released without asking for a second step
+       SELECT asset, escrow FROM p2p_orders, since WHERE seller_uid = $1
+          AND ((status = 'completed' AND resolved_by IS NULL AND finished_at > since.at)
+            OR (status IN ('pending_payment', 'paid', 'appeal') AND NOT confirm_release))
      ) x GROUP BY asset`,
     [uid],
   );
@@ -95,18 +102,17 @@ async function isLarge(c: pg.PoolClient, uid: string, s: Send, prices: UsdPrices
 
 /** Call it inside the transaction that moves the money, after the other checks and before posting. */
 export async function guardSend(c: pg.PoolClient, uid: string, s: Send, prices: UsdPrices, proof: Proof = {}) {
-  // withdrawals, transfers, payouts and returns each have their own lock; the 24 hour total spans all of them
-  await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`out:${uid}`]);
+  await lockSends(c, uid);
   const enabledAt = await totpEnabledAt(c, uid);
   const large = await isLarge(c, uid, s, prices);
   if (large) {
-    const strong = enabledAt && readyAt(enabledAt).getTime() <= Date.now();
+    const strong = isOldEnough(enabledAt);
     // Telegram first: a code would be too old by the time the user is back from Telegram
     if (!strong && !(proof.confirmation && (await useConfirmation(c, uid, proof.confirmation, s.action)))) {
       throw new TelegramNeeded(s, enabledAt && readyAt(enabledAt));
     }
   }
-  if (enabledAt && (large || s.withdrawal)) await needCode(c, uid, proof);
+  if (enabledAt) await needCode(c, uid, proof);
   if (large) {
     await c.query(
       `INSERT INTO user_security (uid, confirmed_at, updated_by) VALUES ($1, now(), $1)
@@ -116,6 +122,32 @@ export async function guardSend(c: pg.PoolClient, uid: string, s: Send, prices: 
   }
 }
 
+const isOldEnough = (enabledAt: Date | null) => Boolean(enabledAt) && readyAt(enabledAt!).getTime() <= Date.now();
+
+/** Why this account cannot confirm a large send now; null = it can. The routes also look at Telegram (canConfirm). */
+export type CanConfirm = (uid: string) => Promise<SecurityError | null>;
+export const canConfirmByCode =
+  (pool: pg.Pool): CanConfirm =>
+  async (uid) =>
+    isOldEnough(await totpEnabledAt(pool, uid)) ? null : setupNeeded(await sendLimitUsd(pool));
+export const setupNeeded = (limitUsd: number | null) =>
+  new SecurityError(403, 'Turn on an authenticator app in your profile to send this amount', { need: 'setup', limitUsd });
+
+/**
+ * Before a P2P sale starts: a seller who cannot confirm a large send may only sell within the limit. Otherwise the buyer
+ * would pay and the seller could not release. Inside the transaction that locks the crypto.
+ */
+export async function guardSale(c: pg.PoolClient, uid: string, s: Pick<Send, 'asset' | 'amount'>, prices: UsdPrices, refusal: SecurityError | null) {
+  if (!refusal) return;
+  await lockSends(c, uid);
+  if (await isLarge(c, uid, s, prices)) throw refusal;
+}
+
+/** An authenticator asks for its code even where the amount does not matter. */
+export async function guardByCode(c: pg.PoolClient, uid: string, proof: Proof = {}) {
+  if (await totpEnabledAt(c, uid)) await needCode(c, uid, proof);
+}
+
 async function needCode(c: pg.PoolClient, uid: string, proof: Proof) {
   if (!proof.code) throw codeNeeded();
   await useCode(c, uid, proof.code);
@@ -123,7 +155,7 @@ async function needCode(c: pg.PoolClient, uid: string, proof: Proof) {
 
 /** Linking a new wallet: a code when the authenticator is on. Without one, the 24 hour wait of new wallets applies. */
 export async function guardNewWallet(c: pg.PoolClient, uid: string, proof: Proof = {}) {
-  if (await totpEnabledAt(c, uid)) await needCode(c, uid, proof);
+  await guardByCode(c, uid, proof);
 }
 
 /** Reads what a request brought. A wrong code throws here, and is counted. */

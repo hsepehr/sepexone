@@ -48,7 +48,7 @@ const homeFor = (member: boolean): NavSection => (member ? 'portfolio' : 'swap')
 const OrderlyFutures = lazy(() => import('./components/futures/OrderlyFutures'));
 
 function ExchangeShell() {
-  const { authReady, accountKind } = useAuthBridge();
+  const { authReady, accountKind, language } = useAuthBridge();
   const member = accountKind === 'member';
   const [activeSection, setActive] = useState<NavSection>(() => sectionFromUrl() || homeFor(memberHint()));
   // Until the person picks a page, the start page follows sign-in: signing in opens Wallet,
@@ -97,7 +97,7 @@ function ExchangeShell() {
         {activeSection === 'admin' && <AdminPanelView />}
       </main>
 
-      <SecondFactorDialog />
+      <SecondFactorDialog language={language} />
       <AccountSheet onOpenProfile={() => setActiveSection('profile')} />
     </div>
   );

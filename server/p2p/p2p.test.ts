@@ -43,6 +43,8 @@ const rejects = (p: Promise<unknown>, re: RegExp) => assert.rejects(p, (e: unkno
 before(async () => {
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await runMigrations(pool, () => {});
+  // the seller's second step has its own tests (server/security/security.test.ts)
+  await pool.query('UPDATE hot_wallet_settings SET second_factor_above_usd = NULL');
 });
 after(async () => {
   const r = await reconcile(pool);
