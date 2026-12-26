@@ -114,8 +114,8 @@ before(async () => {
   await runMigrations(pool, () => {});
   const s = (await pool.query(`SELECT bsc_paused, bsc_deposit_address FROM hot_wallet_settings`)).rows[0];
   assert.deepEqual(s, { bsc_paused: true, bsc_deposit_address: null }, 'BSC starts paused and without a deposit address');
-  // the account rules of migration 022 have their own tests
-  await pool.query(`UPDATE hot_wallet_settings SET first_needs_admin = false, kyc_above_usd = NULL`);
+  // the account rules of migrations 022 and 026 have their own tests
+  await pool.query(`UPDATE hot_wallet_settings SET first_needs_admin = false, kyc_above_usd = NULL, second_factor_above_usd = NULL`);
   await setBscDepositAddress(pool, DEPOSIT.toUpperCase().replace('0X', '0x'), 'admin');
   // USDT: the same ledger asset as on TON, 18 decimals on BSC. BNB: a new BSC-only asset.
   await pool.query(`UPDATE assets SET daily_withdrawal_cap = $1 WHERE code = 'USDT'`, [String(1000n * USDT6)]);

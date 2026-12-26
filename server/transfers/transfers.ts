@@ -17,6 +17,9 @@ import { getPool } from '../ledger/db.ts';
 import { getBalance, LedgerError, postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import { assertCanSendOut } from '../kyc/kyc.ts';
+import { human } from '../payments/hotWallet.ts';
+import { SecurityError } from '../security/controls.ts';
+import { guardSend, loadSendPrices, type Proof } from '../security/guard.ts';
 
 export const CONFIRM_TTL_MS = 5 * 60 * 1000;
 export const NOTE_MAX = 140;
@@ -324,6 +327,7 @@ export async function confirmTransfer(
   dir: UserDirectory,
   secret: string,
   pool: pg.Pool = getPool(),
+  proof: Proof = {},
 ): Promise<{ transfer: TransferRow; created: boolean }> {
   const p = readToken(secret, token, uid);
   const idempotencyKey = `itx:${p.nonce}`;
@@ -342,14 +346,28 @@ export async function confirmTransfer(
   if (!fromUser || fromUser.disabled) throw new TransferError(403, 'This account cannot send transfers');
   if (!toUser || toUser.disabled) throw new TransferError(400, 'This account cannot receive transfers');
 
+  const prices = await loadSendPrices(pool, uid, p.asset);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     // Serialise one sender's transfers so the daily limits cannot be raced.
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`itx:${uid}`]);
     const amount = BigInt(p.amount);
-    await checkLimits(client, uid, p.asset, amount);
+    const asset = await checkLimits(client, uid, p.asset, amount);
     const [fromNo, toNo] = [await ensureAccountNo(client, p.from), await ensureAccountNo(client, p.to)];
+    const sum = `${human(p.amount, asset.decimals)} ${p.asset}`;
+    await guardSend(
+      client,
+      uid,
+      {
+        asset: p.asset,
+        amount,
+        action: `transfer:${p.nonce}`,
+        message: `انتقال ${sum} به ${labelOf(toUser)}، حساب ${toNo}\nTransfer of ${sum} to ${labelOf(toUser)}, account ${toNo}`,
+      },
+      prices,
+      proof,
+    );
     const publicId = `T${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const txId = await postTransactionInClient(client, {
       idempotencyKey,
@@ -372,7 +390,7 @@ export async function confirmTransfer(
     return { transfer: row.rows[0], created: true };
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
-    if (err instanceof TransferError) throw err;
+    if (err instanceof TransferError || err instanceof SecurityError) throw err;
     if (err instanceof LedgerError && err.code === 'duplicate') {
       const again = await existing();
       if (again) return { transfer: again, created: false };

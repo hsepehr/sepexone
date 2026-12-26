@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpFromLine, ShieldCheck } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
-import { authedPost } from '../../firebase';
+import { securePost } from '../security/SecondFactor';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { Notice, PrimaryButton, Sheet } from './Sheet';
 import { NetworkPicker } from './NetworkPicker';
@@ -86,7 +86,7 @@ export function WithdrawSheet({
     setMsg(null);
     setBusy(true);
     try {
-      const r = await authedPost<{ withdrawal?: Withdrawal }>('/api/withdrawals', {
+      const r = await securePost<{ withdrawal?: Withdrawal }>('/api/withdrawals', {
         asset,
         amount: amount.replace(/,/g, ''),
         toAddress: address.trim(),

@@ -2,7 +2,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { erc20Abi } from 'viem';
 import { useAccount, useConnect, useSendTransaction, useSignMessage, useSwitchChain, useWriteContract } from 'wagmi';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
-import { authedGet, authedPost } from '../../firebase';
+import { authedGet } from '../../firebase';
+import { securePost } from '../security/SecondFactor';
 import { openEvmWalletModal } from '../../providers/Web3Provider';
 
 export const BSC_CHAIN_ID = 56;
@@ -47,7 +48,7 @@ export function useEvmVerify(wallets: Array<{ raw: string; chain?: string }>, on
       const p = await authedGet<{ payload: string; message: string }>(`/api/wallet/evm/payload?address=${address}`);
       if (!p.ok) throw new Error(p.data.error || 'Could not start verification');
       const signature = await signMessageAsync({ message: p.data.message });
-      const r = await authedPost<{ address?: string }>('/api/wallet/evm/verify', { address, payload: p.data.payload, signature });
+      const r = await securePost<{ address?: string }>('/api/wallet/evm/verify', { address, payload: p.data.payload, signature });
       if (!r.ok) throw new Error(r.data.error || 'Wallet verification failed');
       setVerifyMsg({
         kind: 'ok',

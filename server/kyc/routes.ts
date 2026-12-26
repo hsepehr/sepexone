@@ -5,6 +5,7 @@ import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { uidFromAccount } from '../transfers/payouts.ts';
 import { alertAdminChat } from '../p2p/p2p.ts';
 import { botStatus, connectBot, isFromTelegram, telegram } from '../telegram/api.ts';
+import { handleConfirmTap } from '../security/routes.ts';
 import { handleUpdate, tellResult, type TgUpdate } from './bot.ts';
 import { FILE_KINDS, KycError, limitUploads, MAX_VIDEO_BYTES, openForAdmin, saveDraftFile, withUploadSlot, type FileKind } from './files.ts';
 import { deleteKycFile, editKycDetails, getKyc, listKyc, myKyc, replaceKycFile, resendFiles, reviewKyc, setRequired, submitKyc, withdrawKyc, type AdminKycRow, type KycRow } from './kyc.ts';
@@ -149,7 +150,7 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
   app.post('/api/telegram/webhook', async (req, res) => {
     if (!isFromTelegram(req.headers['x-telegram-bot-api-secret-token'])) return void res.status(401).end();
     try {
-      if (isLedgerConfigured()) await handleUpdate(req.body as TgUpdate, { tg: telegram, uidFor, onSubmitted });
+      if (isLedgerConfigured() && !(await handleConfirmTap(req.body as TgUpdate))) await handleUpdate(req.body as TgUpdate, { tg: telegram, uidFor, onSubmitted });
     } catch (err) {
       console.error('[kyc bot]', err);
     }

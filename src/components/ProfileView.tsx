@@ -24,6 +24,7 @@ import { Avatar, GoogleIcon, pick, shortAddr, TelegramIcon, TonIcon, EvmIcon } f
 import { SignInButtons, useAccountActions, WalletRow } from './account/AccountSheet';
 import { OrderlyKeyCard } from './account/OrderlyKeyCard';
 import { KycCard } from './account/KycCard';
+import { SecurityCard } from './security/SecurityCard';
 import { PayoutCard } from './account/PayoutCard';
 import { ProfileEditor } from './account/ProfileEditor';
 
@@ -470,6 +471,8 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
               )}
             </div>
           </Card>
+
+          {accountKind === 'member' && <SecurityCard />}
 
           {accountKind === 'member' && <WalletLinksCard />}
 

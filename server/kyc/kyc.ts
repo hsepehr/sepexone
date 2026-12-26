@@ -12,6 +12,7 @@
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
+import { assertNotBlocked } from '../security/controls.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
 import { checkFile, destroyStored, draftKinds, FILE_KINDS, isKycReady, KycError, lockUser, removeStored, selfieCode, storeNew, type FileKind, type FileRow, type Via } from './files.ts';
 
@@ -101,10 +102,11 @@ export async function isVerified(db: Db, uid: string): Promise<boolean> {
 }
 
 /**
- * Throws (403) when funds may not leave this account: an admin asked this user to verify and they are not verified, or
+ * Throws (403) when funds may not leave this account: an admin closed it, or asked this user to verify and they are not verified, or
  * their verification ended with its document. Someone who never verified and was never asked is not stopped here.
  */
 export async function assertCanSendOut(db: Db, uid: string, make: (status: number, msg: string) => Error = (s, m) => new KycError(s, m)) {
+  await assertNotBlocked(db, uid, make);
   const k = await identityOf(db, uid);
   if (k.status === 'verified') return;
   if (k.ended) throw make(403, KYC_ENDED_MESSAGE);

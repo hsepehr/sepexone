@@ -68,11 +68,27 @@ export function setWithdrawalUsd(f: UsdOf | null) {
   usdOf = f ?? marketUsd;
 }
 
-/** Prices of the token being withdrawn and of all tokens this user withdrew lately. Read before the transaction (network). */
-export async function loadUsdPrices(pool: pg.Pool, uid: string, asset: string): Promise<Map<string, { usd: number | null; decimals: number }>> {
+export type UsdPrices = Map<string, { usd: number | null; decimals: number }>;
+
+/** Value of amounts per token; `unknown` when a price is missing. */
+export function totalUsd(totals: Map<string, bigint>, prices: UsdPrices): { usd: number; unknown: boolean } {
+  let usd = 0;
+  let unknown = false;
+  for (const [code, units] of totals) {
+    const p = prices.get(code);
+    if (!p?.usd) unknown = true;
+    else usd += (Number(units) / 10 ** p.decimals) * p.usd;
+  }
+  return { usd, unknown };
+}
+
+/** Prices of the token being sent and of all tokens this user sent lately. Read before the transaction (network). */
+export async function loadUsdPrices(pool: pg.Pool, uid: string, asset: string): Promise<UsdPrices> {
   const r = await pool.query<{ code: string; chain: string; decimals: number; contract_address: string | null }>(
     `SELECT code, chain, decimals, contract_address FROM assets
-      WHERE code = $2 OR code IN (SELECT asset FROM withdrawals WHERE uid = $1 AND created_at > now() - make_interval(days => $3))`,
+      WHERE code = $2 OR code IN (SELECT asset FROM withdrawals WHERE uid = $1 AND created_at > now() - make_interval(days => $3)
+         UNION SELECT asset FROM internal_transfers WHERE from_uid = $1 AND created_at > now() - interval '1 day'
+         UNION SELECT asset FROM partner_returns WHERE from_uid = $1 AND created_at > now() - interval '1 day')`,
     [uid, asset, KYC_WINDOW_DAYS],
   );
   return new Map(await Promise.all(r.rows.map(async (a) => [a.code, { usd: await usdOf(a), decimals: a.decimals }] as const)));
@@ -87,7 +103,7 @@ export async function kycCheck(
   uid: string,
   asset: string,
   amount: bigint,
-  prices: Map<string, { usd: number | null; decimals: number }>,
+  prices: UsdPrices,
 ): Promise<{ result: 'ok' | 'kyc' | 'unknown'; limitUsd: number }> {
   const { kycAboveUsd } = await loadRules(c);
   if (kycAboveUsd === null) return { result: 'ok', limitUsd: 0 };
@@ -100,13 +116,7 @@ export async function kycCheck(
   );
   const totals = new Map(past.rows.map((r) => [r.asset, BigInt(r.total)]));
   totals.set(asset, (totals.get(asset) || 0n) + amount);
-  let usd = 0;
-  let unknown = false;
-  for (const [code, units] of totals) {
-    const p = prices.get(code);
-    if (!p?.usd) unknown = true;
-    else usd += (Number(units) / 10 ** p.decimals) * p.usd;
-  }
+  const { usd, unknown } = totalUsd(totals, prices);
   if (usd > kycAboveUsd) return { result: 'kyc', limitUsd: kycAboveUsd };
   return { result: unknown ? 'unknown' : 'ok', limitUsd: kycAboveUsd };
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Send, Upload } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../../firebase';
+import { securePost } from '../security/SecondFactor';
 import { pick } from './AccountBits';
 
 interface PayoutInfo {
@@ -109,7 +110,7 @@ export function PayoutCard() {
     setBusy(true);
     setErr('');
     try {
-      const r = await authedPost<{ batch: { id: string; lines: number } }>('/api/payouts/confirm', { confirmToken: preview.confirmToken });
+      const r = await securePost<{ batch: { id: string; lines: number } }>('/api/payouts/confirm', { confirmToken: preview.confirmToken });
       if (!r.ok) throw new Error(r.data.error || 'Failed');
       setDone(L(`ارسال شد به ${r.data.batch.lines} نفر.`, `Sent to ${r.data.batch.lines} recipient(s).`));
       setPreview(null);

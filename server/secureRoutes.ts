@@ -20,6 +20,7 @@ import { FieldValue, Timestamp, type Firestore as AdminFirestore, type QueryDocu
 import { alertUser, newWalletText } from './auth/securityAlerts.ts';
 import { getPool, isLedgerConfigured } from './ledger/db.ts';
 import { moveKyc } from './kyc/kyc.ts';
+import { moveControls } from './security/controls.ts';
 import { moveWalletLinks } from './payments/withdrawals.ts';
 import { claimHeldTransfers, deliverWebhooks, type ReceivedTransfer } from './partners/partners.ts';
 import { isSharedWithExchangeDeposits } from './staking/treasury.ts';
@@ -589,6 +590,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
       if (isLedgerConfigured()) {
         for (const w of await moveWalletLinks(oldUid, user.uid)) await alertUser(user.uid, newWalletText(w.chain, w.address), deps);
         await moveKyc(oldUid, user.uid);
+        await moveControls(oldUid, user.uid);
       }
       await linkRef.set({ uid: user.uid, linkedAt: FieldValue.serverTimestamp() });
       await db

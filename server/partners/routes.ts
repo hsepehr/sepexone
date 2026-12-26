@@ -1,6 +1,7 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
+import { confirmable } from '../security/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { confirmSecret, firebaseDirectory, limit } from '../transfers/routes.ts';
 import { TransferError } from '../transfers/transfers.ts';
@@ -110,9 +111,9 @@ export function registerPartnerRoutes(app: Express, deps: SecureRouteDeps): void
     user('Transfer failed', async (uid, req, res) => {
       limit(`return:${uid}`, 20, 10 * 60 * 1000);
       const b = (req.body || {}) as Record<string, unknown>;
-      const out = await createReturn(
-        { uid, telegramId: await telegramIdOf(uid, deps), projectId: b.project, asset: b.asset, amount: b.amount, requestKey: b.requestKey },
-        dir,
+      const telegramId = await telegramIdOf(uid, deps);
+      const out = await confirmable(uid, b, deps, (proof) =>
+        createReturn({ uid, telegramId, projectId: b.project, asset: b.asset, amount: b.amount, requestKey: b.requestKey, proof }, dir),
       );
       res.status(out.created ? 201 : 200).json(out);
       if (out.created) void deliverWebhooks().catch((err) => console.error('[partners] webhooks', err));

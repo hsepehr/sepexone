@@ -17,6 +17,9 @@ import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { getBalance, postTransactionInClient, toLedgerError, userAccount, type AccountRef } from '../ledger/ledger.ts';
 import { assertCanSendOut } from '../kyc/kyc.ts';
+import { human } from '../payments/hotWallet.ts';
+import { SecurityError } from '../security/controls.ts';
+import { guardSend, loadSendPrices, type Proof } from '../security/guard.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import {
   ensureAccountNo,
@@ -316,7 +319,7 @@ export async function postPayoutLines(
   return batchId;
 }
 
-export async function confirmPayout(uid: string, token: unknown, dir: UserDirectory, secret: string, pool: pg.Pool = getPool()) {
+export async function confirmPayout(uid: string, token: unknown, dir: UserDirectory, secret: string, pool: pg.Pool = getPool(), proof: Proof = {}) {
   const p = read(secret, token, uid);
   const existing = await pool.query<{ public_id: string; lines: number; total: string }>(
     'SELECT public_id, lines, total::text FROM payout_batches WHERE nonce = $1',
@@ -334,11 +337,21 @@ export async function confirmPayout(uid: string, token: unknown, dir: UserDirect
   }
   const total = p.lines.reduce((s, l) => s + BigInt(l[2]), 0n);
 
+  const prices = await loadSendPrices(pool, uid, p.asset);
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`payout:${uid}`]);
     const sender = await checkSender(c, uid, p.asset, p.lines.length, total);
+    const { decimals } = (await c.query<{ decimals: number }>('SELECT decimals FROM assets WHERE code = $1', [p.asset])).rows[0];
+    const sum = `${human(total.toString(), decimals)} ${p.asset}`;
+    await guardSend(
+      c,
+      uid,
+      { asset: p.asset, amount: total, action: `payout:${p.nonce}`, message: `ارسال ${sum} به ${p.lines.length} گیرنده\nPayout of ${sum} to ${p.lines.length} recipient(s)` },
+      prices,
+      proof,
+    );
     const batchId = await postPayoutLines(c, {
       from: uid,
       senderLabel: sender.label,
@@ -350,7 +363,7 @@ export async function confirmPayout(uid: string, token: unknown, dir: UserDirect
     return { batch: { id: batchId, lines: p.lines.length, total: total.toString(), asset: p.asset }, created: true };
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {});
-    if (err instanceof TransferError) throw err;
+    if (err instanceof TransferError || err instanceof SecurityError) throw err;
     const le = toLedgerError(err);
     if (le.code === 'insufficient_funds') throw new TransferError(400, 'Insufficient balance');
     if ((err as { code?: string }).code === '23505') {

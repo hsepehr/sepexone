@@ -21,6 +21,27 @@ const photoBody = (req: Request, res: Response) =>
 
 const HOUR = 60 * 60 * 1000;
 
+/** The uid of the user an admin typed: 8-digit account number, email, numeric Telegram id or user id. */
+export async function findUser(who: string, db: SecureRouteDeps['getAdminFirestoreDb']): Promise<string> {
+  if (!who || who.length > 160) throw new ProfileError(400, 'Enter an account number, email, Telegram id or user id');
+  if (who.includes('@')) {
+    const u = await getAuth(getApp())
+      .getUserByEmail(who.toLowerCase())
+      .catch((err: { code?: string }) => {
+        if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-email') throw new ProfileError(404, 'No account with this email');
+        throw err;
+      });
+    return u.uid;
+  }
+  if (/^\d{8}$/.test(who) && isLedgerConfigured()) return uidFromAccount(getPool(), who);
+  if (/^\d{5,20}$/.test(who)) {
+    const link = await db().doc(`telegram_links/${who}`).get();
+    return (link.exists && String(link.get('uid') || '')) || `tg_${who}`;
+  }
+  if (!/^[\w-]{1,128}$/.test(who)) throw new ProfileError(400, 'Enter an account number, email, Telegram id or user id');
+  return who;
+}
+
 export function registerProfileRoutes(app: Express, deps: SecureRouteDeps): void {
   const db = deps.getAdminFirestoreDb;
 
@@ -96,31 +117,10 @@ export function registerProfileRoutes(app: Express, deps: SecureRouteDeps): void
     return { uid, ...profile, signInName: account?.displayName || '', email: account?.email || '', legalName: kyc?.full_name || '', kycStatus: kyc?.status || 'none' };
   };
 
-  /** `user`: 8-digit account number, email, numeric Telegram id or user id. */
-  const findUid = async (who: string): Promise<string> => {
-    if (!who || who.length > 160) throw new ProfileError(400, 'Enter an account number, email, Telegram id or user id');
-    if (who.includes('@')) {
-      const u = await getAuth(getApp())
-        .getUserByEmail(who.toLowerCase())
-        .catch((err: { code?: string }) => {
-          if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-email') throw new ProfileError(404, 'No account with this email');
-          throw err;
-        });
-      return u.uid;
-    }
-    if (/^\d{8}$/.test(who) && isLedgerConfigured()) return uidFromAccount(getPool(), who);
-    if (/^\d{5,20}$/.test(who)) {
-      const link = await db().doc(`telegram_links/${who}`).get();
-      return (link.exists && String(link.get('uid') || '')) || `tg_${who}`;
-    }
-    if (!/^[\w-]{1,128}$/.test(who)) throw new ProfileError(400, 'Enter an account number, email, Telegram id or user id');
-    return who;
-  };
-
   app.get('/api/admin/profile', async (req, res) => {
     try {
       await requireAdmin(req, deps);
-      res.json({ profile: await adminView(await findUid(String(req.query.user || '').trim())) });
+      res.json({ profile: await adminView(await findUser(String(req.query.user || '').trim(), db)) });
     } catch (err) {
       fail(res, err, 'Could not load the profile');
     }

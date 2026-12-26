@@ -8,6 +8,7 @@ import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
+import { setBlocked } from '../security/controls.ts';
 import * as p2p from './p2p.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -173,6 +174,11 @@ describe('p2p flow', () => {
     assert.ok(msgs.some((m) => m.image && m.sender === 'buyer'));
     await rejects(p2p.releaseOrder(buyer, o.public_id, { confirm: true }, pool), /Only the seller/);
     await rejects(p2p.releaseOrder(seller, o.public_id, {}, pool), /Confirm/);
+    // an account an admin closed can neither release nor sell; the buyer does not learn why
+    await setBlocked(seller, true, 'Looks stolen', 'admin', pool);
+    await rejects(p2p.releaseOrder(seller, o.public_id, { confirm: true }, pool), /Reason: Looks stolen.*open an appeal/);
+    await rejects(p2p.createOrder(buyer, { adId, amount: '15' }, pool), /^(?!.*stolen).*seller cannot sell right now/);
+    await setBlocked(seller, false, 'Owner proved it', 'admin', pool);
     await p2p.releaseOrder(seller, o.public_id, { confirm: true }, pool);
     await rejects(p2p.releaseOrder(seller, o.public_id, { confirm: true }, pool), /already finished/);
     assert.equal(await bal(buyer), 600n * USDT);

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Check, Copy, ShieldCheck } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedPost } from '../../firebase';
+import { securePost } from '../security/SecondFactor';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { Notice, PrimaryButton, Segmented, Sheet } from './Sheet';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
@@ -144,7 +145,7 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
     setBusy(true);
     setMsg(null);
     try {
-      const r = await authedPost<{ transfer?: { id: string } }>('/api/transfers/confirm', { confirmToken: preview.confirmToken });
+      const r = await securePost<{ transfer?: { id: string } }>('/api/transfers/confirm', { confirmToken: preview.confirmToken });
       if (!r.ok || !r.data.transfer) throw new Error(r.data.error || 'Transfer failed');
       setMsg({
         kind: 'ok',
