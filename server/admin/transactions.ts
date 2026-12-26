@@ -4,6 +4,7 @@
  * Lists read newest first by primary key and page with "older than the last row" (no OFFSET, no total count), so
  * page 500 costs the same as page 1. Every search is an index lookup.
  */
+import { Address } from '@ton/core';
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 
@@ -452,10 +453,15 @@ export async function transactionDetail(kind: Kind, row: string, pool: pg.Pool =
 /* what the user sees of their own transactions                         */
 /* ------------------------------------------------------------------ */
 
+/** A TON address the way wallets write it (UQ…). */
+const walletForm = (address: string) => (Address.isRaw(address) ? Address.parseRaw(address).toString({ bounceable: false, urlSafe: true }) : address);
+
 /** Built field by field: no user ids, legal names or internal notes of the other side can slip through. */
 export function forUser(tx: Tx, uid: string) {
   const out = tx.from?.uid === uid;
   const other = tx.kind === 'transfer' ? (out ? tx.to : tx.from) : null;
+  // the project's name; its owner does not get the user's
+  const project = (tx.kind === 'project' && !out && tx.from) || (tx.kind === 'return' && out && tx.to) || null;
   return {
     kind: tx.kind,
     id: tx.id,
@@ -466,10 +472,30 @@ export function forUser(tx: Tx, uid: string) {
     amount: tx.amount,
     fee: tx.kind === 'withdrawal' ? tx.fee : null,
     quote: tx.quote,
-    counterparty: other ? { label: other.name, accountNo: other.accountNo } : null,
+    counterparty: other ? { label: other.name, accountNo: other.accountNo } : project ? { label: project.name, accountNo: null } : null,
     chain: tx.chain,
     hash: tx.hash,
+    address: tx.address && (tx.kind === 'deposit' || tx.kind === 'withdrawal') ? walletForm(tx.address) : null,
     note: tx.kind === 'transfer' ? tx.note : null,
     createdAt: tx.createdAt,
+  };
+}
+
+/** One of the user's own transactions with its steps and what it did to their own balance; null when it is not theirs. */
+export async function userTransaction(uid: string, input: { id: string; kind?: string; at?: string }, pool: pg.Pool = getPool()) {
+  // two projects can use the same number, so the time picks the right one
+  const tx = (await findTransactions(input.id, { onlyUid: uid }, pool)).find((t) => (!input.kind || t.kind === input.kind) && (!input.at || t.createdAt === input.at));
+  if (!tx) return null;
+  const { ledger, events } = await transactionDetail(tx.kind, tx.row, pool);
+  // for these the lock is only a step on the way; in a trade or P2P order it is where the money comes from
+  const showLocked = tx.kind === 'trade' || tx.kind === 'p2p';
+  return {
+    tx: forUser(tx, uid),
+    steps: events.map((e) => ({ status: e.status, at: e.at })),
+    changes: [...ledger]
+      .reverse()
+      .flatMap((l) => l.legs.map((g) => ({ ...g, at: l.createdAt })))
+      .filter((g) => !g.owner.system && g.owner.uid === uid && (showLocked || g.kind === 'available'))
+      .map((g) => ({ asset: g.asset, decimals: g.decimals, amount: g.amount, balanceAfter: g.balanceAfter, locked: g.kind !== 'available', at: g.at })),
   };
 }

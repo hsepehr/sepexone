@@ -995,6 +995,16 @@
  "Transaction number, hash or link": "رقم المعاملة أو الهاش أو الرابط",
  "Searching…": "جارٍ البحث…",
  "Your account has no transaction with this number or link.": "لا توجد في حسابك معاملة بهذا الرقم أو الرابط.",
- "Fee:": "الرسوم:",
- "On the blockchain": "على البلوكتشين"
+ "Below the minimum deposit": "أقل من الحد الأدنى للإيداع",
+ "Deposits of this token are off": "إيداع هذا الرمز متوقف",
+ "Refunded": "تمت إعادة المبلغ",
+ "View on the blockchain": "عرض على البلوكشين",
+ "Transaction hash": "هاش المعاملة",
+ "Could not load the transaction.": "تعذّر تحميل المعاملة.",
+ "Transaction details": "تفاصيل المعاملة",
+ "Number": "الرقم",
+ "Steps": "المراحل",
+ "Your balance change": "التغير في رصيدك",
+ "Locked balance": "الرصيد المقفل",
+ "Balance after:": "الرصيد بعدها:"
 }
