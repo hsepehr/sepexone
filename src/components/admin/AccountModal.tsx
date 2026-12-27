@@ -63,7 +63,7 @@ export function AccountModal({ owner, prices, onClose }: { owner: Owner; prices:
               <div key={`${b.asset}${b.kind}${b.sub}`} className="flex items-center justify-between gap-3 border-b border-[#151f36] py-2 text-sm last:border-0">
                 <span>
                   <b>{b.asset}</b>{' '}
-                  {b.kind === 'locked' ? <Badge tone="yellow">{L('locked', 'قفل')}: {lockReason(b.sub.split(':')[0], L)}</Badge> : <span className="text-xs text-slate-500">{L('free', 'آزاد')}</span>}
+                  {b.kind === 'locked' || b.kind === 'staked' ? <Badge tone="yellow">{L('locked', 'قفل')}: {lockReason(b.kind === 'staked' ? 'staked' : b.sub.split(':')[0], L)}</Badge> : <span className="text-xs text-slate-500">{L('free', 'آزاد')}</span>}
                 </span>
                 <span className="text-end">
                   <Amount units={b.balance} decimals={b.decimals} max={b.decimals} />
@@ -84,7 +84,7 @@ export function AccountModal({ owner, prices, onClose }: { owner: Owner; prices:
                       <td className="py-2 pe-3 whitespace-nowrap text-slate-400">{shortTime(m.at, fa)}</td>
                       <td className="py-2 pe-3">
                         {ledgerTypeName(m.type, L)}
-                        {m.kind === 'locked' && <span className="text-slate-500"> · {L('locked', 'قفل')}</span>}
+                        {(m.kind === 'locked' || m.kind === 'staked') && <span className="text-slate-500"> · {m.kind === 'staked' ? L('staked', 'استیک‌شده') : L('locked', 'قفل')}</span>}
                       </td>
                       <td className="py-2 pe-3 text-end"><Amount units={m.amount} decimals={m.decimals} asset={m.asset} className={m.amount.startsWith('-') ? 'text-rose-300' : 'text-emerald-300'} /></td>
                       <td className="py-2 text-end text-slate-500" title={L('Balance after', 'بیلانس بعد از آن')}><Amount units={m.after} decimals={m.decimals} /></td>

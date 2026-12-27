@@ -153,9 +153,10 @@ export function useExchangeFunds() {
     return m;
   }, [balances]);
 
+  /** Held, not spendable: open orders, withdrawals, P2P and staking. */
   const locked = useMemo(() => {
     const m: Record<string, bigint> = {};
-    for (const b of balances) if (b.kind === 'locked') m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
+    for (const b of balances) if (b.kind === 'locked' || b.kind === 'staked') m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
     return m;
   }, [balances]);
 
@@ -163,6 +164,13 @@ export function useExchangeFunds() {
   const p2pLocked = useMemo(() => {
     const m: Record<string, bigint> = {};
     for (const b of balances) if (b.kind === 'locked' && b.sub.startsWith('p2p_')) m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
+    return m;
+  }, [balances]);
+
+  /** Part of `locked` that is in staking pools. */
+  const staked = useMemo(() => {
+    const m: Record<string, bigint> = {};
+    for (const b of balances) if (b.kind === 'staked') m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
     return m;
   }, [balances]);
 
@@ -177,6 +185,7 @@ export function useExchangeFunds() {
     available,
     locked,
     p2pLocked,
+    staked,
     wallets,
     bscInfo,
     withdrawals,
