@@ -18,6 +18,7 @@ import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/aut
 import { FieldValue, Timestamp, type Firestore as AdminFirestore, type QueryDocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import { alertUser, newWalletAlert } from './auth/securityAlerts.ts';
 import { getPool, isLedgerConfigured } from './ledger/db.ts';
+import { moveCards } from './cards/cards.ts';
 import { moveKyc } from './kyc/kyc.ts';
 import { moveMessages } from './messages/messages.ts';
 import { moveControls } from './security/controls.ts';
@@ -547,6 +548,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
         await moveKyc(oldUid, user.uid);
         await moveControls(oldUid, user.uid);
         await moveMessages(oldUid, user.uid);
+        await moveCards(oldUid, user.uid);
       }
       await linkRef.set({ uid: user.uid, linkedAt: FieldValue.serverTimestamp() });
       await db

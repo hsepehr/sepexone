@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight, BadgeCheck, ChevronDown, CreditCard, Droplets, ExternalLink, Handshake, LayoutDashboard, Landmark, ListChecks, MessageSquare, PiggyBank, Plug, Repeat, ScrollText, Search, Users, Wallet,
+  ArrowLeftRight, BadgeCheck, ChevronDown, CreditCard, Droplets, ExternalLink, Handshake, LayoutDashboard, Landmark, ListChecks, MessageSquare, PiggyBank, Plug, Repeat, ScrollText, Search, Users, Wallet, WalletCards,
 } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { t } from '../../i18n/translations';
 import { Badge, cx, Input, LangProvider, useL } from '../../p2p/ui';
+import { AdminCardsPanel } from '../AdminCardsPanel';
 import { AdminBscPanel } from '../AdminBscPanel';
 import { AdminCrossChainPanel } from '../AdminCrossChainPanel';
 import { AdminHotWalletPanel } from '../AdminHotWalletPanel';
@@ -25,7 +26,7 @@ import { TreasuryPage, type Treasury } from './TreasuryPage';
 import { NavProvider, PageTitle, useLoad, type ConsoleNav, type Owner, type Section, type TxFilter } from './ui';
 
 const TAB_KEY = 'sepex_admin_tab';
-const SECTIONS: Section[] = ['overview', 'treasury', 'transactions', 'withdrawals', 'kyc', 'listings', 'users', 'messages', 'wallets', 'markets', 'staking', 'projects', 'transfers', 'swap'];
+const SECTIONS: Section[] = ['overview', 'treasury', 'transactions', 'withdrawals', 'kyc', 'listings', 'users', 'messages', 'wallets', 'markets', 'staking', 'projects', 'transfers', 'swap', 'cards'];
 
 /** ?section=admin&tab=treasury opens that section; otherwise the one used last in this browser tab. */
 function firstSection(): Section {
@@ -133,6 +134,7 @@ function Console() {
       [
         ['withdrawals', L('Withdrawals', 'برداشت‌ها'), CreditCard, (o.withdrawals_review ?? 0) + (o.withdrawals_failed ?? 0)],
         ['kyc', L('Identity checks', 'احراز هویت'), BadgeCheck, o.kyc_submitted],
+        ['cards', L('Virtual cards', 'کارت‌های مجازی'), WalletCards, o.card_orders_open],
         ['listings', L('Project listings', 'لیست پروژه‌ها'), ListChecks, o.listings_pending],
       ],
     ],
@@ -249,6 +251,7 @@ function Console() {
           {!['overview', 'treasury', 'transactions'].includes(section) && <PageTitle>{title}</PageTitle>}
           {section === 'withdrawals' && <AdminWithdrawalsPanel fa={fa} />}
           {section === 'kyc' && <AdminKycPayoutsPanel fa={fa} part="kyc" />}
+          {section === 'cards' && <AdminCardsPanel fa={fa} />}
           {section === 'listings' && <AdminListingsPanel fa={fa} />}
           {section === 'users' && (
             <>

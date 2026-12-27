@@ -7,7 +7,7 @@ import { Btn, cx, Num, useL } from '../../p2p/ui';
 
 export type Section =
   | 'overview' | 'treasury' | 'transactions' | 'withdrawals' | 'kyc' | 'listings' | 'users' | 'messages'
-  | 'wallets' | 'markets' | 'staking' | 'projects' | 'transfers' | 'swap';
+  | 'wallets' | 'markets' | 'staking' | 'projects' | 'transfers' | 'swap' | 'cards';
 
 export interface Party {
   uid: string;
@@ -165,6 +165,7 @@ export const lockReason = (r: string, L: (en: string, fa: string) => string) =>
     p2p_ad: L('P2P ads', 'آگهی‌های P2P'),
     p2p_order: L('P2P escrow', 'امانت P2P'),
     partner_claim: L('held for a new user', 'نگه‌داشته برای کاربر جدید'),
+    virtual_card: L('virtual card orders', 'سفارش‌های کارت مجازی'),
     partner_return: L('returns to a project', 'برگشت به پروژه'),
   })[r] ?? r;
 

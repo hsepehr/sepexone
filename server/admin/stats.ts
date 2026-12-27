@@ -49,6 +49,7 @@ export async function openWork(pool: pg.Pool = getPool()) {
             (SELECT count(*) FROM p2p_orders WHERE status = 'appeal') AS p2p_appeals,
             (SELECT count(*) FROM p2p_orders WHERE status IN ('pending_payment', 'paid')) AS p2p_open,
             (SELECT count(*) FROM partner_returns WHERE status = 'pending') AS returns_pending,
+            (SELECT count(*) FROM card_orders WHERE status NOT IN ('completed', 'refunded')) AS card_orders_open,
             (SELECT count(*) FROM orders WHERE status IN ('open', 'partially_filled') AND owner_type = 'user') AS orders_open`,
   );
   return Object.fromEntries(Object.entries(r.rows[0]).map(([k, v]) => [k, Number(v)]));

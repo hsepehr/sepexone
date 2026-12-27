@@ -21,6 +21,7 @@ import { registerKycRoutes } from './server/kyc/routes.ts';
 import { registerProfileRoutes } from './server/profile/routes.ts';
 import { registerSecurityRoutes } from './server/security/routes.ts';
 import { registerMessageRoutes } from './server/messages/routes.ts';
+import { registerCardRoutes } from './server/cards/routes.ts';
 import { registerP2PRoutes } from './server/p2p/routes.ts';
 import { registerAdminConsoleRoutes } from './server/admin/routes.ts';
 import { registerStakingRoutes } from './server/staking/routes.ts';
@@ -329,7 +330,13 @@ async function fetchOrderlyOrderbookViaWs(symbol: string, accountId?: string): P
 
 export async function createApp() {
   const app = express();
-  const jsonParser = express.json({ limit: '1mb' });
+  const jsonParser = express.json({
+    limit: '1mb',
+    // Ferro signs the exact bytes of its messages (server/cards/routes.ts)
+    verify: (req, _res, buf) => {
+      if (req.url?.startsWith('/api/cards/ferro/webhook')) (req as { rawBody?: Buffer }).rawBody = buf;
+    },
+  });
   app.use((req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD') {
       next();
@@ -375,6 +382,7 @@ export async function createApp() {
   registerMessageRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerP2PRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerAdminConsoleRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerCardRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerStakingRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();
 

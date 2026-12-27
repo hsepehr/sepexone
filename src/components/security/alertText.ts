@@ -42,6 +42,12 @@ export function alertText(alert: string, vars: string[]): { title: string; body:
         ),
       };
     }
+    case 'card_ready':
+      return { title: tr('کارت مجازی شما آماده است', 'Your virtual card is ready'), body: tr('کارت {0} دلاری را در «کیف پول» ببینید.', 'See your ${0} card in Wallet.', ...vars) };
+    case 'card_funded':
+      return { title: tr('کارت شارژ شد', 'Card topped up'), body: tr('{0} دلار به کارت مجازی شما اضافه شد.', '${0} was added to your virtual card.', ...vars) };
+    case 'card_refused':
+      return { title: tr('سفارش کارت انجام نشد', 'Card order not completed'), body: tr('{0} تتر به موجودی شما برگشت. دلیل: {1}', '{0} USDT is back in your balance. Reason: {1}', ...vars) };
     default:
       return null;
   }
