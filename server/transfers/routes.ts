@@ -3,6 +3,7 @@ import { getApp as getAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth, type UserRecord } from 'firebase-admin/auth';
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
+import { getProfile } from '../profile/profile.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import {
   confirmTransfer,
@@ -37,6 +38,7 @@ export function firebaseDirectory(deps: SecureRouteDeps): UserDirectory {
     email: u.email,
     emailVerified: u.emailVerified,
     disabled: u.disabled,
+    photoUrl: u.photoURL,
   });
   const notFound = (err: unknown) => (err as { code?: string }).code === 'auth/user-not-found';
   return {
@@ -56,6 +58,7 @@ export function firebaseDirectory(deps: SecureRouteDeps): UserDirectory {
         throw err;
       }
     },
+    getProfile: (uid) => getProfile(deps.getAdminFirestoreDb(), uid),
     async linkedTelegramUid(telegramId) {
       const link = await deps.getAdminFirestoreDb().doc(`telegram_links/${telegramId}`).get();
       return (link.exists && String(link.get('uid') || '')) || null;

@@ -23,14 +23,19 @@ export const NAME_MAX = 40;
 /** The browser sends a 320 px JPEG, normally 15-40 KB. */
 export const MAX_PHOTO_BYTES = 200 * 1024;
 
-/** Letters of any language and emoji. Drops control and text-direction characters, which can disguise a name. */
-export function cleanName(input: unknown): string {
-  const name = String(input ?? '')
+/** Drops control and text-direction characters, which can disguise a name. */
+export function plainName(input: unknown): string {
+  return String(input ?? '')
     .normalize('NFC')
     .replace(/\s+/g, ' ')
     // \u200c and \u200d stay: Persian spelling and joined emoji need them
     .replace(/[\p{Cc}\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/gu, '')
     .trim();
+}
+
+/** Letters of any language and emoji. */
+export function cleanName(input: unknown): string {
+  const name = plainName(input);
   const length = Array.from(name).length;
   if (length < NAME_MIN || length > NAME_MAX) throw new ProfileError(400, `The name must have ${NAME_MIN} to ${NAME_MAX} characters`);
   if (!/[\p{L}\p{N}]/u.test(name)) throw new ProfileError(400, 'The name needs at least one letter or number');
