@@ -1,114 +1,66 @@
-import crypto from 'node:crypto';
-import type { Express } from 'express';
+import type { Express, Request, Response } from 'express';
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
-import { getBalance, postTransaction, SYSTEM, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
-import type { SecureRouteDeps } from '../secureRoutes.ts';
-import { assetDecimals, firestoreRewardStore, REWARD_ASSET, settleStakingRewards, totalOwedPaisa, type SettleReport } from './rewards.ts';
+import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
+import { ensurePaisaPool, runDailyStaking, settleAll } from './epoch.ts';
+import { addPlan, adminPools, listPools, moveRewardsPool, myStakes, savePool, setPlanActive, stake, StakingError, unstake } from './pools.ts';
+import { paisaToUnits, REWARD_ASSET, totalOwedPaisa } from './rewards.ts';
 
-function parseUnits(human: string, decimals: number): bigint | null {
-  const v = human.trim().replace(/,/g, '');
-  if (!/^\d{1,30}(\.\d{0,18})?$/.test(v)) return null;
-  const [int, frac = ''] = v.split('.');
-  if (frac.length > decimals) return null;
-  return BigInt(int) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, '0') || '0');
-}
-
-function formatUnits(v: bigint, decimals: number, maxFrac: number): string {
-  const neg = v < 0n;
-  const a = neg ? -v : v;
-  const base = 10n ** BigInt(decimals);
-  const frac = (a % base).toString().padStart(decimals, '0').slice(0, maxFrac).replace(/0+$/, '');
-  return `${neg ? '-' : ''}${(a / base).toString()}${frac ? `.${frac}` : ''}`;
-}
-
-/** Pays owed staking rewards into exchange balances. Called by the daily epoch cron and by admins. */
-export async function runStakingSettlement(deps: SecureRouteDeps): Promise<SettleReport | { skipped: string }> {
-  if (!isLedgerConfigured()) return { skipped: 'Ledger is not configured' };
-  const report = await settleStakingRewards(firestoreRewardStore(deps.getAdminFirestoreDb()), getPool());
-  if (report.failed) console.warn(`[staking] rewards pool short by ${report.shortPaisa} ${report.asset}; ${report.failed} credit(s) postponed`);
-  if (report.errors.length) console.error('[staking] settlement errors', report.errors);
-  return report;
-}
-
-export function registerStakingRewardRoutes(app: Express, deps: SecureRouteDeps): void {
-  const needLedger = () => {
-    if (!isLedgerConfigured()) throw Object.assign(new Error('Ledger is not configured yet'), { status: 503 });
-  };
-
-  app.get('/api/admin/staking/rewards-pool', async (req, res) => {
-    try {
-      needLedger();
-      const admin = await requireAdmin(req, deps);
-      const pool = getPool();
-      const decimals = await assetDecimals(pool, REWARD_ASSET);
-      const [poolBal, adminBal, owed] = await Promise.all([
-        getBalance(SYSTEM.stakingRewardsPool(REWARD_ASSET), pool),
-        getBalance(userAccount(admin.uid, REWARD_ASSET), pool),
-        totalOwedPaisa(deps.getAdminFirestoreDb()),
-      ]);
-      res.json({
-        asset: REWARD_ASSET,
-        decimals,
-        poolBalance: formatUnits(poolBal, decimals, 6),
-        adminBalance: formatUnits(adminBal, decimals, 6),
-        owedPaisa: owed,
-      });
-    } catch (err) {
-      fail(res, err, 'Could not load the rewards pool');
-    }
-  });
-
-  // Move PAISA between the admin's own exchange balance and the rewards pool.
-  app.post('/api/admin/staking/rewards-pool', async (req, res) => {
-    try {
-      needLedger();
-      const admin = await requireAdmin(req, deps);
-      const body = (req.body || {}) as { amount?: unknown; direction?: unknown };
-      const direction = body.direction === 'withdraw' ? 'withdraw' : body.direction === 'fund' ? 'fund' : null;
-      if (!direction) throw Object.assign(new Error('direction must be fund or withdraw'), { status: 400 });
-      const pool = getPool();
-      const decimals = await assetDecimals(pool, REWARD_ASSET);
-      const units = parseUnits(String(body.amount ?? ''), decimals);
-      if (units === null || units <= 0n) throw Object.assign(new Error('Invalid amount'), { status: 400 });
-      const sign = direction === 'fund' ? 1n : -1n;
+export function registerStakingRoutes(app: Express, deps: SecureRouteDeps): void {
+  const route = (method: 'get' | 'post', path: string, fallback: string, run: (req: Request) => Promise<unknown>) =>
+    app[method](path, async (req: Request, res: Response) => {
       try {
-        await postTransaction(
-          {
-            idempotencyKey: `staking_pool:${direction}:${crypto.randomUUID()}`,
-            type: 'admin_adjustment',
-            createdBy: `admin:${admin.uid}`,
-            reference: { stakingRewardsPool: direction, admin: admin.uid },
-            legs: [
-              { account: userAccount(admin.uid, REWARD_ASSET), amount: -sign * units },
-              { account: SYSTEM.stakingRewardsPool(REWARD_ASSET), amount: sign * units },
-            ],
-          },
-          pool,
-        );
+        if (!isLedgerConfigured()) throw new StakingError(503, 'Ledger is not configured yet');
+        res.json(await run(req));
       } catch (err) {
-        if (toLedgerError(err).code === 'insufficient_funds') {
-          throw Object.assign(
-            new Error(direction === 'fund' ? 'Your exchange balance is too low' : 'The pool does not hold that much'),
-            { status: 400 },
-          );
-        }
-        throw err;
+        fail(res, err, fallback);
       }
-      const poolBal = await getBalance(SYSTEM.stakingRewardsPool(REWARD_ASSET), pool);
-      res.json({ ok: true, poolBalance: formatUnits(poolBal, decimals, 6) });
-    } catch (err) {
-      fail(res, err, 'Could not move funds');
-    }
+    });
+  const admin = (method: 'get' | 'post', path: string, fallback: string, run: (req: Request, uid: string) => Promise<unknown>) =>
+    route(method, `/api/admin/staking/${path}`, fallback, async (req) => run(req, (await requireAdmin(req, deps)).uid));
+  const db = () => deps.getAdminFirestoreDb();
+
+  /* ---------- users ---------- */
+  route('get', '/api/staking/pools', 'Could not load staking', async () => {
+    await ensurePaisaPool(db()).catch((err: unknown) => console.error('[staking] could not take over the PAISA settings', err));
+    return { pools: await listPools(), oldPositionsAsset: REWARD_ASSET };
+  });
+  route('get', '/api/staking/me', 'Could not load your stakes', async (req) => myStakes((await requireUser(req, deps)).uid));
+  route('post', '/api/staking/stake', 'Could not stake', async (req) => {
+    const { uid } = await requireUser(req, deps);
+    return stake({ uid, planId: req.body?.planId, amount: req.body?.amount, requestId: req.body?.requestId });
+  });
+  route('post', '/api/staking/unstake', 'Could not unstake', async (req) => {
+    await unstake((await requireUser(req, deps)).uid, req.body?.id);
+    return { ok: true };
   });
 
-  app.post('/api/admin/staking/settle', async (req, res) => {
-    try {
-      needLedger();
-      await requireAdmin(req, deps);
-      res.json(await runStakingSettlement(deps));
-    } catch (err) {
-      fail(res, err, 'Could not settle staking rewards');
-    }
+  /* ---------- admin ---------- */
+  admin('get', 'pools', 'Could not load the staking pools', async (_req, uid) => {
+    await ensurePaisaPool(db());
+    const [out, oldOwed] = await Promise.all([adminPools(uid), totalOwedPaisa(db())]);
+    // old PAISA positions are paid from the same rewards pool
+    return {
+      ...out,
+      pools: out.pools.map((p) => (p.asset === REWARD_ASSET ? { ...p, owed: (BigInt(p.owed) + paisaToUnits(oldOwed, p.decimals)).toString() } : p)),
+      oldPositionsAsset: REWARD_ASSET,
+    };
   });
+  admin('post', 'pools', 'Could not save the staking pool', async (req, uid) => {
+    // PAISA's first pool must come from the old settings, or its plans and daily reward would be lost.
+    await ensurePaisaPool(db());
+    await savePool(req.body ?? {}, uid, getPool());
+    return { ok: true };
+  });
+  admin('post', 'plans', 'Could not save the plan', async (req, uid) => {
+    if (req.body?.id !== undefined) await setPlanActive(req.body.id, req.body.active, uid);
+    else await addPlan(req.body ?? {}, uid);
+    return { ok: true };
+  });
+  admin('post', 'rewards-pool', 'Could not move funds', async (req, uid) => {
+    await moveRewardsPool(req.body ?? {}, uid);
+    return { ok: true };
+  });
+  admin('post', 'settle', 'Could not pay staking rewards', () => settleAll(deps));
+  admin('post', 'run-day', 'Could not distribute rewards', (req, uid) => runDailyStaking(deps, String(req.body?.date ?? ''), `admin:${uid}`));
 }

@@ -25,6 +25,7 @@
     "test:mail": "tsx --test server/auth/mail.test.ts",
     "test:transfers": "tsx --test server/transfers/transfers.test.ts",
     "test:staking": "tsx --test server/staking/rewards.test.ts",
+    "test:stakingpools": "tsx --test server/staking/pools.test.ts",
     "test:listing": "tsx --test server/spot/listing.test.ts",
     "test:oracle": "tsx --test server/spot/oracle.test.ts",
     "test:listings": "tsx --test server/listings/listings.test.ts",

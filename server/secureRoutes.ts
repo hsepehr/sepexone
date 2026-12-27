@@ -6,13 +6,12 @@
  * positions, withdrawal requests or identity claims directly to Firestore.
  *
  *  - Telegram Mini App login  -> HMAC + freshness check -> Firebase custom token
- *  - PAISA in-app staking     -> server-issued deposit intent (random query_id)
+ *  - Old PAISA positions      -> transfer named by a server-issued intent (random query_id)
  *                                -> on-chain verification -> server writes position
  *  - Withdrawal requests      -> server checks ownership, balance and duplicates
  */
 import crypto from 'node:crypto';
-import { Address, beginCell, Cell, toNano } from '@ton/core';
-import { toUnits as jvaultToUnits } from '@jvault/sdk';
+import { Address } from '@ton/core';
 import type { Express, Request, Response } from 'express';
 import { getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
@@ -34,7 +33,6 @@ export interface SecureRouteDeps {
 const TONCENTER_V3 = 'https://toncenter.com/api/v3';
 const DEFAULT_MIN_WITHDRAWAL_PAISA = 1500;
 const DEFAULT_WITHDRAWAL_FEE_PAISA = 150;
-const DEPOSIT_INTENT_TTL_MS = 2 * 60 * 60 * 1000; // 2h to sign and get indexed
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
@@ -413,50 +411,6 @@ function toncenterHeaders(): Record<string, string> {
   return key ? { 'X-API-Key': key } : {};
 }
 
-/** Asks the real jetton master contract which jetton wallet belongs to `owner` (not an indexer guess). */
-async function jettonWalletOf(deps: SecureRouteDeps, master: Address, owner: Address): Promise<Address> {
-  const ownerCell = beginCell().storeAddress(owner).endCell().toBoc().toString('base64');
-  const res = (await deps.fetchJsonWithTimeout(
-    `${TONCENTER_V3}/runGetMethod`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...toncenterHeaders() },
-      body: JSON.stringify({
-        address: master.toString(),
-        method: 'get_wallet_address',
-        stack: [{ type: 'slice', value: ownerCell }],
-      }),
-    },
-    8000,
-  )) as { exit_code?: number; stack?: Array<{ type?: string; value?: string }> };
-  const item = res.stack?.[0];
-  if (res.exit_code !== 0 || !item?.value) throw new Error('get_wallet_address failed');
-  const addr = Cell.fromBase64(item.value).beginParse().loadAddress();
-  if (!addr) throw new Error('get_wallet_address returned empty');
-  return addr;
-}
-
-const decimalsCache = new Map<string, number>();
-async function jettonDecimals(deps: SecureRouteDeps, master: Address): Promise<number> {
-  const key = master.toRawString();
-  const cached = decimalsCache.get(key);
-  if (cached !== undefined) return cached;
-  let decimals = 9;
-  try {
-    const res = (await deps.fetchJsonWithTimeout(
-      `${TONCENTER_V3}/jetton/masters?address=${encodeURIComponent(master.toString())}&limit=1`,
-      { headers: toncenterHeaders() },
-      6000,
-    )) as { jetton_masters?: Array<{ jetton_content?: { decimals?: string | number } }> };
-    const d = Number(res.jetton_masters?.[0]?.jetton_content?.decimals);
-    if (Number.isInteger(d) && d >= 0 && d <= 18) decimals = d;
-  } catch {
-    // fall back to TEP-64 default of 9
-  }
-  decimalsCache.set(key, decimals);
-  return decimals;
-}
-
 interface ToncenterJettonTransfer {
   query_id?: string;
   source?: string;
@@ -611,81 +565,12 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
     }
   });
 
-  /* ---------- PAISA staking: 1) create a deposit intent ---------- */
-  app.post('/api/staking/paisa/deposit-intent', async (req: Request, res: Response) => {
-    try {
-      const user = await requireUser(req, deps);
-      rateLimit(`intent:${user.uid}`, 20, 60 * 60 * 1000);
-      const body = req.body as { planId?: unknown; amountHuman?: unknown; walletAddress?: unknown };
-      const wallet = parseTonAddress(body.walletAddress, 'walletAddress');
-      const planId = typeof body.planId === 'string' ? body.planId : '';
-      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(planId)) throw new HttpError(400, 'Invalid planId');
-      const amountStr = String(body.amountHuman ?? '').trim();
-      if (!/^\d+(\.\d+)?$/.test(amountStr)) throw new HttpError(400, 'Invalid amount');
-      const amount = Number(amountStr);
-      if (!(amount > 0) || amount > 1e12) throw new HttpError(400, 'Invalid amount');
-
-      const db = deps.getAdminFirestoreDb();
-      const cfg = await loadStakingConfig(db);
-      assertOwnStakingTreasury(cfg.treasury);
-      const planSnap = await db.doc(`staking_plans/${planId}`).get();
-      const plan = planSnap.data() as { isActive?: boolean; minStake?: number; label?: string } | undefined;
-      if (!planSnap.exists || !plan?.isActive) throw new HttpError(400, 'This staking plan is not active');
-      if (amount < Number(plan.minStake || 0)) throw new HttpError(400, `Minimum stake is ${plan.minStake} PAISA`);
-
-      const decimals = await jettonDecimals(deps, cfg.master);
-      const amountUnits = jvaultToUnits(amountStr, decimals);
-      if (amountUnits <= 0n) throw new HttpError(400, 'Amount too small');
-
-      const userJettonWallet = await jettonWalletOf(deps, cfg.master, wallet);
-      // Random 63-bit query_id ties this exact on-chain transfer to this intent.
-      const queryId = crypto.randomBytes(8).readBigUInt64BE() & 0x7fffffffffffffffn;
-
-      const payload = beginCell()
-        .storeUint(0xf8a7ea5, 32)
-        .storeUint(queryId, 64)
-        .storeCoins(amountUnits)
-        .storeAddress(cfg.treasury)
-        .storeAddress(wallet)
-        .storeBit(0)
-        .storeCoins(1n)
-        .storeBit(0)
-        .endCell();
-
-      const intentId = `di_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
-      const now = Date.now();
-      await db.doc(`staking_deposit_intents/${intentId}`).create({
-        id: intentId,
-        uid: user.uid,
-        walletAddress: wallet.toRawString(),
-        planId,
-        amountPaisa: amount,
-        amountUnits: amountUnits.toString(),
-        decimals,
-        queryId: queryId.toString(),
-        treasuryAddress: cfg.treasury.toRawString(),
-        masterAddress: cfg.master.toRawString(),
-        userJettonWallet: userJettonWallet.toRawString(),
-        status: 'pending',
-        createdAt: Timestamp.fromMillis(now),
-        expiresAt: Timestamp.fromMillis(now + DEPOSIT_INTENT_TTL_MS),
-      });
-
-      res.json({
-        intentId,
-        validUntil: Math.floor(now / 1000) + 300,
-        message: {
-          address: userJettonWallet.toString({ bounceable: true, urlSafe: true }),
-          amount: toNano('0.05').toString(),
-          payload: payload.toBoc().toString('base64'),
-        },
-      });
-    } catch (err) {
-      sendError(res, err, 'Could not prepare deposit');
-    }
+  /* ---------- PAISA staking, old on-chain way: closed for new stakes (server/staking/pools.ts replaces it) ---------- */
+  app.post('/api/staking/paisa/deposit-intent', (_req: Request, res: Response) => {
+    res.status(410).json({ error: 'Staking now uses your exchange balance. Please reload the page.' });
   });
 
-  /* ---------- PAISA staking: 2) confirm on-chain and open the position ---------- */
+  /* ---------- PAISA staking, old way: confirm a transfer that was already sent ---------- */
   app.post('/api/staking/paisa/confirm-deposit', async (req: Request, res: Response) => {
     try {
       const user = await requireUser(req, deps);

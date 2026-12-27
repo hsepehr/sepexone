@@ -367,7 +367,7 @@ export function TxModal({ tx, onClose }: { tx: Tx; onClose: () => void }) {
               <div key={i} className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
                 <span className="min-w-0">
                   <PartyLink p={g.owner} />
-                  {g.kind === 'locked' && <span className="ms-1.5 text-[11px] text-slate-500">{L('locked', 'قفل')}: {lockReason(g.sub.split(':')[0], L)}</span>}
+                  {(g.kind === 'locked' || g.kind === 'staked') && <span className="ms-1.5 text-[11px] text-slate-500">{L('locked', 'قفل')}: {lockReason(g.kind === 'staked' ? 'staked' : g.sub.split(':')[0], L)}</span>}
                 </span>
                 <Amount units={g.amount} decimals={g.decimals} asset={g.asset} max={g.decimals} className={g.amount.startsWith('-') ? 'text-rose-300' : 'text-emerald-300'} />
               </div>

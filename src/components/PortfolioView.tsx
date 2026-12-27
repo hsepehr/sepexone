@@ -212,7 +212,8 @@ export function PortfolioView() {
       const av = funds.available[code] || 0n;
       const lk = funds.locked[code] || 0n;
       const p2p = funds.p2pLocked[code] || 0n;
-      const spot = lk - p2p;
+      const stk = funds.staked[code] || 0n;
+      const spot = lk - p2p - stk;
       if (av + lk <= 0n) continue;
       const dec = funds.decimalsOf(code);
       const amount = toNum(formatUnits(av + lk, dec, 6));
@@ -233,6 +234,12 @@ export function PortfolioView() {
                   {formatUnits(spot, dec, 4)} {L('در سفارش', 'in orders')}
                 </span>
               )}
+              {stk > 0n && (
+                <span className="inline-flex items-center gap-1 text-emerald-300/90">
+                  <Lock className="w-3 h-3" />
+                  {formatUnits(stk, dec, 4)} {L('در استیک', 'Staked')}
+                </span>
+              )}
               {p2p > 0n && (
                 <a href="/p2p#/ads" className="inline-flex items-center gap-1 text-amber-300 hover:underline">
                   <Lock className="w-3 h-3" />
@@ -245,7 +252,7 @@ export function PortfolioView() {
     }
     return rows.sort((a, b) => b.usd - a.usd || b.amount - a.amount);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [funds.available, funds.locked, funds.p2pLocked, funds.decimalsOf, meta, language]);
+  }, [funds.available, funds.locked, funds.p2pLocked, funds.staked, funds.decimalsOf, meta, language]);
 
   /* ---------- On-chain wallets: scan, keep only balances > 0 ---------- */
   const tonRows: AssetRow[] = useMemo(() => {

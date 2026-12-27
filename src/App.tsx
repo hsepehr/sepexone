@@ -91,7 +91,7 @@ function ExchangeShell() {
           </Suspense>
         )}
         {activeSection === 'pools' && <PoolsView onNavigate={setActiveSection} />}
-        {activeSection === 'staking' && <StakingView />}
+        {activeSection === 'staking' && <StakingView onDeposit={() => setActiveSection('portfolio')} />}
         {activeSection === 'portfolio' && <PortfolioView />}
         {activeSection === 'profile' && <ProfileView onNavigate={setActiveSection} />}
         {activeSection === 'admin' && (

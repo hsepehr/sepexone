@@ -159,6 +159,7 @@ export function systemName(id: string, L: (en: string, fa: string) => string): s
 
 export const lockReason = (r: string, L: (en: string, fa: string) => string) =>
   ({
+    staked: L('staking', 'استیکینگ'),
     spot: L('open Spot orders', 'سفارش‌های باز اسپات'),
     withdrawal: L('withdrawals', 'برداشت‌ها'),
     p2p_ad: L('P2P ads', 'آگهی‌های P2P'),

@@ -114,11 +114,14 @@ export interface SystemAccount {
   locked: string;
 }
 
+/** Account kinds a user cannot spend from. */
+const LOCKED = ['locked', 'staked'];
+
 export async function treasury(pool: pg.Pool = getPool(), usdOf: UsdOf = marketUsd): Promise<{ assets: TreasuryAsset[]; system: SystemAccount[]; at: string }> {
   const [assets, sums, holders] = await Promise.all([
     pool.query<{ code: string; name: string; chain: string; decimals: number; contract_address: string | null }>('SELECT code, name, chain, decimals, contract_address FROM assets'),
     pool.query<{ asset: string; owner: string | null; kind: string; reason: string; total: string }>(
-      `SELECT asset, CASE WHEN owner_type = 'system' THEN owner_id END AS owner, kind, split_part(sub, ':', 1) AS reason, sum(balance)::text AS total
+      `SELECT asset, CASE WHEN owner_type = 'system' THEN owner_id END AS owner, kind, CASE WHEN kind = 'staked' THEN 'staked' ELSE split_part(sub, ':', 1) END AS reason, sum(balance)::text AS total
          FROM accounts WHERE balance <> 0 GROUP BY 1, 2, 3, 4`,
     ),
     pool.query<{ asset: string; n: string }>(`SELECT asset, count(DISTINCT owner_id) AS n FROM accounts WHERE owner_type = 'user' AND balance > 0 GROUP BY asset`),
@@ -142,8 +145,8 @@ export async function treasury(pool: pg.Pool = getPool(), usdOf: UsdOf = marketU
         const usd = await usdOf(a).catch(() => null);
         return {
           asset: a.code, name: a.name, decimals: a.decimals, usd,
-          available: add(users.filter((r) => r.kind !== 'locked')).toString(),
-          locked: users.filter((r) => r.kind === 'locked').map((r) => ({ reason: r.reason, amount: r.total })),
+          available: add(users.filter((r) => !LOCKED.includes(r.kind))).toString(),
+          locked: users.filter((r) => LOCKED.includes(r.kind)).map((r) => ({ reason: r.reason, amount: r.total })),
           users: add(users).toString(),
           holders: Number(holders.rows.find((h) => h.asset === a.code)?.n ?? 0),
           exchange: add(own).toString(),
@@ -173,8 +176,8 @@ export async function holders(asset: string, page: number, pool: pg.Pool = getPo
   if (!/^[A-Z0-9]{2,16}$/.test(asset)) throw new ConsoleError(400, 'Unknown token');
   const offset = Math.min(Math.max(Math.trunc(page) || 0, 0), 10_000) * limit;
   const r = await pool.query<{ uid: string; available: string; locked: string; total: string }>(
-    `SELECT owner_id AS uid, coalesce(sum(balance) FILTER (WHERE kind <> 'locked'), 0)::text AS available,
-            coalesce(sum(balance) FILTER (WHERE kind = 'locked'), 0)::text AS locked, sum(balance)::text AS total
+    `SELECT owner_id AS uid, coalesce(sum(balance) FILTER (WHERE kind NOT IN ('locked', 'staked')), 0)::text AS available,
+            coalesce(sum(balance) FILTER (WHERE kind IN ('locked', 'staked')), 0)::text AS locked, sum(balance)::text AS total
        FROM accounts WHERE owner_type = 'user' AND asset = $1 AND balance > 0
       GROUP BY owner_id ORDER BY sum(balance) DESC, owner_id LIMIT ${limit + 1} OFFSET ${offset}`,
     [asset],

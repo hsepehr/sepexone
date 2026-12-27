@@ -7,10 +7,10 @@ import { Address, beginCell, Cell, toNano } from '@ton/core';
 import { JVault, ToncenterProvider, fromUnits as jvaultFromUnits, toTonConnectRequest, toUnits as jvaultToUnits } from '@jvault/sdk';
 import express, { type Request, type Response } from 'express';
 import { cert, getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp, type AppOptions } from 'firebase-admin/app';
-import { FieldValue, getFirestore as getAdminFirestore, type Firestore as AdminFirestore, type QueryDocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
+import { getFirestore as getAdminFirestore, type Firestore as AdminFirestore } from 'firebase-admin/firestore';
 import { registerSecureRoutes } from './server/secureRoutes.ts';
 import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
-import { registerPaymentRoutes } from './server/payments/routes.ts';
+import { fail, registerPaymentRoutes } from './server/payments/routes.ts';
 import { marketsChanged } from './server/spot/marketCache.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { registerCrossChainRoutes } from './server/swap/crossChain.ts';
@@ -23,7 +23,8 @@ import { registerSecurityRoutes } from './server/security/routes.ts';
 import { registerMessageRoutes } from './server/messages/routes.ts';
 import { registerP2PRoutes } from './server/p2p/routes.ts';
 import { registerAdminConsoleRoutes } from './server/admin/routes.ts';
-import { registerStakingRewardRoutes, runStakingSettlement } from './server/staking/routes.ts';
+import { registerStakingRoutes } from './server/staking/routes.ts';
+import { runDailyStaking } from './server/staking/epoch.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
 import { buildStonfiSwapMessages, simulateStonfiSwap, spotPriceInTon } from './server/swap/tonStonfi.ts';
 import {
@@ -374,7 +375,7 @@ export async function createApp() {
   registerMessageRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerP2PRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerAdminConsoleRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
-  registerStakingRewardRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerStakingRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();
 
   // Real TON + ALL Jetton Wallet Balances via Toncenter v2/v3 + TonAPI + STON.fi asset enrichment
@@ -2092,143 +2093,10 @@ export async function createApp() {
         : typeof (req.body as { date?: unknown } | undefined)?.date === 'string'
           ? String((req.body as { date?: string }).date).trim()
           : '';
-    const epochDate = requestedDate || new Date().toISOString().slice(0, 10);
-
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(epochDate)) {
-      res.status(400).json({ error: 'Invalid date format; expected YYYY-MM-DD' });
-      return;
-    }
-
-    const dateKey = epochDate.replace(/-/g, '_');
-    const epochId = `ep_${dateKey}`;
-
     try {
-      const adminDb = getAdminFirestoreDb();
-      const configRef = adminDb.doc('staking_config/main');
-      const epochRef = adminDb.doc(`staking_epochs/${epochId}`);
-
-      const result = await adminDb.runTransaction(async (tx: Transaction) => {
-        const [configSnap, epochSnap] = await Promise.all([tx.get(configRef), tx.get(epochRef)]);
-        if (epochSnap.exists) {
-          return {
-            ok: true,
-            alreadyDistributed: true,
-            epochDate,
-            epochId,
-          };
-        }
-
-        const configData = configSnap.data() as { dailyEmissionPaisa?: number } | undefined;
-        const dailyEmission = Number(configData?.dailyEmissionPaisa ?? 0);
-        if (!configSnap.exists || !Number.isFinite(dailyEmission) || dailyEmission <= 0) {
-          return {
-            ok: false,
-            status: 412,
-            error: !configSnap.exists
-              ? 'staking_config/main does not exist yet. Open Admin Listing -> Profit-Share Staking and click Save Staking Config first.'
-              : 'dailyEmissionPaisa must be greater than 0 in staking_config/main',
-          };
-        }
-
-        const positionsQuery = adminDb.collection('staking_positions').where('status', '==', 'active');
-        const positionsSnap = await tx.get(positionsQuery);
-
-        const activeDocs = positionsSnap.docs.filter((d: QueryDocumentSnapshot) => Number(d.data().effectivePower || 0) > 0);
-        const totalPower = activeDocs.reduce((sum: number, d: QueryDocumentSnapshot) => sum + Number(d.data().effectivePower || 0), 0);
-
-        if (activeDocs.length === 0 || totalPower <= 0) {
-          return {
-            ok: true,
-            skipped: true,
-            epochDate,
-            reason: 'No active PAISA staking positions to distribute to',
-          };
-        }
-
-        const baseDailyRatePercent = Number(((dailyEmission / totalPower) * 100).toFixed(6));
-
-        for (const posDoc of activeDocs) {
-          const p = posDoc.data() as {
-            uid: string;
-            effectivePower: number;
-            multiplier?: number;
-            accruedRewardPaisa?: number;
-          };
-          const power = Number(p.effectivePower || 0);
-          const mult = Number(p.multiplier ?? 1);
-          const share = Number(((power / totalPower) * dailyEmission).toFixed(6));
-          const nextAccrued = Number((Number(p.accruedRewardPaisa || 0) + share).toFixed(6));
-
-          tx.update(posDoc.ref, {
-            accruedRewardPaisa: nextAccrued,
-            lastEpochDate: epochDate,
-            updatedAt: FieldValue.serverTimestamp(),
-          });
-
-          const logId = `rl_${dateKey}_${posDoc.id}`.slice(0, 128);
-          tx.create(adminDb.doc(`staking_reward_logs/${logId}`), {
-            id: logId,
-            uid: p.uid,
-            positionId: posDoc.id,
-            epochDate,
-            amountPaisa: share,
-            effectivePower: power,
-            dailyRatePercent: Number((baseDailyRatePercent * mult).toFixed(6)),
-            source: 'cron',
-            createdAt: FieldValue.serverTimestamp(),
-          });
-        }
-
-        tx.create(epochRef, {
-          id: epochId,
-          epochDate,
-          dailyEmissionPaisa: dailyEmission,
-          networkEffectivePower: Number(totalPower.toFixed(6)),
-          dailyRatePercent: baseDailyRatePercent,
-          positionsCredited: activeDocs.length,
-          executedBy: 'cron_scheduler',
-          createdAt: FieldValue.serverTimestamp(),
-        });
-
-        tx.set(
-          configRef,
-          {
-            lastEpochDate: epochDate,
-            lastEpochRatePercent: baseDailyRatePercent,
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true },
-        );
-
-        return {
-          ok: true,
-          alreadyDistributed: false,
-          epochDate,
-          epochId,
-          dailyEmissionPaisa: dailyEmission,
-          networkEffectivePower: Number(totalPower.toFixed(6)),
-          dailyRatePercent: baseDailyRatePercent,
-          positionsCredited: activeDocs.length,
-        };
-      });
-
-      if ('status' in result && typeof result.status === 'number') {
-        res.status(result.status).json({ error: result.error });
-        return;
-      }
-      // Pay what is owed into exchange balances (also retries anything a previous run left pending).
-      const rewardSettlement = await runStakingSettlement({ getAdminFirestoreDb, fetchJsonWithTimeout }).catch((err: unknown) => ({
-        error: err instanceof Error ? err.message : String(err),
-      }));
-      res.json({ ...result, rewardSettlement });
+      res.json(await runDailyStaking({ getAdminFirestoreDb, fetchJsonWithTimeout }, requestedDate || new Date().toISOString().slice(0, 10), 'cron_scheduler'));
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Cron distribution failed';
-      const isPermDenied = msg.includes('PERMISSION_DENIED') || msg.includes('7 PERMISSION_DENIED');
-      res.status(isPermDenied ? 403 : 500).json({
-        error: isPermDenied
-          ? 'Firestore PERMISSION_DENIED: grant roles/datastore.user to the runtime service account on project sepex-one.'
-          : msg,
-      });
+      fail(res, err, 'Daily staking run failed');
     }
   });
 
