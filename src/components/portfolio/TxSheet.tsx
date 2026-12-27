@@ -91,7 +91,7 @@ const TONE = { ok: 'bg-emerald-500/12 text-emerald-300', wait: 'bg-amber-500/12 
 function Head({ amount, sub, status, tone, positive }: { amount: string; sub?: string; status: string; tone: keyof typeof TONE; positive?: boolean }) {
   return (
     <div className="pb-4 text-center">
-      <div dir="ltr" className={`font-mono-num text-2xl font-bold ${positive ? 'text-emerald-400' : 'text-white'}`}>{amount}</div>
+      <div dir="ltr" className={`font-mono-num text-2xl font-bold ${positive ? 'text-emerald-400' : positive === false && tone !== 'bad' ? 'text-rose-400' : 'text-white'}`}>{amount}</div>
       {sub && <div dir="ltr" className="font-mono-num text-sm text-slate-400">{sub}</div>}
       <span className={`mt-2 inline-block rounded-full px-3 py-1 text-xs font-semibold ${TONE[tone]}`}>{status}</span>
     </div>
@@ -109,7 +109,7 @@ function ExplorerLink({ href }: { href: string }) {
 
 const box = 'rounded-2xl bg-white/[0.03] px-4 text-sm';
 
-/** Everything the user may know about one of their transactions: never the other side's name or balance. */
+/** Everything the user may know about one of their transactions: never the other side's legal name or balance. */
 export function TxSheet({ open, statusOf, onClose }: { open: OpenTx; statusOf: StatusOf; onClose: () => void }) {
   if (!('id' in open)) {
     const st = statusOf(open.status);

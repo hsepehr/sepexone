@@ -120,7 +120,7 @@ export async function loadSettings(db: Db): Promise<{ global: GlobalSettings; as
 /* Recipients                                                          */
 /* ------------------------------------------------------------------ */
 
-/** "Mursal" -> "Mu***l"; for the history, project payouts and the partner API. */
+/** "Mursal" -> "Mu***l"; for project payouts and the partner API. */
 export function maskName(name: string): string {
   const s = Array.from(name.trim());
   if (s.length === 0) return '***';
@@ -156,6 +156,32 @@ export async function shownProfile(u: DirectoryUser, dir: UserDirectory): Promis
   if (!signInName && nickname === (u.email || '').split('@')[0]) nickname = '';
   const name = Array.from(nickname || signInName).slice(0, NAME_MAX).join('');
   return { name: name || labelOf(u), photoUrl: chosen?.photoUrl || signInPhoto(u.photoUrl) };
+}
+
+const NAME_CACHE_MS = 10 * 60 * 1000;
+const names = new Map<string, { name: string; at: number }>();
+
+/**
+ * Transfers saved before names were stored in full hold "Mo***r". This finds the name those people go by now, for the
+ * two sides of the transfer to see. Payout rows (P…) stay masked: a project can pay thousands of people it never met.
+ * Give it only rows that the reader is a party of. Returns the saved name when there is nothing better.
+ */
+export async function fullNames(rows: Array<{ id: string; uid: string; label: string }>, dir: UserDirectory): Promise<(id: string, uid: string, label: string) => string> {
+  const hidden = (id: string, label: string) => id.startsWith('T') && /^.{1,2}\*\*\*.?$/su.test(label);
+  const now = Date.now();
+  const missing = new Set(rows.filter((r) => hidden(r.id, r.label) && !(now - (names.get(r.uid)?.at ?? 0) < NAME_CACHE_MS)).map((r) => r.uid));
+  if (names.size > 20_000) names.clear();
+  await Promise.all(
+    [...missing].map(async (uid) => {
+      try {
+        const u = await dir.getUser(uid);
+        if (u) names.set(uid, { name: (await shownProfile(u, dir)).name, at: now });
+      } catch (err) {
+        console.warn('[transfers] name lookup failed:', (err as Error).message); // the list still opens
+      }
+    }),
+  );
+  return (id, uid, label) => (hidden(id, label) && names.get(uid)?.name) || label;
 }
 
 export interface ResolvedRecipient {
@@ -408,7 +434,7 @@ export async function confirmTransfer(
   if (!fromUser || fromUser.disabled) throw new TransferError(403, 'This account cannot send transfers');
   if (!toUser || toUser.disabled) throw new TransferError(400, 'This account cannot receive transfers');
 
-  const [prices, shown] = await Promise.all([loadSendPrices(pool, uid, p.asset), shownProfile(toUser, dir)]);
+  const [prices, shown, sender] = await Promise.all([loadSendPrices(pool, uid, p.asset), shownProfile(toUser, dir), shownProfile(fromUser, dir)]);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -446,7 +472,7 @@ export async function confirmTransfer(
          (public_id, from_uid, to_uid, asset, amount, recipient_via, from_label, to_label, from_account_no, to_account_no, note, ledger_tx_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING ${ROW_COLS}`,
-      [publicId, p.from, p.to, p.asset, p.amount, p.via, labelOf(fromUser), labelOf(toUser), fromNo, toNo, p.note || null, txId],
+      [publicId, p.from, p.to, p.asset, p.amount, p.via, sender.name, shown.name, fromNo, toNo, p.note || null, txId],
     );
     await client.query('COMMIT');
     return { transfer: row.rows[0], created: true };
@@ -467,22 +493,26 @@ export async function confirmTransfer(
 }
 
 /** Sent and received transfers, newest first, from the point of view of `uid`. */
-export async function listTransfers(uid: string, limit = 50, pool: pg.Pool = getPool()) {
+export async function listTransfers(uid: string, limit = 50, pool: pg.Pool = getPool(), dir?: UserDirectory) {
   const r = await pool.query<TransferRow & { decimals: number }>(
     `SELECT ${ROW_COLS}, (SELECT decimals FROM assets WHERE code = internal_transfers.asset) AS decimals
        FROM internal_transfers WHERE from_uid = $1 OR to_uid = $1
       ORDER BY created_at DESC, id DESC LIMIT $2`,
     [uid, Math.min(Math.max(limit, 1), 200)],
   );
+  const other = (t: TransferRow) => (t.from_uid === uid ? { id: t.public_id, uid: t.to_uid, label: t.to_label } : { id: t.public_id, uid: t.from_uid, label: t.from_label });
+  const nameOf = dir ? await fullNames(r.rows.map(other), dir) : (_id: string, _uid: string, label: string) => label;
   return r.rows.map((t) => {
     const out = t.from_uid === uid;
+    const o = other(t);
+    const label = nameOf(o.id, o.uid, o.label);
     return {
       id: t.public_id,
       direction: out ? ('out' as const) : ('in' as const),
       asset: t.asset,
       decimals: t.decimals,
       amount: t.amount,
-      counterparty: out ? { label: t.to_label, accountNo: t.to_account_no } : { label: t.from_label, accountNo: t.from_account_no },
+      counterparty: { label, accountNo: out ? t.to_account_no : t.from_account_no },
       via: t.recipient_via,
       note: t.note,
       createdAt: t.created_at,

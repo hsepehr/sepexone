@@ -141,6 +141,8 @@ describe('search', () => {
     const got = (await userTransaction('carol', { id: 'TBBBBBBBBBBBBBB' }, pool))!;
     assert.deepEqual(got.changes.map((c) => [c.amount, c.balanceAfter, c.locked]), [[(5n * USDT).toString(), (5n * USDT).toString(), false]]);
     assert.ok(!/"bob"|"owner"|"uid"/.test(JSON.stringify(got)));
+    const dir = { getUser: async (uid: string) => ({ uid, displayName: `Full ${uid}` }), getUserByEmail: async () => null };
+    assert.equal((await userTransaction('carol', { id: 'TBBBBBBBBBBBBBB' }, pool, dir))!.tx.counterparty?.label, 'Full bob');
     const wd = (await userTransaction('alice', { id: 'WAAAAAAAAAAAA' }, pool))!;
     assert.deepEqual(wd.changes.map((c) => c.amount), ['-10000000']);
     assert.equal(wd.tx.address, '0:bb');

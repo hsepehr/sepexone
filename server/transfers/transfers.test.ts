@@ -14,6 +14,7 @@ import {
   confirmTransfer,
   detectRecipientType,
   ensureAccountNo,
+  fullNames,
   issueToken,
   listTransfers,
   maskName,
@@ -132,6 +133,15 @@ describe('the recipient shown to the sender', () => {
   });
 });
 
+test('old transfers show the full name; payouts and unknown users keep the saved one', async () => {
+  addUser({ uid: 'moner', displayName: 'Moner Qader' });
+  const rows = [['T1', 'moner', 'Mo***r'], ['P1-1', 'moner', 'Mo***r'], ['T2', 'moner', 'Old Name'], ['T3', 'gone', 'Go***e']].map(([id, uid, label]) => ({ id, uid, label }));
+  const nameOf = await fullNames(rows, dir);
+  assert.deepEqual(rows.map((r) => nameOf(r.id, r.uid, r.label)), ['Moner Qader', 'Mo***r', 'Old Name', 'Go***e']);
+  const down: UserDirectory = { ...dir, getUser: async () => Promise.reject(new Error('down')) };
+  assert.equal((await fullNames([{ id: 'T4', uid: 'x', label: 'X***' }], down))('T4', 'x', 'X***'), 'X***');
+});
+
 describe('transfers', () => {
   const alice = addUser({ uid: 'alice', displayName: 'Alice Sender', email: 'alice@example.com', emailVerified: true });
   const bob = addUser({ uid: 'bob', displayName: 'Bobby', email: 'bob@example.com', emailVerified: true });
@@ -163,7 +173,8 @@ describe('transfers', () => {
     assert.equal(mine[0].counterparty.accountNo, bobNo);
     const theirs = await listTransfers(bob, 50, pool);
     assert.equal(theirs[0].direction, 'in');
-    assert.equal(theirs[0].counterparty.label, 'Al***r');
+    assert.equal(theirs[0].counterparty.label, 'Alice Sender', 'saved in full for both sides');
+    assert.equal(mine[0].counterparty.label, 'Bobby');
   });
 
   test('the same confirmation never sends twice', async () => {
