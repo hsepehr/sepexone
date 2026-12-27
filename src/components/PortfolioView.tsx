@@ -129,6 +129,9 @@ interface ActivityItem {
   icon: 'in' | 'out' | 'swap' | 'other';
   title: string;
   sub: string;
+  /** transfers: the other person, always readable in full, and the note */
+  name?: string;
+  note?: string;
   amount: string;
   positive: boolean;
   status?: string;
@@ -392,7 +395,9 @@ export function PortfolioView() {
         key: `tr-${t.id}`,
         icon: out ? 'out' : 'in',
         title: out ? L('ارسال داخلی', 'Sent') : L('دریافت داخلی', 'Received'),
-        sub: `${out ? L('به', 'To') : L('از', 'From')} ${t.counterparty.label}${t.note ? ` · ${t.note}` : ''}`,
+        sub: out ? L('به', 'To') : L('از', 'From'),
+        name: t.counterparty.label,
+        note: t.note || undefined,
         amount: `${out ? '-' : '+'}${formatUnits(t.amount, t.decimals, 6)} ${t.asset}`,
         positive: !out,
         status: t.status ?? 'completed',
@@ -873,7 +878,7 @@ export function PortfolioView() {
                             a.icon === 'in'
                               ? 'bg-emerald-500/12 text-emerald-400'
                               : a.icon === 'out'
-                              ? 'bg-sky-500/12 text-sky-300'
+                              ? 'bg-rose-500/12 text-rose-400'
                               : a.icon === 'swap'
                               ? 'bg-violet-500/12 text-violet-300'
                               : 'bg-white/[0.06] text-slate-300'
@@ -905,16 +910,20 @@ export function PortfolioView() {
                               </a>
                             )}
                           </div>
-                          <div className="text-xs text-slate-500 truncate">
+                          <div className={`text-xs text-slate-500 ${a.name ? 'break-words' : 'truncate'}`}>
                             {a.when ? a.when.toLocaleDateString(dateLocale('fa-IR', 'en-US'), { month: 'short', day: 'numeric' }) : ''}
                             {a.when ? ' · ' : ''}
-                            <bdi>{a.sub}</bdi>
+                            <bdi>{a.sub}</bdi> {a.name && <bdi className="text-slate-300">{a.name}</bdi>}
                           </div>
+                          {a.note && <div className="truncate text-xs text-slate-500"><bdi>{a.note}</bdi></div>}
                         </div>
                         <div className="text-end shrink-0">
                           <div
                             dir="ltr"
-                            className={`text-sm font-semibold font-mono-num ${a.positive ? 'text-emerald-400' : 'text-white'}`}
+                            className={`text-sm font-semibold font-mono-num ${
+                              // a cancelled or failed one never left
+                              a.positive ? 'text-emerald-400' : a.icon !== 'out' ? 'text-white' : st?.tone === 'bad' ? 'text-slate-400' : 'text-rose-400'
+                            }`}
                           >
                             {mask(a.amount)}
                           </div>

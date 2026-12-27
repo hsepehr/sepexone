@@ -148,7 +148,7 @@ export function registerTransferRoutes(app: Express, deps: SecureRouteDeps): voi
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
       const limitRows = Number(req.query.limit) || 50;
-      const [transfers, returns] = await Promise.all([listTransfers(user.uid, limitRows), listUserReturns(user.uid, 50)]);
+      const [transfers, returns] = await Promise.all([listTransfers(user.uid, limitRows, getPool(), dir), listUserReturns(user.uid, 50)]);
       const sentBack = returns
         .filter((r) => r.status !== 'refunded')
         .map((r) => ({

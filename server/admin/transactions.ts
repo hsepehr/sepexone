@@ -7,6 +7,7 @@
 import { Address } from '@ton/core';
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
+import { fullNames, type UserDirectory } from '../transfers/transfers.ts';
 
 export class ConsoleError extends Error {
   status: number;
@@ -456,6 +457,17 @@ export async function transactionDetail(kind: Kind, row: string, pool: pg.Pool =
 /** A TON address the way wallets write it (UQ…). */
 const walletForm = (address: string) => (Address.isRaw(address) ? Address.parseRaw(address).toString({ bounceable: false, urlSafe: true }) : address);
 
+/** The user's own transfers with the other side's full name instead of "Mo***r". */
+export async function withFullNames(rows: Tx[], uid: string, dir: UserDirectory): Promise<Tx[]> {
+  const other = (t: Tx) => (t.from?.uid === uid ? ('to' as const) : ('from' as const));
+  const side = (t: Tx) => (t.kind === 'transfer' ? t[other(t)] : null);
+  const nameOf = await fullNames(rows.flatMap((t) => { const p = side(t); return p?.name ? [{ id: t.id, uid: p.uid, label: p.name }] : []; }), dir);
+  return rows.map((t) => {
+    const p = side(t);
+    return p?.name ? { ...t, [other(t)]: { ...p, name: nameOf(t.id, p.uid, p.name) } } : t;
+  });
+}
+
 /** Built field by field: no user ids, legal names or internal notes of the other side can slip through. */
 export function forUser(tx: Tx, uid: string) {
   const out = tx.from?.uid === uid;
@@ -482,7 +494,7 @@ export function forUser(tx: Tx, uid: string) {
 }
 
 /** One of the user's own transactions with its steps and what it did to their own balance; null when it is not theirs. */
-export async function userTransaction(uid: string, input: { id: string; kind?: string; at?: string }, pool: pg.Pool = getPool()) {
+export async function userTransaction(uid: string, input: { id: string; kind?: string; at?: string }, pool: pg.Pool = getPool(), dir?: UserDirectory) {
   // two projects can use the same number, so the time picks the right one
   const tx = (await findTransactions(input.id, { onlyUid: uid }, pool)).find((t) => (!input.kind || t.kind === input.kind) && (!input.at || t.createdAt === input.at));
   if (!tx) return null;
@@ -490,7 +502,7 @@ export async function userTransaction(uid: string, input: { id: string; kind?: s
   // for these the lock is only a step on the way; in a trade or P2P order it is where the money comes from
   const showLocked = tx.kind === 'trade' || tx.kind === 'p2p';
   return {
-    tx: forUser(tx, uid),
+    tx: forUser(dir ? (await withFullNames([tx], uid, dir))[0] : tx, uid),
     steps: events.map((e) => ({ status: e.status, at: e.at })),
     changes: [...ledger]
       .reverse()
