@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import type pg from 'pg';
-import { alertUser } from '../auth/securityAlerts.ts';
+import { alertUser, type UserAlert } from '../auth/securityAlerts.ts';
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import type { TgUpdate } from '../kyc/bot.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
@@ -115,42 +115,63 @@ export async function confirmable<T>(uid: string, body: unknown, deps: SecureRou
 /* Messages to the user                                                */
 /* ------------------------------------------------------------------ */
 
-const TOTP_ON = `🔐 کد Google Authenticator برای حساب Sepex شما روشن شد.
+const TOTP_ON: UserAlert = {
+  id: 'totp_on',
+  text: `🔐 کد Google Authenticator برای حساب Sepex شما روشن شد.
 اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
 
 🔐 An authenticator app was turned on for your Sepex account.
-If this was not you, someone is in your account: contact support now.`;
-const TOTP_OFF = `🔓 کد Google Authenticator حساب Sepex شما خاموش شد.
+If this was not you, someone is in your account: contact support now.`,
+};
+const TOTP_OFF: UserAlert = {
+  id: 'totp_off',
+  text: `🔓 کد Google Authenticator حساب Sepex شما خاموش شد.
 اگر کار شما نبود، همین حالا به پشتیبانی پیام دهید.
 
 🔓 The authenticator of your Sepex account was turned off.
-If this was not you, contact support now.`;
-const TOTP_RESET = `🔓 پشتیبانی Google Authenticator حساب Sepex شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است.
+If this was not you, contact support now.`,
+};
+const TOTP_RESET: UserAlert = {
+  id: 'totp_reset',
+  text: `🔓 پشتیبانی Google Authenticator حساب Sepex شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است.
 اگر شما نخواسته بودید، همین حالا به پشتیبانی پیام دهید.
 
 🔓 Support removed the authenticator of your Sepex account. Withdrawals and sends are closed for 24 hours.
-If you did not ask for this, contact support now.`;
+If you did not ask for this, contact support now.`,
+};
 
-const PIN_ON = `🔐 برای حساب Sepex شما پین ساخته شد.
+const PIN_ON: UserAlert = {
+  id: 'pin_on',
+  text: `🔐 برای حساب Sepex شما پین ساخته شد.
 اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
 
 🔐 A PIN was created for your Sepex account.
-If this was not you, someone is in your account: contact support now.`;
-const PIN_CHANGED = `🔐 پین حساب Sepex شما عوض شد.
+If this was not you, someone is in your account: contact support now.`,
+};
+const PIN_CHANGED: UserAlert = {
+  id: 'pin_changed',
+  text: `🔐 پین حساب Sepex شما عوض شد.
 اگر کار شما نبود، همین حالا به پشتیبانی پیام دهید.
 
 🔐 The PIN of your Sepex account was changed.
-If this was not you, contact support now.`;
-const PIN_RESET = `🔐 پین حساب Sepex شما بعد از فراموشی از نو ساخته شد. برداشت و ارسال تا ۲۴ ساعت بسته است.
+If this was not you, contact support now.`,
+};
+const PIN_RESET: UserAlert = {
+  id: 'pin_reset',
+  text: `🔐 پین حساب Sepex شما بعد از فراموشی از نو ساخته شد. برداشت و ارسال تا ۲۴ ساعت بسته است.
 اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
 
 🔐 A new PIN was set for your Sepex account in place of a forgotten one. Withdrawals and sends are closed for 24 hours.
-If this was not you, someone is in your account: contact support now.`;
-const PIN_REMOVED = `🔓 پشتیبانی پین حساب Sepex شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است. بعد از آن پین تازه می‌سازید.
+If this was not you, someone is in your account: contact support now.`,
+};
+const PIN_REMOVED: UserAlert = {
+  id: 'pin_removed',
+  text: `🔓 پشتیبانی پین حساب Sepex شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است. بعد از آن پین تازه می‌سازید.
 اگر شما نخواسته بودید، همین حالا به پشتیبانی پیام دهید.
 
 🔓 Support removed the PIN of your Sepex account. Withdrawals and sends are closed for 24 hours, then you choose a new PIN.
-If you did not ask for this, contact support now.`;
+If you did not ask for this, contact support now.`,
+};
 
 /** Forgotten PIN: the user must have signed in again this recently. */
 export const FRESH_LOGIN_MINUTES = 10;

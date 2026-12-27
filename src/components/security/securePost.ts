@@ -1,4 +1,5 @@
 import { authedPost } from '../../firebase';
+import { messagesChanged } from '../../lib/messagesChanged';
 
 /** What the server says next to an error of the second step (see server/security/guard.ts). */
 export interface Need {
@@ -42,6 +43,7 @@ export async function securePost<T = Record<string, unknown>>(url: string, body:
   for (;;) {
     const r = await authedPost<T>(url, { ...body, ...proof });
     const need = r.data as Need;
+    if (r.ok) messagesChanged(); // a new wallet, a held withdrawal and a new PIN write an alert
     if (r.ok || !need.need || !host) return r;
     if (r.status !== 428) return { ...r, data: { ...r.data, error: host.explain(need) } };
     // a wrong PIN is refused before the server looks at the rest, so remember what it said the first time

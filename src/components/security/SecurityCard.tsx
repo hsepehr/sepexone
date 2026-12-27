@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, Download, KeyRound, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { auth, authedGet, authedPost } from '../../firebase';
+import { messagesChanged } from '../../lib/messagesChanged';
 import { GoogleIcon, TelegramIcon } from '../account/AccountBits';
 import { Notice, PrimaryButton, Sheet } from '../portfolio/Sheet';
 import { CodeInput, isBackupCode, isCode } from './CodeInput';
@@ -267,6 +268,7 @@ function SecuritySheet({ first, onClose }: { first: Step; onClose: () => void })
         setCode('');
         return setError(r.data.need ? explain(r.data) : r.data.error || L('انجام نشد.', 'That did not work.'));
       }
+      messagesChanged();
       if (r.data.backupCodes) {
         setCodes(r.data.backupCodes);
         setStep('codes');

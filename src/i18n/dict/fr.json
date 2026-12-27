@@ -1031,5 +1031,18 @@
  "You signed in to another account. Sign in to the same account as before.": "Vous vous êtes connecté à un autre compte. Connectez-vous au même compte qu’avant.",
  "New PIN": "Nouveau code PIN",
  "After you set a new PIN, withdrawals and sends stay closed for 24 hours. If someone else did this, it gives you time to stop them.": "Après le choix d’un nouveau code PIN, les retraits et envois restent fermés pendant 24 heures. Si quelqu’un d’autre l’a fait, vous avez le temps de l’arrêter.",
- "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Reconnectez-vous à ce compte. 2. Saisissez un nouveau code PIN. 3. Confirmez avec votre application d’authentification ou dans Telegram."
+ "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Reconnectez-vous à ce compte. 2. Saisissez un nouveau code PIN. 3. Confirmez avec votre application d’authentification ou dans Telegram.",
+ "If this was not you, contact support now.": "Si ce n’était pas vous, contactez le support immédiatement.",
+ "Withdrawals and sends are closed for 24 hours.": "Les retraits et envois sont fermés pendant 24 heures.",
+ "PIN created": "Code PIN créé",
+ "PIN changed": "Code PIN modifié",
+ "Forgotten PIN replaced": "Code PIN oublié remplacé",
+ "Support removed your PIN": "Le support a supprimé votre code PIN",
+ "Authenticator turned on": "Authentificateur activé",
+ "Authenticator turned off": "Authentificateur désactivé",
+ "Support removed your authenticator": "Le support a supprimé votre authentificateur",
+ "New wallet linked": "Nouveau portefeuille associé",
+ "Wallet {1} ({0}) was linked to your account. Withdrawals to it wait 24 hours. If this was not you, unlink it in your profile.": "Le portefeuille {1} ({0}) a été associé à votre compte. Les retraits vers celui-ci attendent 24 heures. Si ce n’était pas vous, dissociez-le dans votre profil.",
+ "Withdrawal waiting": "Retrait en attente",
+ "The withdrawal of {0} {1} to {2} is not paid before {3}. If this was not you, cancel it in your wallet.": "Le retrait de {0} {1} vers {2} ne sera pas payé avant : {3}. Si ce n’était pas vous, annulez-le dans votre portefeuille."
 }

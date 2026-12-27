@@ -824,12 +824,12 @@ describe('security alerts', () => {
       if (chat === '11') throw new Error('blocked the bot');
       return true;
     };
-    await alertUser('google1', 'x', deps({ '11': 'google1', '22': 'google1', '33': 'other' }), send);
+    await alertUser('google1', { id: 'pin_on', text: 'x' }, deps({ '11': 'google1', '22': 'google1', '33': 'other' }), send);
     assert.deepEqual(sent.sort(), ['11', '22']);
     sent.length = 0;
-    await alertUser('tg_44', 'x', deps({}), send);
+    await alertUser('tg_44', { id: 'pin_on', text: 'x' }, deps({}), send);
     assert.deepEqual(sent, ['44']);
-    await alertUser('google1', 'x', { getAdminFirestoreDb: () => { throw new Error('down'); } } as never, send).catch(() => assert.fail('must not throw'));
+    await alertUser('google1', { id: 'pin_on', text: 'x' }, { getAdminFirestoreDb: () => { throw new Error('down'); } } as never, send).catch(() => assert.fail('must not throw'));
   });
 });
 

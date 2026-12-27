@@ -16,7 +16,7 @@ import type { Express, Request, Response } from 'express';
 import { getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, Timestamp, type Firestore as AdminFirestore, type QueryDocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
-import { alertUser, newWalletText } from './auth/securityAlerts.ts';
+import { alertUser, newWalletAlert } from './auth/securityAlerts.ts';
 import { getPool, isLedgerConfigured } from './ledger/db.ts';
 import { moveKyc } from './kyc/kyc.ts';
 import { moveMessages } from './messages/messages.ts';
@@ -543,7 +543,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
 
       // Wallets proven by the Telegram account move to this account.
       if (isLedgerConfigured()) {
-        for (const w of await moveWalletLinks(oldUid, user.uid)) await alertUser(user.uid, newWalletText(w.chain, w.address), deps);
+        for (const w of await moveWalletLinks(oldUid, user.uid)) await alertUser(user.uid, newWalletAlert(w.chain, w.address), deps);
         await moveKyc(oldUid, user.uid);
         await moveControls(oldUid, user.uid);
         await moveMessages(oldUid, user.uid);

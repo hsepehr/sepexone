@@ -24,7 +24,7 @@ import { fail, proofSecret, requireAdmin } from './routes.ts';
 import { wakeSigner } from './signerWake.ts';
 import { linkWallet, parseAmount, WithdrawalError } from './withdrawals.ts';
 import { confirmable } from '../security/routes.ts';
-import { alertUser, newWalletText } from '../auth/securityAlerts.ts';
+import { alertUser, newWalletAlert } from '../auth/securityAlerts.ts';
 
 let clientOverride: BscClient | null = null;
 /** Tests replace the chain with a fake. */
@@ -80,7 +80,7 @@ export function registerBscRoutes(app: Express, deps: SecureRouteDeps, needLedge
         const owner = await pool.query<{ uid: string }>(`SELECT uid FROM wallet_links WHERE chain = 'BSC' AND address = $1`, [address]);
         if (owner.rows[0]?.uid !== user.uid) throw new WithdrawalError(409, 'This wallet is already linked to another account');
       } else {
-        await alertUser(user.uid, newWalletText('BSC', address), deps);
+        await alertUser(user.uid, newWalletAlert('BSC', address), deps);
       }
       const claimed = await claimUnmatchedBscDeposits(pool, user.uid, address);
       res.json({ verified: true, address, claimedDeposits: claimed });

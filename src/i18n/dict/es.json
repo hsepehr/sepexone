@@ -1031,5 +1031,18 @@
  "You signed in to another account. Sign in to the same account as before.": "Iniciaste sesión en otra cuenta. Inicia sesión en la misma cuenta de antes.",
  "New PIN": "PIN nuevo",
  "After you set a new PIN, withdrawals and sends stay closed for 24 hours. If someone else did this, it gives you time to stop them.": "Después de crear un PIN nuevo, los retiros y envíos quedan cerrados 24 horas. Si lo hizo otra persona, tienes tiempo para detenerla.",
- "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Vuelve a iniciar sesión en esta cuenta. 2. Escribe un PIN nuevo. 3. Confirma con tu app de autenticación o en Telegram."
+ "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Vuelve a iniciar sesión en esta cuenta. 2. Escribe un PIN nuevo. 3. Confirma con tu app de autenticación o en Telegram.",
+ "If this was not you, contact support now.": "Si no fuiste tú, contacta con soporte ahora mismo.",
+ "Withdrawals and sends are closed for 24 hours.": "Los retiros y envíos están cerrados durante 24 horas.",
+ "PIN created": "PIN creado",
+ "PIN changed": "PIN cambiado",
+ "Forgotten PIN replaced": "PIN olvidado reemplazado",
+ "Support removed your PIN": "Soporte eliminó tu PIN",
+ "Authenticator turned on": "Autenticador activado",
+ "Authenticator turned off": "Autenticador desactivado",
+ "Support removed your authenticator": "Soporte eliminó tu autenticador",
+ "New wallet linked": "Nueva billetera vinculada",
+ "Wallet {1} ({0}) was linked to your account. Withdrawals to it wait 24 hours. If this was not you, unlink it in your profile.": "La billetera {1} ({0}) se vinculó a tu cuenta. Los retiros a ella esperan 24 horas. Si no fuiste tú, desvincúlala en tu perfil.",
+ "Withdrawal waiting": "Retiro en espera",
+ "The withdrawal of {0} {1} to {2} is not paid before {3}. If this was not you, cancel it in your wallet.": "El retiro de {0} {1} a {2} no se pagará antes de: {3}. Si no fuiste tú, cancélalo en tu billetera."
 }
