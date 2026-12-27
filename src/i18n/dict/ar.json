@@ -73,7 +73,7 @@
  "No tokens with a balance": "لا توجد توكنات ذات رصيد",
  "Only tokens you actually hold are shown.": "تظهر فقط التوكنات التي تملكها فعلًا.",
  "Your addresses are scanned automatically; only tokens with a balance are listed.": "تُفحص عناوينك تلقائيًا؛ وتظهر فقط التوكنات ذات الرصيد.",
- "PAISA staking rewards": "مكافآت تخزين PAISA",
+ "Staking rewards": "مكافآت التخزين",
  "Total earned": "إجمالي الأرباح",
  "Credited to your exchange account daily at 00:05 UTC.": "تُضاف إلى حسابك في المنصة يوميًا الساعة 00:05 بتوقيت UTC.",
  "Staked": "المخزَّن",

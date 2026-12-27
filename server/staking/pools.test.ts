@@ -142,6 +142,8 @@ describe('pools of different tokens', () => {
     let r = await payRewards(pool);
     assert.deepEqual([r.users, r.short], [0, ['ANTS']]);
     assert.equal(await free('ali', 'ANTS'), 900_000_000n);
+    const totals = { asset: 'ANTS', decimals: 6, staked: '200000000', earned: '75000000' };
+    assert.deepEqual((await myStakes('sara', pool)).summary, [{ ...totals, paid: '0' }]);
     assert.equal((await adminPools('admin', pool)).pools[0].owed, '100000000');
 
     await give('admin', 'ANTS', 150_000_000n);
@@ -153,6 +155,8 @@ describe('pools of different tokens', () => {
     r = await payRewards(pool);
     assert.equal(r.users, 0);
     assert.equal((await myStakes('sara', pool)).stakes[0].earned, '75000000');
+    assert.deepEqual((await myStakes('sara', pool)).summary, [{ ...totals, paid: '75000000' }]);
+    assert.deepEqual((await myStakes('sara', pool)).rewards, [{ asset: 'ANTS', date: '2026-01-01', amount: '75000000', staked: '200000000', paid: true }]);
   });
 
   test('a stake younger than a day earns only its part of the day', async () => {

@@ -39,4 +39,15 @@ export interface StakeReward {
   date: string;
   amount: string;
   paid: boolean;
+  /** what earned it */
+  staked: string;
+}
+/** One user's stakes in one token, added up. */
+export interface StakeSummary {
+  asset: string;
+  decimals: number;
+  staked: string;
+  earned: string;
+  /** part of `earned` that reached the exchange balance */
+  paid: string;
 }

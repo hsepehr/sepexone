@@ -73,7 +73,7 @@
  "No tokens with a balance": "Нет токенов с балансом",
  "Only tokens you actually hold are shown.": "Показаны только токены, которые у вас действительно есть.",
  "Your addresses are scanned automatically; only tokens with a balance are listed.": "Ваши адреса проверяются автоматически; показаны только токены с балансом.",
- "PAISA staking rewards": "Награды за стейкинг PAISA",
+ "Staking rewards": "Награды за стейкинг",
  "Total earned": "Всего заработано",
  "Credited to your exchange account daily at 00:05 UTC.": "Зачисляется на биржевой счёт ежедневно в 00:05 UTC.",
  "Staked": "В стейкинге",
