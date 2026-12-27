@@ -5,6 +5,7 @@ import { findUser } from '../profile/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { limit } from '../transfers/routes.ts';
 import { accountBalances, activity, holders, openWork, PERIODS, remember, statement, treasury, type Period } from './stats.ts';
+import { wallets } from './wallets.ts';
 import { ConsoleError, findTransactions, forUser, KINDS, listTransactions, transactionDetail, type Kind, userTransaction } from './transactions.ts';
 
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -45,6 +46,7 @@ export function registerAdminConsoleRoutes(app: Express, deps: SecureRouteDeps):
     return { open, activity: act };
   });
   route('admin', '/api/admin/console/treasury', 'Could not load the treasury', (req) => remember('treasury', req.query.fresh === '1', () => treasury()));
+  route('admin', '/api/admin/console/wallets', 'Could not read the wallets', (req) => remember('wallets', req.query.fresh === '1', () => wallets()));
   route('admin', '/api/admin/console/holders', 'Could not load the accounts', (req) => holders(text(req.query.asset), Number(req.query.page) || 0));
   route('admin', '/api/admin/console/account', 'Could not load the account', async (req) => {
     const who = await owner(req);

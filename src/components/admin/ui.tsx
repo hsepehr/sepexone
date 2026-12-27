@@ -123,7 +123,7 @@ export function usePager<T>(rows: T[], size = 10): { rows: T[]; pager: React.Rea
 export const usdValue = (units: string | null | undefined, decimals: number, usd: number | null | undefined) =>
   units == null || usd == null ? null : (Number(units) / 10 ** decimals) * usd;
 export const fmtUsd = (v: number | null) =>
-  v === null ? '—' : `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  v === null ? '—' : `${v <= -0.005 ? '-' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function Amount({ units, decimals, asset, max = 4, className }: { units: string; decimals: number; asset?: string; max?: number; className?: string }) {
   const shown = formatUnits(units, decimals, max);

@@ -165,6 +165,20 @@ export class TonClient {
     }
   }
 
+  /**
+   * All jetton balances of `owner` from the index, one request: raw master address -> smallest units.
+   * For showing to people; a payout asks the contracts (getJettonBalance).
+   */
+  async getJettonBalances(owner: Address): Promise<Map<string, bigint>> {
+    const limit = 1000;
+    const url = `${this.v3}/jetton/wallets?owner_address=${encodeURIComponent(owner.toRawString())}&exclude_zero_balance=true&limit=${limit}`;
+    const res = (await this.fetchJson(url, { headers: this.headers })) as { jetton_wallets?: Array<{ jetton?: string; balance?: string }> };
+    if (!Array.isArray(res.jetton_wallets)) throw new Error('jetton/wallets failed');
+    // anyone can send worthless tokens; a cut-off list could hide a real one
+    if (res.jetton_wallets.length >= limit) throw new Error('This wallet holds too many different tokens to list');
+    return new Map(res.jetton_wallets.filter((w) => w.jetton).map((w) => [Address.parse(w.jetton!).toRawString(), BigInt(w.balance || '0')]));
+  }
+
   async sendBoc(bocBase64: string): Promise<void> {
     await this.fetchJson(`${this.v2}/sendBoc`, {
       method: 'POST',
