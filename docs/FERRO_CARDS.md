@@ -14,6 +14,17 @@ The card system of Kabuli Paisa on the ledger of Sepex: same fees, same steps, s
 
 A rejected request goes back to the user in full. Do not reject a request that was already paid at Ferro.
 
+## What is recorded
+
+In the Postgres database of the exchange, next to the balances, so the money and its record are saved together or not at all:
+
+- `cards`: owner, Ferro's card reference, last 4 digits, network, status, balance, dates.
+- `card_orders`: every request (new card or top-up): amount, fee, status, Ferro's reference, deposit address and amount, reason
+  of a refusal, who handled it, dates. Rows cannot be deleted.
+- `card_events`: every message of Ferro (deposit, card made, top-up, purchase, declined purchase): its id, references, amount,
+  shop, address, time.
+- `ledger_*`: each movement of the user's money.
+
 ## Fees
 
 `amount × Ferro % + Ferro fixed` plus `amount × Sepex % + Sepex fixed`, each half rounded to the cent. The fixed parts are only

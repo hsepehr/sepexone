@@ -145,7 +145,7 @@ describe('a new card', () => {
 
   test('the card arrives: money to the receiving account, once, and no card number in the database', async () => {
     await event('deposit.initiated', { reference: `op-${n}` });
-    await event('deposit.completed', { reference: `op-${n}` });
+    await handleFerroEvent({ id: 'dep-A', event: 'deposit.completed', timestamp: '2026-08-23 14:19:54', data: { reference: `op-${n}`, deposit: { wallet_address: '0xabc1', amount: 1020, asset: 'bsc:usdt' } } }, '', pool, api, notify);
     assert.equal(await statusOf(id), 'paid');
     await assert.rejects(rejectCardOrder(id, { reason: 'late' }, 'admin', pool), status(409, /has received/));
     // Ferro may say "funded" before "created"
@@ -158,6 +158,14 @@ describe('a new card', () => {
     assert.equal((await event('card.created', data, '', 'created-A-again')).done, undefined);
     assert.equal(await held('ali'), 0n);
     assert.equal(await spendable('payer'), cents(1140));
+    // the record that stays: the card's reference, the reference of the charge, the deposit and its time
+    const kept = (await pool.query(`SELECT event_id, ferro_ref, operation_ref, amount_cents::float AS cents, currency, deposit_address, ferro_time, order_id IS NOT NULL AS linked FROM card_events WHERE event_id IN ('dep-A', 'created-A') ORDER BY event_id DESC`)).rows;
+    assert.deepEqual(kept, [
+      { event_id: 'dep-A', ferro_ref: `op-${n}`, operation_ref: `op-${n}`, cents: 1020, currency: 'bsc:usdt', deposit_address: '0xabc1', ferro_time: '2026-08-23 14:19:54', linked: true },
+      { event_id: 'created-A', ferro_ref: 'card-A', operation_ref: `op-${n}`, cents: 1000, currency: null, deposit_address: null, ferro_time: null, linked: true },
+    ]);
+    const seen = (await adminCards(pool)).orders[0];
+    assert.deepEqual([seen.cardRef, seen.ferroRef, seen.last4], ['card-A', `op-${n}`, '4821']);
 
     const mine = await myCards('ali', pool);
     assert.equal(mine.cards.length, 1);

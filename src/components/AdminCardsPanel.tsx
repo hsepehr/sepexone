@@ -16,7 +16,12 @@ interface AdminOrder {
   error: string | null;
   reason: string | null;
   deposit: { address: string; asset: string; cents: number; note: string } | null;
+  /** the card's id at Ferro, and the reference of this request there */
+  cardRef: string | null;
+  last4: string | null;
+  ferroRef: string | null;
   createdAt: string;
+  settledAt: string | null;
 }
 interface Settings {
   enabled: boolean;
@@ -170,7 +175,10 @@ export function AdminCardsPanel({ fa }: { fa: boolean }) {
                     {o.kind === 'topup' ? <Zap className="h-4 w-4" /> : <CreditCard className="h-4 w-4" />}
                     {L('Account', 'حساب')} <Num>{o.accountNo ?? '—'}</Num>
                   </button>
-                  <p className="mt-0.5 text-xs text-slate-500">{shortTime(o.createdAt, fa)}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {shortTime(o.createdAt, fa)}
+                    {o.settledAt && <> · {L('finished', 'پایان')} {shortTime(o.settledAt, fa)}</>}
+                  </p>
                 </div>
                 <Badge tone={status[o.status][1]}>{status[o.status][0]}</Badge>
               </div>
@@ -184,6 +192,18 @@ export function AdminCardsPanel({ fa }: { fa: boolean }) {
                   <Num className="font-bold">{usd(o.cardCents + o.feeCents)}</Num>
                 </div>
               </div>
+              {[
+                [L('Card reference', 'رفرنس کارت'), o.cardRef, o.last4],
+                [L('Request reference', 'رفرنس درخواست'), o.ferroRef !== o.cardRef ? o.ferroRef : null, null],
+              ].map(([label, ref, last4]) => ref && (
+                <div key={label} className="text-xs text-slate-400">
+                  {label} {last4 && <Num>(•••• {last4})</Num>}
+                  <div dir="ltr" className="flex items-center justify-between gap-2 text-slate-300">
+                    <span className="break-all font-mono">{ref}</span>
+                    <CopyBtn value={ref} />
+                  </div>
+                </div>
+              ))}
               {o.error && <p className="text-xs text-rose-300">{o.error}</p>}
               {o.reason && <p className="text-xs text-slate-400">{L('Reason: ', 'دلیل: ')}{o.reason}</p>}
               {isOpen(o) && (

@@ -82,8 +82,12 @@ CREATE TABLE card_events (
   card_id      bigint REFERENCES cards (id),
   order_id     bigint REFERENCES card_orders (id),
   amount_cents numeric(14, 5),
+  currency     text,
   merchant     text,
-  ferro_ref    text,
+  ferro_ref    text,                                                            -- the card's own id at Ferro, when the message names it
+  operation_ref text,                                                           -- 'reference' of the message: this charge or payment
+  deposit_address text,
+  ferro_time   text,                                                            -- as Ferro wrote it
   problem      text,                                                            -- needs a person: no order fits, or it was refunded before
   created_at   timestamptz NOT NULL DEFAULT now()
 );

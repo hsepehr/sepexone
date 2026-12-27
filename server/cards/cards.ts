@@ -347,7 +347,8 @@ export async function cardDetails(uid: string, publicId: string, proof: Proof, p
 export interface FerroEvent {
   id?: unknown;
   event?: unknown;
-  data?: { card?: unknown; reference?: unknown; amount?: unknown; merchant?: unknown; deposit?: { wallet_address?: unknown } };
+  timestamp?: unknown;
+  data?: { card?: unknown; reference?: unknown; amount?: unknown; currency?: unknown; merchant?: unknown; deposit?: { wallet_address?: unknown; amount?: unknown; asset?: unknown } };
 }
 const text = (v: unknown, max = 100) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
@@ -384,13 +385,17 @@ export async function handleFerroEvent(e: FerroEvent, hint: string, pool: pg.Poo
   const type = text(e.event, 60);
   if (!id || !type) throw new CardError(400, 'id and event are required');
   const refs = [text(e.data?.card), text(e.data?.reference)].filter(Boolean);
-  const n = Number(e.data?.amount);
-  const cents = e.data?.amount != null && Number.isFinite(n) && n >= 0 && n < 1e8 ? n : null;
+  const wallet = text(e.data?.deposit?.wallet_address); // each charge has its own
+  const sum = e.data?.amount ?? e.data?.deposit?.amount;
+  const n = Number(sum);
+  const cents = sum != null && Number.isFinite(n) && n >= 0 && n < 1e8 ? n : null;
 
   const out = await inTx(pool, async (c): Promise<EventResult & { sync?: { id: string; ref: string } }> => {
-    const isNew = await c.query('INSERT INTO card_events (event_id, type, amount_cents, merchant, ferro_ref) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING', [
-      id, type, cents, text(e.data?.merchant) || null, refs[0] ?? null,
-    ]);
+    const isNew = await c.query(
+      `INSERT INTO card_events (event_id, type, amount_cents, currency, merchant, ferro_ref, operation_ref, deposit_address, ferro_time)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
+      [id, type, cents, text(e.data?.currency, 20) || text(e.data?.deposit?.asset, 40) || null, text(e.data?.merchant) || null, refs[0] ?? null, text(e.data?.reference) || null, wallet || null, text(e.timestamp, 40) || null],
+    );
     if (!isNew.rowCount) return { duplicate: true };
     const note = (cardId: string | null, orderId: string | null, problem: string | null = null) =>
       c.query('UPDATE card_events SET card_id = $2, order_id = $3, problem = $4 WHERE event_id = $1', [id, cardId, orderId, problem]);
@@ -418,7 +423,6 @@ export async function handleFerroEvent(e: FerroEvent, hint: string, pool: pg.Poo
     }
 
     if (type === 'deposit.completed') {
-      const wallet = text(e.data?.deposit?.wallet_address); // each charge has its own
       const topup = card
         ? (await c.query<{ public_id: string }>(
             `SELECT public_id FROM card_orders WHERE card_id = $1 AND kind = 'topup' AND status = 'awaiting_payment' AND ($2 = '' OR lower(deposit_address) = lower($2))`,
@@ -524,10 +528,10 @@ export async function checkCardOrder(publicId: string, arrived: boolean, adminUi
 export async function adminCards(pool: pg.Pool = getPool()) {
   const [s, orders, problems, totals] = await Promise.all([
     loadCardSettings(pool),
-    pool.query<OrderRow & { account_no: string | null }>(
-      `(SELECT o.*, n.account_no FROM card_orders o LEFT JOIN user_account_numbers n ON n.uid = o.uid WHERE o.status NOT IN ('completed', 'refunded') ORDER BY o.id LIMIT 200)
+    pool.query<OrderRow & { account_no: string | null; card_ref: string | null; last4: string | null }>(
+      `(SELECT o.*, n.account_no, k.ferro_ref AS card_ref, k.last4 FROM card_orders o LEFT JOIN user_account_numbers n ON n.uid = o.uid LEFT JOIN cards k ON k.id = o.card_id WHERE o.status NOT IN ('completed', 'refunded') ORDER BY o.id LIMIT 200)
        UNION ALL
-       (SELECT o.*, n.account_no FROM card_orders o LEFT JOIN user_account_numbers n ON n.uid = o.uid WHERE o.status IN ('completed', 'refunded') ORDER BY o.id DESC LIMIT 50)`,
+       (SELECT o.*, n.account_no, k.ferro_ref AS card_ref, k.last4 FROM card_orders o LEFT JOIN user_account_numbers n ON n.uid = o.uid LEFT JOIN cards k ON k.id = o.card_id WHERE o.status IN ('completed', 'refunded') ORDER BY o.id DESC LIMIT 50)`,
     ),
     pool.query<{ id: string; type: string; ref: string | null; cents: string | null; problem: string; created_at: Date }>(
       `SELECT event_id AS id, type, ferro_ref AS ref, amount_cents::text AS cents, problem, created_at FROM card_events WHERE problem IS NOT NULL ORDER BY created_at DESC LIMIT 20`,
@@ -541,7 +545,8 @@ export async function adminCards(pool: pg.Pool = getPool()) {
     orders: orders.rows.map((o) => ({
       id: o.public_id, uid: o.uid, accountNo: o.account_no, kind: o.kind, cardCents: o.card_cents, feeCents: o.fee_cents, status: o.status, error: o.error, reason: o.reason,
       deposit: o.deposit_address ? { address: o.deposit_address, asset: o.deposit_asset, cents: Number(o.deposit_cents), note: o.deposit_note } : null,
-      createdAt: o.created_at,
+      cardRef: o.card_ref, last4: o.last4, ferroRef: o.ferro_ref,
+      createdAt: o.created_at, settledAt: o.settled_at,
     })),
     problems: problems.rows.map((p) => ({ id: p.id, type: p.type, ref: p.ref, cents: p.cents === null ? null : Number(p.cents), problem: p.problem, createdAt: p.created_at })),
   };
