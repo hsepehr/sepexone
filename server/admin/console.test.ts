@@ -4,11 +4,13 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { Address } from '@ton/core';
 import pg from 'pg';
 import { postTransaction, reconcile, SYSTEM, userAccount, type Leg } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import { ensureAccountNo } from '../transfers/transfers.ts';
 import { accountBalances, activity, holders, openWork, statement, treasury } from './stats.ts';
+import { wallets, type WalletClients } from './wallets.ts';
 import { findTransactions, forUser, hashForms, listTransactions, searchText, transactionDetail, userTransaction } from './transactions.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -193,5 +195,60 @@ describe('treasury', () => {
     assert.equal(a.fees[0].amount, (USDT / 2n).toString());
     assert.equal(a.users.total, 3);
     await activity('month', pool);
+  });
+});
+
+describe('wallets', () => {
+  const env = { ...process.env };
+  const HOT = `0:${'11'.repeat(32)}`;
+  const COLD = `0:${'22'.repeat(32)}`;
+  const BSC_HOT = `0x${'1a'.repeat(20)}`;
+  const BSC_COLD = `0x${'2b'.repeat(20)}`;
+  const TOKEN = `0x${'3c'.repeat(20)}`;
+  let usdtMaster = '';
+  const clients: WalletClients = {
+    ton: {
+      getTonBalance: async (a) => (a.toRawString() === HOT ? 10n : 5_000_000_000n),
+      getJettonBalances: async (a) => new Map(a.toRawString() === COLD ? [[usdtMaster, 900n * USDT], ['0:ff', 1n]] : []),
+    },
+    bsc: { getBalance: async (a) => (a === BSC_HOT ? 10n ** 15n : 0n), getTokenBalance: async (_t, a) => (a === BSC_COLD ? 100n * 10n ** 18n : 10n ** 18n) },
+  };
+  before(async () => {
+    const usdt = await pool.query<{ contract_address: string }>(`SELECT contract_address FROM assets WHERE code = 'USDT'`);
+    usdtMaster = Address.parse(usdt.rows[0].contract_address).toRawString();
+    await pool.query(`INSERT INTO assets (code, name, chain, decimals) VALUES ('BNB', 'BNB', 'BSC', 9) ON CONFLICT DO NOTHING`);
+    await pool.query(`DELETE FROM asset_networks`);
+    await pool.query(`INSERT INTO asset_networks (asset, network, contract_address, onchain_decimals, updated_by) VALUES ('BNB', 'BSC', NULL, 18, 'test'), ('USDT', 'BSC', $1, 18, 'test')`, [TOKEN]);
+    await pool.query(`INSERT INTO hot_wallet_settings (id, paused, bsc_deposit_address, updated_by) VALUES (true, true, $1, 'test') ON CONFLICT (id) DO UPDATE SET bsc_deposit_address = EXCLUDED.bsc_deposit_address`, [BSC_COLD]);
+    Object.assign(process.env, { HOT_WALLET_ADDRESS: HOT, DEPOSIT_TON_ADDRESS: COLD, BSC_HOT_WALLET_ADDRESS: BSC_HOT });
+  });
+  after(() => {
+    for (const k of ['HOT_WALLET_ADDRESS', 'DEPOSIT_TON_ADDRESS', 'BSC_HOT_WALLET_ADDRESS']) {
+      if (env[k] === undefined) delete process.env[k];
+      else process.env[k] = env[k];
+    }
+  });
+  const held = (r: Awaited<ReturnType<typeof wallets>>, asset: string) => r.wallets.map((w) => w.assets.find((a) => a.asset === asset)?.balance);
+
+  test('each wallet has its own balances, in ledger units', async () => {
+    const r = await wallets(pool, clients, async () => 1);
+    assert.deepEqual(r.wallets.map((w) => `${w.chain} ${w.role}`), ['TON hot', 'TON deposit', 'BSC hot', 'BSC deposit']);
+    assert.deepEqual(held(r, 'USDT'), ['0', (900n * USDT).toString(), USDT.toString(), (100n * USDT).toString()]);
+    assert.deepEqual(held(r, 'BNB'), [undefined, undefined, '1000000', '0']);
+    assert.equal(r.wallets[0].assets.filter((a) => a.gas).length, 1);
+    assert.equal(r.wallets[0].assets.find((a) => a.gas)!.low, true);
+    assert.equal(r.wallets[2].assets.find((a) => a.gas)!.low, false);
+  });
+  test('a wallet that cannot be read is not shown as empty, and the others still are', async () => {
+    const down = { ...clients, ton: { ...clients.ton, getJettonBalances: async () => Promise.reject(new Error('Toncenter 500')) } };
+    const r = await wallets(pool, down, async () => null);
+    assert.equal(r.wallets[0].error, 'Toncenter 500');
+    assert.ok(r.wallets[0].lists.includes('USDT'));
+    assert.deepEqual(held(r, 'USDT'), [undefined, undefined, USDT.toString(), (100n * USDT).toString()]);
+  });
+  test('one address in two roles is counted once', async () => {
+    process.env.DEPOSIT_TON_ADDRESS = HOT;
+    assert.deepEqual((await wallets(pool, clients, async () => 1)).wallets.map((w) => `${w.chain} ${w.role}`), ['TON hot', 'BSC hot', 'BSC deposit']);
+    process.env.DEPOSIT_TON_ADDRESS = COLD;
   });
 });
