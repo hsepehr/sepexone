@@ -9,6 +9,7 @@ import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import { setBlocked } from '../security/controls.ts';
+import { withPin } from '../security/testPin.ts';
 import * as p2p from './p2p.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -17,6 +18,7 @@ if (!url || /prod/i.test(url)) {
   process.exit(1);
 }
 const pool = new pg.Pool({ connectionString: url, max: 20 });
+const release = async (uid: string, order: string) => p2p.releaseOrder(uid, order, { confirm: true }, pool, await withPin(uid, pool));
 const USDT = 1_000_000n;
 const ADMIN = 'admin-1';
 
@@ -178,11 +180,11 @@ describe('p2p flow', () => {
     await rejects(p2p.releaseOrder(seller, o.public_id, {}, pool), /Confirm/);
     // an account an admin closed can neither release nor sell; the buyer does not learn why
     await setBlocked(seller, true, 'Looks stolen', 'admin', pool);
-    await rejects(p2p.releaseOrder(seller, o.public_id, { confirm: true }, pool), /Reason: Looks stolen.*open an appeal/);
+    await rejects(release(seller, o.public_id), /Reason: Looks stolen.*open an appeal/);
     await rejects(p2p.createOrder(buyer, { adId, amount: '15' }, pool), /^(?!.*stolen).*seller cannot sell right now/);
     await setBlocked(seller, false, 'Owner proved it', 'admin', pool);
-    await p2p.releaseOrder(seller, o.public_id, { confirm: true }, pool);
-    await rejects(p2p.releaseOrder(seller, o.public_id, { confirm: true }, pool), /already finished/);
+    await release(seller, o.public_id);
+    await rejects(release(seller, o.public_id), /already finished/);
     assert.equal(await bal(buyer), 600n * USDT);
     assert.equal(await bal(seller, 'locked', `p2p_order:${o.id}`), 0n);
     await p2p.leaveFeedback(buyer, o.public_id, { positive: true, comment: 'fast' }, pool);
@@ -222,7 +224,7 @@ describe('p2p flow', () => {
     // opening the order reads its alerts
     await p2p.getOrder(seller, o.public_id, pool);
     assert.equal((await p2p.myAlerts(seller, pool)).unread, 0);
-    await p2p.releaseOrder(seller, o.public_id, { confirm: true }, pool);
+    await release(seller, o.public_id);
     const b = await p2p.myAlerts(buyer, pool);
     assert.equal(b.items[0].kind, 'released');
     await p2p.updateAd(seller, adId, { amount: '100' }, pool); // top the ad up again for the next tests
@@ -311,7 +313,7 @@ describe('p2p flow', () => {
     assert.equal(await bal(seller), before - 50n * USDT);
     const buyerBefore = await bal(buyer);
     await p2p.markPaid(buyer, o.public_id, {}, pool);
-    await p2p.releaseOrder(seller, o.public_id, { confirm: true }, pool);
+    await release(seller, o.public_id);
     assert.equal(await bal(buyer), buyerBefore + 49_500_000n);
     assert.equal(await getBalance(SYSTEM.fees('USDT'), pool), 500_000n);
     await p2p.setCountry('AF', { feeBps: 0 }, ADMIN, pool);

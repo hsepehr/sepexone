@@ -25,7 +25,8 @@ import {
 import { mnemonicNew } from '@ton/crypto';
 import { loadHotWallet, signerTick } from './signer.ts';
 import { TonClient } from '../chain/tonClient.ts';
-import { adminDecide, promoteDelayed, requestWithdrawal, WithdrawalError } from './withdrawals.ts';
+import { adminDecide, promoteDelayed, requestWithdrawal as requestAs, WithdrawalError } from './withdrawals.ts';
+import { withPin } from '../security/testPin.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -33,6 +34,7 @@ if (!url || /prod/i.test(url)) {
   process.exit(1);
 }
 const pool = new pg.Pool({ connectionString: url, max: 20 });
+const requestWithdrawal = async (i: Parameters<typeof requestAs>[0], p: pg.Pool) => requestAs({ ...i, proof: await withPin(i.uid, p) }, p);
 const USDT6 = 1_000_000n; // ledger: USDT has 6 decimals
 const E18 = 10n ** 18n;
 const USDT_BSC = '0x55d398326f99059ff775485246999027b3197955';

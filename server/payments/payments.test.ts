@@ -36,9 +36,10 @@ import {
   parseAmount,
   moveWalletLinks,
   promoteDelayed,
-  requestWithdrawal,
+  requestWithdrawal as requestAs,
   WithdrawalError,
 } from './withdrawals.ts';
+import { withPin } from '../security/testPin.ts';
 import { alertReviews, isTrusted, loadRules, saveRules, setWithdrawalUsd } from './withdrawalRules.ts';
 import { alertUser } from '../auth/securityAlerts.ts';
 
@@ -48,6 +49,7 @@ if (!url || /prod/i.test(url)) {
   process.exit(1);
 }
 const pool = new pg.Pool({ connectionString: url, max: 20 });
+const requestWithdrawal = async (i: Parameters<typeof requestAs>[0], p: pg.Pool) => requestAs({ ...i, proof: await withPin(i.uid, p) }, p);
 const TON = 1_000_000_000n;
 const USDT_MASTER = Address.parse('EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs');
 const SECRET = 'x'.repeat(40);

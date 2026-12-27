@@ -4,8 +4,10 @@
  *
  *  - "Large" = what left in 24 hours together with this send is above the admin's USD limit (or has no known price).
  *    After a confirmed large send the total starts again, so a small send right after it does not ask once more.
- *  - Authenticator on: every send needs a code, whatever its size.
+ *  - Every send needs the account's PIN (pin.ts); an account without one makes it first.
+ *  - Authenticator on: its code too for a large send, a withdrawal to a new wallet, and the first withdrawal of 24 hours.
  *  - No authenticator: a large send needs a tap in the user's own Telegram.
+ *  - Forgot the PIN: where the PIN alone would do, a code of an authenticator may take its place.
  *  - Whoever gets into an account could add an authenticator or a Telegram of their own. So both count for large sends
  *    only NEW_FACTOR_HOURS after they were added.
  * The transaction that moves the money also uses up the code or the tap, so neither can confirm two sends.
@@ -15,6 +17,7 @@ import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { loadUsdPrices, totalUsd, type UsdPrices } from '../payments/withdrawalRules.ts';
 import { SecurityError } from './controls.ts';
+import { checkPin, loadPin, pinLocked, type CheckedPin } from './pin.ts';
 import { checkCode, totpEnabledAt, useCode, type CheckedCode } from './totp.ts';
 
 export const NEW_FACTOR_HOURS = 24;
@@ -25,6 +28,7 @@ type Db = pg.Pool | pg.PoolClient;
 
 /** What the user showed with this request. */
 export interface Proof {
+  pin?: CheckedPin;
   code?: CheckedCode;
   /** id of a question answered in Telegram */
   confirmation?: string;
@@ -37,6 +41,8 @@ export interface Send {
   action: string;
   /** Shown in Telegram. */
   message: string;
+  /** Set for a withdrawal to a wallet outside. `newWallet`: not linked, or linked less than a day ago. */
+  withdrawal?: { newWallet: boolean };
 }
 
 /** A tap in Telegram is needed. The routes turn it into a question to the user (see askInTelegram in routes.ts). */
@@ -105,14 +111,17 @@ export async function guardSend(c: pg.PoolClient, uid: string, s: Send, prices: 
   await lockSends(c, uid);
   const enabledAt = await totpEnabledAt(c, uid);
   const large = await isLarge(c, uid, s, prices);
-  if (large) {
-    const strong = isOldEnough(enabledAt);
-    // Telegram first: a code would be too old by the time the user is back from Telegram
-    if (!strong && !(proof.confirmation && (await useConfirmation(c, uid, proof.confirmation, s.action)))) {
-      throw new TelegramNeeded(s, enabledAt && readyAt(enabledAt));
-    }
+  const code = Boolean(enabledAt) && (large || Boolean(s.withdrawal && (s.withdrawal.newWallet || !(await withdrewWithCode(c, uid, enabledAt!)))));
+  await needPin(c, uid, proof, enabledAt, !code);
+  if (large) await needOwner(c, uid, s, proof, enabledAt);
+  else if (code) await needCode(c, uid, proof);
+  if (code && s.withdrawal) {
+    await c.query(
+      `INSERT INTO user_security (uid, withdrawal_code_at, updated_by) VALUES ($1, now(), $1)
+       ON CONFLICT (uid) DO UPDATE SET withdrawal_code_at = now()`,
+      [uid],
+    );
   }
-  if (enabledAt) await needCode(c, uid, proof);
   if (large) {
     await c.query(
       `INSERT INTO user_security (uid, confirmed_at, updated_by) VALUES ($1, now(), $1)
@@ -120,6 +129,32 @@ export async function guardSend(c: pg.PoolClient, uid: string, s: Send, prices: 
       [uid],
     );
   }
+}
+
+/** Proves the owner for a large send or a new PIN: a code of an authenticator that is not new, or a tap in Telegram. */
+export async function needOwner(c: pg.PoolClient, uid: string, s: Send, proof: Proof, enabledAt: Date | null) {
+  // Telegram first: a code would be too old by the time the user is back from Telegram
+  if (!isOldEnough(enabledAt) && !(proof.confirmation && (await useConfirmation(c, uid, proof.confirmation, s.action)))) {
+    throw new TelegramNeeded(s, enabledAt && readyAt(enabledAt));
+  }
+  if (enabledAt) await needCode(c, uid, proof);
+}
+
+/** Did a withdrawal of the last 24 hours have a code of this authenticator? */
+async function withdrewWithCode(c: pg.PoolClient, uid: string, enabledAt: Date): Promise<boolean> {
+  const r = await c.query(`SELECT 1 FROM user_security WHERE uid = $1 AND withdrawal_code_at > greatest(now() - interval '24 hours', $2::timestamptz)`, [uid, enabledAt]);
+  return Boolean(r.rowCount);
+}
+
+/** `pinAlone`: nothing else is asked for this send, so a code may stand in for a forgotten PIN. */
+async function needPin(c: pg.PoolClient, uid: string, proof: Proof, enabledAt: Date | null, pinAlone: boolean) {
+  const pin = await loadPin(c, uid);
+  if (!pin) throw new SecurityError(428, 'Choose a 6-digit PIN first', { need: 'pin_setup', withCode: Boolean(enabledAt) });
+  if (proof.pin?.equals(pin.hash)) return;
+  const codeInstead = pinAlone && isOldEnough(enabledAt);
+  if (codeInstead && proof.code) return useCode(c, uid, proof.code);
+  if (pin.lockedUntil && !codeInstead) throw pinLocked(pin.lockedUntil);
+  throw new SecurityError(428, 'Enter your PIN', { need: 'pin', codeInstead, ...(pin.lockedUntil && { problem: 'locked', until: pin.lockedUntil }) });
 }
 
 const isOldEnough = (enabledAt: Date | null) => Boolean(enabledAt) && readyAt(enabledAt!).getTime() <= Date.now();
@@ -143,9 +178,16 @@ export async function guardSale(c: pg.PoolClient, uid: string, s: Pick<Send, 'as
   if (await isLarge(c, uid, s, prices)) throw refusal;
 }
 
-/** An authenticator asks for its code even where the amount does not matter. */
-export async function guardByCode(c: pg.PoolClient, uid: string, proof: Proof = {}) {
-  if (await totpEnabledAt(c, uid)) await needCode(c, uid, proof);
+/**
+ * Release of a sale that was allowed because it fits in the limit (guardSale). Never asks in Telegram: the buyer has paid
+ * and this seller may have none. The open sale is already in the 24 hour total.
+ */
+export async function guardSmallRelease(c: pg.PoolClient, uid: string, asset: string, prices: UsdPrices, proof: Proof = {}) {
+  await lockSends(c, uid);
+  const enabledAt = await totpEnabledAt(c, uid);
+  const code = Boolean(enabledAt) && (await isLarge(c, uid, { asset, amount: 0n }, prices));
+  await needPin(c, uid, proof, enabledAt, !code);
+  if (code) await needCode(c, uid, proof);
 }
 
 async function needCode(c: pg.PoolClient, uid: string, proof: Proof) {
@@ -153,15 +195,21 @@ async function needCode(c: pg.PoolClient, uid: string, proof: Proof) {
   await useCode(c, uid, proof.code);
 }
 
+/** The code of an authenticator when one is on. */
+export async function guardByCode(c: pg.PoolClient, uid: string, proof: Proof = {}) {
+  if (await totpEnabledAt(c, uid)) await needCode(c, uid, proof);
+}
+
 /** Linking a new wallet: a code when the authenticator is on. Without one, the 24 hour wait of new wallets applies. */
 export async function guardNewWallet(c: pg.PoolClient, uid: string, proof: Proof = {}) {
   await guardByCode(c, uid, proof);
 }
 
-/** Reads what a request brought. A wrong code throws here, and is counted. */
+/** Reads what a request brought. A wrong PIN or code throws here, and is counted. */
 export async function readProof(uid: string, body: unknown, pool: pg.Pool = getPool()): Promise<Proof> {
-  const b = (body || {}) as { sfCode?: unknown; sfConfirmation?: unknown };
+  const b = (body || {}) as { sfPin?: unknown; sfCode?: unknown; sfConfirmation?: unknown };
   return {
+    pin: b.sfPin ? ((await checkPin(uid, b.sfPin, pool)) ?? undefined) : undefined,
     code: b.sfCode ? ((await checkCode(uid, b.sfCode, pool)) ?? undefined) : undefined,
     confirmation: typeof b.sfConfirmation === 'string' ? b.sfConfirmation : undefined,
   };

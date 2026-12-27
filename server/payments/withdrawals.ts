@@ -220,19 +220,6 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
 
       const shownTo = network === 'TON' ? Address.parseRaw(destRaw).toString({ bounceable: false, urlSafe: true }) : destRaw;
       const sum = `${human(amount.toString(), asset.decimals)} ${asset.code}`;
-      await guardSend(
-        c,
-        input.uid,
-        {
-          asset: asset.code,
-          amount,
-          action: `withdrawal:${network}:${asset.code}:${amount}:${destRaw}`,
-          message: `برداشت ${sum} به آدرس (${network})\nWithdrawal of ${sum} to (${network})\n\n${shownTo}`,
-        },
-        prices,
-        input.proof,
-      );
-
       const link = await c.query<{ verified_at: Date }>('SELECT verified_at FROM wallet_links WHERE uid = $1 AND chain = $2 AND address = $3', [
         input.uid,
         network,
@@ -243,6 +230,19 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
         ? walletReadyAt(link.rows[0].verified_at)
         : new Date(Date.now() + UNVERIFIED_DESTINATION_DELAY_HOURS * 3600_000);
       const wait = availableAt.getTime() > Date.now();
+      await guardSend(
+        c,
+        input.uid,
+        {
+          asset: asset.code,
+          amount,
+          action: `withdrawal:${network}:${asset.code}:${amount}:${destRaw}`,
+          message: `برداشت ${sum} به آدرس (${network})\nWithdrawal of ${sum} to (${network})\n\n${shownTo}`,
+          withdrawal: { newWallet: wait },
+        },
+        prices,
+        input.proof,
+      );
       const auto =
         !wait && kyc.result === 'ok' && (await autoApprovable(c, asset.code, amount - fee, amount, asset.auto_approve_max, asset.hot_daily_cap, network));
       const status = wait ? 'pending_delay' : auto ? 'approved' : 'review';

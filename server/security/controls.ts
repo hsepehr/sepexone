@@ -1,6 +1,6 @@
 /**
  * The admin's switch per account: withdrawals and sends closed or open, with a reason, apart from KYC.
- * Also the 24 hour hold after an admin removed a lost authenticator. No other server file is needed here, so
+ * Also the 24 hour hold after a lost authenticator was removed or a forgotten PIN was replaced. No other server file is needed here, so
  * everything that moves money out can ask.
  */
 import type pg from 'pg';
@@ -42,7 +42,7 @@ export async function assertNotBlocked(db: Db, uid: string, make?: (status: numb
   if (!c.blocked && !c.holdUntil) return;
   const msg = c.blocked
     ? `Withdrawals and sends are closed for this account. Reason: ${c.reason}`
-    : `Withdrawals and sends are closed until ${c.holdUntil!.toISOString().slice(0, 16).replace('T', ' ')} UTC, because the authenticator of this account was reset.`;
+    : `Withdrawals and sends are closed until ${c.holdUntil!.toISOString().slice(0, 16).replace('T', ' ')} UTC, because the authenticator or PIN of this account was reset.`;
   const err = make ? make(403, msg) : new SecurityError(403, msg);
   throw Object.assign(err, { info: c.blocked ? { need: 'blocked', reason: c.reason } : { need: 'hold', until: c.holdUntil } });
 }
@@ -64,6 +64,16 @@ export async function inTx<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T
   } finally {
     c.release();
   }
+}
+
+/** Closes this account's sends for a day. Call recallQueued() once it is committed. */
+export async function holdSends(c: pg.PoolClient, uid: string, actor: string): Promise<Date> {
+  const r = await c.query<{ hold_until: Date }>(
+    `INSERT INTO user_security (uid, hold_until, updated_by) VALUES ($1, now() + make_interval(hours => $2), $3)
+     ON CONFLICT (uid) DO UPDATE SET hold_until = EXCLUDED.hold_until, updated_by = $3, updated_at = now() RETURNING hold_until`,
+    [uid, RESET_HOLD_HOURS, actor],
+  );
+  return r.rows[0].hold_until;
 }
 
 export function needReason(value: unknown): string {
