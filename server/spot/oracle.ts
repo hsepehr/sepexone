@@ -439,7 +439,7 @@ const GT_TF: Record<string, [string, number]> = {
   '1m': ['minute', 1], '5m': ['minute', 5], '15m': ['minute', 15], '1h': ['hour', 1], '4h': ['hour', 4], '1d': ['day', 1],
 };
 
-const candleCache = new Map<string, { at: number; data: Candle[]; p?: Promise<Candle[]> }>();
+const candleCache = new Map<string, { at: number; loadedAt: number; data: Candle[]; p?: Promise<Candle[]> }>();
 const poolAddr = new Map<string, { at: number; pool: ReturnType<typeof pickGeckoPool> }>();
 
 const toCandle = (row: unknown[], tMs: boolean): Candle | null => {
@@ -515,23 +515,30 @@ async function coinCandles(a: OracleAsset, interval: string, limit: number): Pro
   throw last instanceof Error ? last : new Error(`No candles for ${a.code}`);
 }
 
-/** load(), cached per asset and interval; the last answer is kept while the source is down. */
+/** Candles up to this old are shown at once while newer ones load, so a slow source never blanks the 24 h figures. */
+const CANDLES_STALE_MS = 10 * 60_000;
+
+/** load(), cached per asset and interval; the last answer is kept while the source is slow or down. */
 async function cachedCandles(key: string, interval: string, load: () => Promise<Candle[]>): Promise<Candle[]> {
   const ttl = interval === '1m' ? 20_000 : 60_000;
   const hit = candleCache.get(key);
-  if (hit?.p) return hit.p;
+  const usable = !!hit?.data.length && Date.now() - hit.loadedAt < CANDLES_STALE_MS;
+  if (hit?.p) return usable ? hit.data : hit.p;
   if (hit && Date.now() - hit.at < ttl) return hit.data;
-  const p = load();
-  candleCache.set(key, { at: hit?.at ?? 0, data: hit?.data ?? [], p });
-  try {
-    const data = await p;
-    candleCache.set(key, { at: Date.now(), data });
-    return data;
-  } catch (err) {
-    candleCache.set(key, { at: Date.now() - ttl + 10_000, data: hit?.data ?? [] }); // retry in 10 s
-    if (hit?.data.length) return hit.data;
-    throw err;
-  }
+  const old = { at: hit?.at ?? 0, loadedAt: hit?.loadedAt ?? 0, data: hit?.data ?? [] };
+  const p = load().then(
+    (data) => {
+      candleCache.set(key, { at: Date.now(), loadedAt: Date.now(), data });
+      return data;
+    },
+    (err) => {
+      candleCache.set(key, { ...old, at: Date.now() - ttl + 10_000 }); // retry in 10 s
+      if (old.data.length) return old.data;
+      throw err;
+    },
+  );
+  candleCache.set(key, { ...old, p });
+  return usable ? old.data : p;
 }
 
 const GRAM: OracleAsset = { code: 'GRAM', chain: 'TON', decimals: 9, contract_address: null };
