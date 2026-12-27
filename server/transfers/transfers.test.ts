@@ -17,8 +17,10 @@ import {
   issueToken,
   listTransfers,
   maskName,
+  MAX_NEW_LOOKUPS,
   previewTransfer,
   readToken,
+  shownProfile,
   TransferError,
   updateSettings,
   type DirectoryUser,
@@ -35,7 +37,9 @@ const SECRET = 's'.repeat(40);
 const USDT = 1_000_000n;
 
 const users = new Map<string, DirectoryUser>();
+const profiles = new Map<string, { name: string; photoUrl: string }>();
 const dir: UserDirectory = {
+  getProfile: async (uid) => profiles.get(uid) || { name: '', photoUrl: '' },
   getUser: async (uid) => users.get(uid) || null,
   getUserByEmail: async (email) => [...users.values()].find((u) => u.email === email) || null,
 };
@@ -106,6 +110,26 @@ describe('helpers', () => {
   });
 });
 
+describe('the recipient shown to the sender', () => {
+  const google = 'https://lh3.googleusercontent.com/a/x=s96-c';
+  test('chosen nickname and photo first, then the sign-in ones', async () => {
+    profiles.set('nick', { name: 'Kabuli Paisa', photoUrl: '/api/avatars/ab' });
+    assert.deepEqual(await shownProfile({ uid: 'nick', displayName: 'Legal Person', photoUrl: google }, dir), { name: 'Kabuli Paisa', photoUrl: '/api/avatars/ab' });
+    assert.deepEqual(await shownProfile({ uid: 'none', displayName: 'Sara Ahmadi', photoUrl: google }, dir), { name: 'Sara Ahmadi', photoUrl: google });
+    const down: UserDirectory = { ...dir, getProfile: async () => Promise.reject(new Error('down')) };
+    assert.equal((await shownProfile({ uid: 'nick', displayName: 'Sara' }, down)).name, 'Sara');
+  });
+  test('no disguised names, foreign photo addresses or email parts', async () => {
+    assert.equal((await shownProfile({ uid: 'none', displayName: 'Ali\u202egnp' }, dir)).name, 'Alignp');
+    for (const photoUrl of ['https://evil.example/t.me/x.png', 'http://t.me/x.png', 'https://evilt.me/x.png', 'javascript:alert(1)'])
+      assert.equal((await shownProfile({ uid: 'none', displayName: 'A', photoUrl }, dir)).photoUrl, '', photoUrl);
+    profiles.set('mail', { name: 'secret.address', photoUrl: '' });
+    const user = { uid: 'mail', email: 'secret.address@example.com' };
+    assert.equal((await shownProfile(user, dir)).name, 'se***s');
+    assert.equal((await shownProfile({ ...user, displayName: 'X' }, dir)).name, 'secret.address', 'a nickname they chose themselves');
+  });
+});
+
 describe('transfers', () => {
   const alice = addUser({ uid: 'alice', displayName: 'Alice Sender', email: 'alice@example.com', emailVerified: true });
   const bob = addUser({ uid: 'bob', displayName: 'Bobby', email: 'bob@example.com', emailVerified: true });
@@ -126,7 +150,8 @@ describe('transfers', () => {
   test('sends by account number: instant, no fee, both histories', async () => {
     const bobNo = await ensureAccountNo(pool, bob);
     const { preview, result } = await send(alice, bobNo, '10.5');
-    assert.equal(preview.recipient.label, 'Bo***y');
+    assert.equal(preview.recipient.name, 'Bobby', 'the sender sees the full name');
+    assert.equal(preview.recipient.accountNo, bobNo);
     assert.equal(preview.fee, '0');
     assert.equal(result.created, true);
     assert.equal(await getBalance(userAccount(alice, 'USDT'), pool), 1000n * USDT - 10_500_000n);
@@ -152,7 +177,7 @@ describe('transfers', () => {
   test('finds recipients by verified email, Telegram id and verified wallet only', async () => {
     await rejects(previewTransfer({ uid: alice, asset: 'USDT', amount: '1', recipient: 'victim@example.com' }, dir, SECRET, pool), /No Sepex account/);
     const p = await previewTransfer({ uid: alice, asset: 'USDT', amount: '1', recipient: '777000111', recipientType: 'telegram' }, dir, SECRET, pool);
-    assert.equal(p.recipient.label, 'Te***m');
+    assert.equal(p.recipient.name, 'Telegram Tom');
     const wallet = new Address(0, crypto.randomBytes(32));
     const friendly = wallet.toString({ bounceable: false, urlSafe: true });
     await rejects(previewTransfer({ uid: alice, asset: 'USDT', amount: '1', recipient: friendly }, dir, SECRET, pool), /No Sepex account/);
@@ -211,5 +236,22 @@ describe('transfers', () => {
     );
     await assert.rejects(pool.query(`UPDATE internal_transfers SET amount = 1`), /append-only/);
     await assert.rejects(pool.query(`DELETE FROM internal_transfers`), /append-only/);
+  });
+
+  test('new recipients are limited per day, earlier ones are not, and no money means no lookup', async () => {
+    await updateSettings({ maxPerDay: 100, assets: [{ asset: 'USDT', enabled: true, dailyCap: '1000' }] }, 'admin', pool);
+    const eve = addUser({ uid: 'eve', displayName: 'Eve' });
+    const bobNo = await ensureAccountNo(pool, bob);
+    const look = (recipient: string) => previewTransfer({ uid: eve, asset: 'USDT', amount: '1', recipient }, dir, SECRET, pool);
+    await rejects(look('nobody@example.com'), /Insufficient balance/);
+    await fund(eve, 'USDT', 10n * USDT);
+    await send(eve, bobNo, '1'); // the first lookup
+    await rejects(look('123'), /Invalid wallet/); // a typing mistake is free
+    await Promise.all(Array.from({ length: MAX_NEW_LOOKUPS - 1 }, () => rejects(look('nobody@example.com'), /No Sepex account/)));
+    await rejects(look('nobody@example.com'), /too many new recipients/);
+    await rejects(look('777000111'), /too many new recipients/);
+    assert.equal((await look(bobNo)).recipient.name, 'Bobby');
+    await pool.query(`UPDATE transfer_lookups SET hour = hour - interval '1 day' WHERE uid = $1`, [eve]);
+    assert.equal((await look('777000111')).recipient.name, 'Telegram Tom');
   });
 });

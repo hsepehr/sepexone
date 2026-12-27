@@ -4,7 +4,7 @@
  *
  * Two steps, so nothing moves by accident:
  *   1. preview  -> finds the recipient, checks limits and balance, returns a short-lived signed
- *                  confirmation token plus the recipient's masked name for the user to check.
+ *                  confirmation token plus the recipient's name and photo for the user to check.
  *   2. confirm  -> verifies the token and posts ONE balanced ledger transaction
  *                  (sender available -> recipient available) together with the transfer row.
  * The confirmation token's nonce is the ledger idempotency key, so a double click or a retried
@@ -19,10 +19,13 @@ import { parseAmount } from '../payments/withdrawals.ts';
 import { assertCanSendOut } from '../kyc/kyc.ts';
 import { human } from '../payments/hotWallet.ts';
 import { SecurityError } from '../security/controls.ts';
+import { NAME_MAX, plainName, type PublicProfile } from '../profile/profile.ts';
 import { guardSend, loadSendPrices, type Proof } from '../security/guard.ts';
 
 export const CONFIRM_TTL_MS = 5 * 60 * 1000;
 export const NOTE_MAX = 140;
+/** New people one sender may look up in 24 hours, found or not. Earlier recipients do not count. */
+export const MAX_NEW_LOOKUPS = 60;
 
 export type RecipientType = 'account' | 'email' | 'telegram' | 'wallet';
 const RECIPIENT_TYPES: RecipientType[] = ['account', 'email', 'telegram', 'wallet'];
@@ -45,12 +48,16 @@ export interface DirectoryUser {
   email?: string | null;
   emailVerified?: boolean;
   disabled?: boolean;
+  /** The Telegram or Google photo. */
+  photoUrl?: string | null;
 }
 export interface UserDirectory {
   getUser(uid: string): Promise<DirectoryUser | null>;
   getUserByEmail(email: string): Promise<DirectoryUser | null>;
   /** The account a Telegram id was linked to (e.g. a Google account), or null when it is not linked. */
   linkedTelegramUid?(telegramId: string): Promise<string | null>;
+  /** The nickname and photo the user chose on Sepex. */
+  getProfile?(uid: string): Promise<PublicProfile>;
 }
 
 type Db = pg.Pool | pg.PoolClient;
@@ -113,7 +120,7 @@ export async function loadSettings(db: Db): Promise<{ global: GlobalSettings; as
 /* Recipients                                                          */
 /* ------------------------------------------------------------------ */
 
-/** "Mursal" -> "Mu***l"; never reveals a full name or email to the sender. */
+/** "Mursal" -> "Mu***l"; for the history, project payouts and the partner API. */
 export function maskName(name: string): string {
   const s = Array.from(name.trim());
   if (s.length === 0) return '***';
@@ -126,7 +133,33 @@ export function labelOf(u: DirectoryUser): string {
   return maskName(name || 'User');
 }
 
+/** Users can set their sign-in photo to any address, and loading it tells that server who looks. Only the real sources pass. */
+function signInPhoto(url: string | null | undefined): string {
+  try {
+    const u = new URL(url || '');
+    return u.protocol === 'https:' && /(^|\.)(googleusercontent\.com|t\.me|telegram\.org|telesco\.pe)$/.test(u.hostname) ? u.href : '';
+  } catch {
+    return '';
+  }
+}
+
+/** The name and photo the user goes by on Sepex, in full, so a sender can recognise them. Never the legal name. */
+export async function shownProfile(u: DirectoryUser, dir: UserDirectory): Promise<PublicProfile> {
+  // Without the profile the sign-in name and photo still identify the person.
+  const chosen = await dir.getProfile?.(u.uid).catch((err: Error) => {
+    console.warn('[transfers] profile lookup failed:', err.message);
+    return null;
+  });
+  const signInName = plainName(u.displayName);
+  let nickname = plainName(chosen?.name);
+  // An account without any name is saved under the first part of its email, which is not ours to reveal.
+  if (!signInName && nickname === (u.email || '').split('@')[0]) nickname = '';
+  const name = Array.from(nickname || signInName).slice(0, NAME_MAX).join('');
+  return { name: name || labelOf(u), photoUrl: chosen?.photoUrl || signInPhoto(u.photoUrl) };
+}
+
 export interface ResolvedRecipient {
+  user: DirectoryUser;
   uid: string;
   via: RecipientType;
   label: string;
@@ -182,7 +215,35 @@ export async function resolveRecipient(db: Db, dir: UserDirectory, rawType: unkn
   const user = await dir.getUser(uid);
   if (!user) throw new TransferError(404, 'No Sepex account was found for this recipient', 'account_not_found');
   if (user.disabled) throw new TransferError(400, 'This account cannot receive transfers', 'account_disabled');
-  return { uid, via: type, label: labelOf(user), accountNo: await ensureAccountNo(db, uid) };
+  return { user, uid, via: type, label: labelOf(user), accountNo: await ensureAccountNo(db, uid) };
+}
+
+async function countNewLookup(db: Db, uid: string): Promise<void> {
+  await db.query(`DELETE FROM transfer_lookups WHERE uid = $1 AND hour <= now() - interval '24 hours'`, [uid]);
+  await db.query(
+    `INSERT INTO transfer_lookups AS l (uid, hour, n) VALUES ($1, date_trunc('hour', now()), 1)
+     ON CONFLICT (uid, hour) DO UPDATE SET n = l.n + 1`,
+    [uid],
+  );
+  // Counted before it is checked, so requests sent at the same moment cannot slip past the limit.
+  const r = await db.query<{ n: number }>('SELECT sum(n)::int AS n FROM transfer_lookups WHERE uid = $1', [uid]);
+  if (r.rows[0].n > MAX_NEW_LOOKUPS) throw new TransferError(429, 'You looked up too many new recipients today. Please try again tomorrow.');
+}
+
+/** resolveRecipient for a person at the form: every miss and every new person counts against the daily limit. */
+async function lookUpRecipient(db: Db, dir: UserDirectory, from: string, type: unknown, value: unknown): Promise<ResolvedRecipient> {
+  let to: ResolvedRecipient;
+  try {
+    to = await resolveRecipient(db, dir, type, value);
+  } catch (err) {
+    // A typing mistake (wrong format) reveals nothing and is free.
+    if (err instanceof TransferError && err.code) await countNewLookup(db, from);
+    throw err;
+  }
+  if (to.uid === from) throw new TransferError(400, 'You cannot transfer to your own account');
+  const known = await db.query('SELECT 1 FROM internal_transfers WHERE from_uid = $1 AND to_uid = $2 LIMIT 1', [from, to.uid]);
+  if (!known.rowCount) await countNewLookup(db, from);
+  return to;
 }
 
 /* ------------------------------------------------------------------ */
@@ -269,7 +330,7 @@ export interface Preview {
   amount: string; // smallest units
   decimals: number;
   fee: '0';
-  recipient: { label: string; accountNo: string; via: RecipientType };
+  recipient: { name: string; photoUrl: string; accountNo: string; via: RecipientType };
   confirmToken: string;
   expiresAt: number;
 }
@@ -287,17 +348,18 @@ export async function previewTransfer(input: PreviewInput, dir: UserDirectory, s
   const note = String(input.note ?? '').trim();
   if (note.length > NOTE_MAX) throw new TransferError(400, `Note is longer than ${NOTE_MAX} characters`);
   await checkLimits(pool, input.uid, assetCode, amount);
-  const to = await resolveRecipient(pool, dir, input.recipientType, input.recipient);
-  if (to.uid === input.uid) throw new TransferError(400, 'You cannot transfer to your own account');
+  // Before the lookup, so an account without money learns nothing about other users.
   const balance = await getBalance(userAccount(input.uid, assetCode), pool);
   if (balance < amount) throw new TransferError(400, 'Insufficient balance');
+  const to = await lookUpRecipient(pool, dir, input.uid, input.recipientType, input.recipient);
+  const shown = await shownProfile(to.user, dir);
   const { token, expiresAt } = issueToken(secret, { from: input.uid, to: to.uid, via: to.via, asset: assetCode, amount: amount.toString(), note });
   return {
     asset: assetCode,
     amount: amount.toString(),
     decimals,
     fee: '0',
-    recipient: { label: to.label, accountNo: to.accountNo, via: to.via },
+    recipient: { ...shown, accountNo: to.accountNo, via: to.via },
     confirmToken: token,
     expiresAt,
   };
@@ -346,7 +408,7 @@ export async function confirmTransfer(
   if (!fromUser || fromUser.disabled) throw new TransferError(403, 'This account cannot send transfers');
   if (!toUser || toUser.disabled) throw new TransferError(400, 'This account cannot receive transfers');
 
-  const prices = await loadSendPrices(pool, uid, p.asset);
+  const [prices, shown] = await Promise.all([loadSendPrices(pool, uid, p.asset), shownProfile(toUser, dir)]);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -363,7 +425,7 @@ export async function confirmTransfer(
         asset: p.asset,
         amount,
         action: `transfer:${p.nonce}`,
-        message: `انتقال ${sum} به ${labelOf(toUser)}، حساب ${toNo}\nTransfer of ${sum} to ${labelOf(toUser)}, account ${toNo}`,
+        message: `انتقال ${sum} به ${shown.name}، حساب ${toNo}\nTransfer of ${sum} to ${shown.name}, account ${toNo}`,
       },
       prices,
       proof,

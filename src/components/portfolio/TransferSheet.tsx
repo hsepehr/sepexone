@@ -3,6 +3,7 @@ import { ArrowLeftRight, Check, Copy, ShieldCheck } from 'lucide-react';
 import { authedPost } from '../../firebase';
 import { securePost } from '../security/SecondFactor';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
+import { Avatar } from '../account/AccountBits';
 import { Notice, PrimaryButton, Segmented, Sheet } from './Sheet';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
 import { loadReturns, ReturnForm, type ReturnInfo } from './ReturnForm';
@@ -14,7 +15,7 @@ interface Preview {
   amount: string;
   decimals: number;
   fee: string;
-  recipient: { label: string; accountNo: string; via: RecipientType };
+  recipient: { name: string; photoUrl: string; accountNo: string; via: RecipientType };
   confirmToken: string;
   expiresAt: number;
 }
@@ -147,7 +148,7 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
       if (!r.ok || !r.data.transfer) throw new Error(r.data.error || 'Transfer failed');
       setMsg({
         kind: 'ok',
-        text: L('{0} {1} به {2} رسید.', '{0} {1} arrived at {2}.', formatUnits(preview.amount, preview.decimals), preview.asset, preview.recipient.label),
+        text: L('{0} {1} به {2} رسید.', '{0} {1} arrived at {2}.', formatUnits(preview.amount, preview.decimals), preview.asset, preview.recipient.name),
       });
       setPreview(null);
       setAmount('');
@@ -287,7 +288,10 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
           <div className="space-y-4">
             <div className="text-center py-3">
               <div className="text-xs text-slate-400">{L('ارسال به', 'Sending to')}</div>
-              <div className="mt-1 text-lg font-bold text-white">{preview.recipient.label}</div>
+              <Avatar name={preview.recipient.name} src={preview.recipient.photoUrl} size={80} className="mx-auto mt-3 ring-2 ring-violet-500/40" />
+              <div className="mt-3 text-lg font-bold text-white break-words">
+                <bdi>{preview.recipient.name}</bdi>
+              </div>
               <div className="text-xs text-slate-500 font-mono-num" dir="ltr">
                 #{preview.recipient.accountNo}
               </div>
