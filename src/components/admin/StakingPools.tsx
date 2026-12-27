@@ -1,13 +1,18 @@
 import React, { useState } from 'react';
 import { authedPost } from '../../firebase';
 import { formatUnits, toInput } from '../../lib/units';
-import { Badge, Btn, Card, Empty, ErrorText, Field, Input, Notice, Num, Select, useL } from '../../p2p/ui';
+import { Badge, Btn, Card, Empty, ErrorText, Field, Input, Modal, Notice, Num, Select, useL } from '../../p2p/ui';
 import { TokenIcon } from '../swap/TokenIcon';
 import { useAssetMeta } from '../portfolio/assetMeta';
-import type { StakingPoolView } from '../staking/types';
+import type { StakingPlanView, StakingPoolView } from '../staking/types';
 import { Amount, RefreshBtn, useLoad } from './ui';
 
+interface AdminPlan extends StakingPlanView {
+  /** stakes that run on it now */
+  running: number;
+}
 interface AdminPool extends StakingPoolView {
+  plans: AdminPlan[];
   rewardsPool: string;
   adminBalance: string;
   owed: string;
@@ -127,6 +132,8 @@ function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean
   const [daily, setDaily] = useState(toInput(BigInt(pool.dailyReward), dec));
   const [amount, setAmount] = useState('');
   const [plan, setPlan] = useState({ label: '', lockDays: '30', multiplier: '1', minStake: '0' });
+  const [editing, setEditing] = useState<AdminPlan | null>(null);
+  const [deleting, setDeleting] = useState<AdminPlan | null>(null);
   const reward = BigInt(pool.dailyReward);
   const spare = BigInt(pool.rewardsPool) - BigInt(pool.owed);
   const days = reward > 0n && spare > 0n ? Number(spare / reward) : 0;
@@ -203,10 +210,16 @@ function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean
                   <span>{p.lockDays ? L(`${p.lockDays} days`, `${p.lockDays} روز`) : L('no lock', 'بدون قفل')}</span>
                   <Num className="text-emerald-400">×{p.multiplier}</Num>
                   <span>{L('min', 'حداقل')} <Num>{formatUnits(p.minStake, dec)}</Num></span>
+                  {p.running > 0 && <span>{L(`${p.running} running`, `${p.running} سپرده فعال`)}</span>}
+                  {!p.active && <Badge>{L('closed', 'بسته')}</Badge>}
                 </div>
+                <div className="flex flex-wrap gap-1.5">
+                <Btn kind="ghost" busy={saving} className="!px-3 !py-1.5 !text-xs" onClick={() => setEditing(p)}>{L('Edit', 'ویرایش')}</Btn>
                 <Btn kind="ghost" busy={saving} className="!px-3 !py-1.5 !text-xs" onClick={() => void save('plans', { id: p.id, active: !p.active }, L('Plan updated.', 'پلن به‌روز شد.'))}>
                   {p.active ? L('Close plan', 'بستن پلن') : L('Open plan', 'باز کردن پلن')}
                 </Btn>
+                <Btn kind="ghost" busy={saving} className="!px-3 !py-1.5 !text-xs !text-rose-300" onClick={() => setDeleting(p)}>{L('Delete', 'حذف')}</Btn>
+                </div>
               </div>
             ))}
           </div>
@@ -218,15 +231,65 @@ function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean
             void save('plans', { asset: pool.asset, ...plan }, L('Plan added.', 'پلن اضافه شد.')).then((ok) => ok && setPlan({ ...plan, label: '' }));
           }}
         >
-          <Field label={L('Name', 'نام')}><Input required maxLength={64} value={plan.label} placeholder="90 Days" onChange={(e) => setPlan({ ...plan, label: e.target.value })} /></Field>
-          <Field label={L('Lock days (0 = none)', 'روزهای قفل (۰ = بدون قفل)')}><Input required dir="ltr" type="number" min="0" max="3650" value={plan.lockDays} onChange={(e) => setPlan({ ...plan, lockDays: e.target.value })} /></Field>
-          <Field label={L('Reward multiplier', 'ضریب سود')}><Input required dir="ltr" type="number" step="0.1" min="0.1" max="10" value={plan.multiplier} onChange={(e) => setPlan({ ...plan, multiplier: e.target.value })} /></Field>
-          <Field label={L('Minimum stake', 'حداقل استیک')}><Input required dir="ltr" inputMode="decimal" value={plan.minStake} onChange={(e) => setPlan({ ...plan, minStake: e.target.value })} /></Field>
+          <PlanFields value={plan} onChange={setPlan} />
           <Btn type="submit" busy={saving}>{L('Add plan', 'افزودن پلن')}</Btn>
         </form>
-        <p className="text-xs text-slate-500">{L('Closing a plan does not change stakes that already run.', 'بستن پلن سپرده‌های فعلی را تغییر نمی‌دهد.')}</p>
+        <p className="text-xs text-slate-500">{L('Editing, closing or deleting a plan does not change stakes that already run.', 'ویرایش، بستن یا حذف پلن، سپرده‌های فعلی را تغییر نمی‌دهد.')}</p>
       </Card>
+      {editing && <EditPlan plan={editing} asset={pool.asset} decimals={dec} saving={saving} save={save} onClose={() => setEditing(null)} />}
+      {deleting && (
+        <Modal title={L('Delete this plan?', 'این پلن حذف شود؟')} onClose={() => setDeleting(null)}>
+          <p className="text-sm leading-7 text-slate-300">
+            <bdi className="font-bold text-white">{deleting.label}</bdi>{' '}
+            {deleting.running > 0
+              ? L(`goes away for new stakes. ${deleting.running} running stakes keep their terms to the end.`, `برای استیک جدید حذف می‌شود. ${deleting.running} سپرده فعال آن با همان شرایط تا پایان ادامه پیدا می‌کند.`)
+              : L('goes away. No stake runs on it.', 'حذف می‌شود. هیچ سپرده فعالی روی آن نیست.')}
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Btn kind="ghost" onClick={() => setDeleting(null)}>{L('Cancel', 'انصراف')}</Btn>
+            <Btn kind="danger" busy={saving} onClick={() => void save('plans/delete', { id: deleting.id }, L('Plan deleted.', 'پلن حذف شد.')).then(() => setDeleting(null))}>{L('Delete plan', 'حذف پلن')}</Btn>
+          </div>
+        </Modal>
+      )}
     </>
+  );
+}
+
+type PlanForm = { label: string; lockDays: string; multiplier: string; minStake: string };
+function PlanFields({ value, onChange }: { value: PlanForm; onChange: (v: PlanForm) => void }) {
+  const { L } = useL();
+  const set = (k: keyof PlanForm) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [k]: e.target.value });
+  return (
+    <>
+      <Field label={L('Name', 'نام')}><Input required dir="auto" maxLength={64} value={value.label} placeholder="90 Days" onChange={set('label')} /></Field>
+      <Field label={L('Lock days (0 = none)', 'روزهای قفل (۰ = بدون قفل)')}><Input required dir="ltr" type="number" min="0" max="3650" value={value.lockDays} onChange={set('lockDays')} /></Field>
+      <Field label={L('Reward multiplier', 'ضریب سود')}><Input required dir="ltr" type="number" step="any" min="0.1" max="10" value={value.multiplier} onChange={set('multiplier')} /></Field>
+      <Field label={L('Minimum stake', 'حداقل استیک')}><Input required dir="ltr" inputMode="decimal" value={value.minStake} onChange={set('minStake')} /></Field>
+    </>
+  );
+}
+
+function EditPlan({ plan, asset, decimals, saving, save, onClose }: { plan: AdminPlan; asset: string; decimals: number; saving: boolean; save: Save; onClose: () => void }) {
+  const { L } = useL();
+  const [form, setForm] = useState<PlanForm>({ label: plan.label, lockDays: String(plan.lockDays), multiplier: String(plan.multiplier), minStake: toInput(BigInt(plan.minStake), decimals) });
+  return (
+    <Modal title={L(`Edit plan (${asset})`, `ویرایش پلن (${asset})`)} onClose={onClose}>
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          // the result shows on the page behind, also when it was refused
+          void save('plans', { id: plan.id, ...form }, L('Plan saved. It counts for new stakes.', 'پلن ذخیره شد و برای استیک‌های جدید حساب می‌شود.')).then(onClose);
+        }}
+      >
+        <PlanFields value={form} onChange={setForm} />
+        {plan.running > 0 && <Notice tone="blue">{L(`${plan.running} running stakes keep the terms they started with.`, `${plan.running} سپرده فعال با همان شرایط اول خود ادامه پیدا می‌کند.`)}</Notice>}
+        <div className="flex justify-end gap-2">
+          <Btn type="button" kind="ghost" onClick={onClose}>{L('Cancel', 'انصراف')}</Btn>
+          <Btn type="submit" busy={saving}>{L('Save', 'ذخیره')}</Btn>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
