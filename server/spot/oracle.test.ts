@@ -374,6 +374,8 @@ describe('a jetton priced from its STON.fi GRAM pool', () => {
   let paisa = '';
   let pools: unknown[] = [];
   let gramUsd = 0.8;
+  let poolsDown = false;
+  let chartHangs = false;
   const nowSec = () => Math.floor(Date.now() / 1000);
   const HOUR = 3600;
   const thisHour = () => Math.floor(nowSec() / HOUR) * HOUR;
@@ -390,7 +392,8 @@ describe('a jetton priced from its STON.fi GRAM pool', () => {
     const get = (async (input: string | URL | Request) => {
       const u = new URL(String(input instanceof Request ? input.url : input));
       const ok = (d: unknown) => new Response(JSON.stringify(d), { status: 200 });
-      if (u.host === 'api.ston.fi' && u.pathname.startsWith('/v1/pools/by_market/')) return ok({ pool_list: pools });
+      if (chartHangs && u.host === 'api.geckoterminal.com') return new Promise<Response>(() => {});
+      if (u.host === 'api.ston.fi' && u.pathname.startsWith('/v1/pools/by_market/')) return poolsDown ? new Response('x', { status: 503 }) : ok({ pool_list: pools });
       if (u.host === 'api.ston.fi') return ok({ asset: u.pathname.endsWith(NATIVE) ? { dex_usd_price: String(gramUsd) } : {} });
       if (u.pathname.endsWith('/klines')) {
         const n = Number(u.searchParams.get('limit'));
@@ -446,6 +449,30 @@ describe('a jetton priced from its STON.fi GRAM pool', () => {
     assert.ok(Math.abs(c[0].o - 0.00025) < 1e-12, `open ${c[0].o}`); // GRAM was 1.0
     assert.ok(Math.abs(c[c.length - 1].o - 0.0002) < 1e-12);
     assert.equal(c[c.length - 1].c, 0.0002);
+  });
+
+  test('one missed answer from STON.fi keeps the last pool price', async () => {
+    pools = [pool(70, 280_000)];
+    await price(M);
+    poolsDown = true;
+    clearPriceCache(true);
+    gramUsd = 0.84;
+    const p = await livePrice(M, db, { wait: true });
+    poolsDown = false;
+    gramUsd = 0.8;
+    assert.equal(p?.price, 210n);
+  });
+
+  test('a slow chart source: the candles already loaded are shown meanwhile', async (t) => {
+    pools = [pool(70, 280_000)];
+    await price(M);
+    const first = await marketCandles(M, '1h', 25, db);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 2 * 60_000 });
+    chartHangs = true;
+    const again = await Promise.race([marketCandles(M, '1h', 25, db), new Promise<null>((r) => setTimeout(() => r(null), 2000))]);
+    chartHangs = false;
+    assert.equal(again?.source, 'market');
+    assert.ok(again!.candles.length >= first!.candles.length - 1);
   });
 });
 

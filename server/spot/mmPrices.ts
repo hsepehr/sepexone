@@ -57,7 +57,7 @@ async function tonUsd(): Promise<number> {
  * Price of one whole token in GRAM: the reserves of its deepest STON.fi pool against GRAM (the middle price, before
  * any swap fee). Only plain x*y=k pools, where the reserves are the price; null when there is none.
  */
-async function gramPoolPrice(address: string, decimals: number): Promise<number | null> {
+async function readGramPool(address: string, decimals: number): Promise<number | null> {
   const d = (await getJson(`${STONFI}/pools/by_market/${encodeURIComponent(address)}/${TON_NATIVE}`)) as {
     pool_list?: Array<{
       token0_address?: string;
@@ -80,6 +80,23 @@ async function gramPoolPrice(address: string, decimals: number): Promise<number 
   return best ? best.gram / best.token : null;
 }
 
+/** A pool price this recent is kept when STON.fi misses an answer: the fallback is net of the pool fee, so switching
+ *  to it and back would move the price by that fee for no reason. */
+const POOL_KEEP_MS = 60_000;
+const lastPool = new Map<string, { at: number; inGram: number }>();
+
+async function gramPoolPrice(address: string, decimals: number): Promise<number | null> {
+  try {
+    const inGram = await readGramPool(address, decimals);
+    if (inGram) lastPool.set(address, { at: Date.now(), inGram });
+    else lastPool.delete(address);
+    return inGram;
+  } catch {
+    const last = lastPool.get(address);
+    return last && Date.now() - last.at < POOL_KEEP_MS ? last.inGram : null;
+  }
+}
+
 /** USD price of one whole token. Throws when no source has one. */
 export async function usdPrice(a: PriceAsset): Promise<number> {
   return (await tonPrice(a)).usd;
@@ -97,7 +114,7 @@ export async function tonPrice(a: PriceAsset): Promise<TonPrice> {
   } else {
     usd = await stonfiUsd(key).catch(() => null);
     if (!usd) {
-      inGram = await gramPoolPrice(key, a.decimals).catch(() => null);
+      inGram = await gramPoolPrice(key, a.decimals);
       if (!inGram) {
         const { spotPriceInTon } = await import('../swap/tonStonfi.ts');
         inGram = await spotPriceInTon(key, a.decimals);
@@ -129,6 +146,7 @@ export async function stonfiPrice(base: PriceAsset, quote: PriceAsset, priceDeci
   return p;
 }
 
-export function clearPriceCache() {
+export function clearPriceCache(keepPools = false) {
   cache.clear();
+  if (!keepPools) lastPool.clear();
 }
