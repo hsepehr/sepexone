@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { authedPost } from '../../firebase';
+import { messagesChanged } from '../../lib/messagesChanged';
 import { Notice, PrimaryButton } from '../portfolio/Sheet';
 import { CodeInput, isBackupCode, isCode } from './CodeInput';
 import { securePost, type Need } from './securePost';
@@ -27,7 +28,10 @@ export function PinForm({ mode, withCode = false, explain, onDone }: { mode: Pin
         mode === 'reset'
           ? await securePost('/api/security/pin/reset', { pin })
           : await authedPost(mode === 'change' ? '/api/security/pin/change' : '/api/security/pin', mode === 'change' ? { current, pin } : { pin, sfCode: withCode ? code : undefined });
-      if (r.ok) return onDone(pin);
+      if (r.ok) {
+        messagesChanged();
+        return onDone(pin);
+      }
       const n = r.data as Need;
       // securePost has already put its answers into words
       setError((mode !== 'reset' && n.need && explain(n)) || n.error || L('انجام نشد. دوباره امتحان کنید.', 'That did not work. Please try again.'));

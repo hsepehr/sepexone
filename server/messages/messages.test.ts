@@ -10,7 +10,7 @@ import pg from 'pg';
 import { handleUpdate, type TgUpdate } from '../kyc/bot.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import type { Tg } from '../telegram/api.ts';
-import { cleanMessage, createMessage, listMessages, markRead, moveMessages, myMessages, sendBatch, withdrawMessage } from './messages.ts';
+import { addAlertMessage, cleanMessage, createMessage, listMessages, markRead, moveMessages, myMessages, sendBatch, withdrawMessage } from './messages.ts';
 import { setSupportChat, supportChat } from './support.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -199,6 +199,18 @@ describe('admin messages', () => {
     assert.equal(to('600002').length, 0);
     assert.equal((await one(id)).targets.waiting, 0);
     await assert.rejects(make('d', [], { inApp: false }), /No Telegram account/);
+  });
+
+  test('a security alert shows behind the bell of that user only, and not in the admin list', async () => {
+    const before = (await listMessages({}, pool)).messages[0].id;
+    await addAlertMessage('sec', { id: 'wallet_new', vars: ['TON', 'UQab…cdef'], text: 'متن\n\nText' }, pool);
+    const [m] = await myMessages('sec', pool);
+    assert.deepEqual([m.alert, m.vars, m.read], ['wallet_new', ['TON', 'UQab…cdef'], false]);
+    assert.equal((await myMessages('other', pool)).some((x) => x.id === m.id), false);
+    assert.equal((await listMessages({}, pool)).messages[0].id, before);
+    await assert.rejects(withdrawMessage(m.id, 'boss', pool), /already removed/);
+    await markRead('sec', m.id, pool);
+    assert.equal((await myMessages('sec', pool))[0].read, true);
   });
 
   test('the list has pages', async () => {

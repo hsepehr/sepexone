@@ -1,8 +1,10 @@
-/** Messages from the Sepex team, behind a bell in the header. Shown to signed-in people. */
+/** Messages from the Sepex team and security alerts of the account, behind a bell in the header. Shown to signed-in people. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, BellRing } from 'lucide-react';
 import { auth, authedGet, authedPost } from '../firebase';
 import { useAutoRefresh } from '../lib/autoRefresh';
+import { onMessagesChanged } from '../lib/messagesChanged';
+import { alertText } from './security/alertText';
 import { dateLocale, textDir, tr } from '../i18n';
 
 interface Message {
@@ -10,6 +12,8 @@ interface Message {
   title: string;
   body: string;
   createdAt: string;
+  alert?: string | null;
+  vars?: string[] | null;
   read: boolean;
 }
 
@@ -51,6 +55,7 @@ export function MessagesBell({ className = '' }: { className?: string }) {
     setOpen(false);
     if (uid) void load();
   }, [uid, load]);
+  useEffect(() => onMessagesChanged(() => void load()), [load]);
   useAutoRefresh(load, EVERY_MS, { enabled: Boolean(uid) && !open });
 
   useEffect(() => {
@@ -106,7 +111,7 @@ export function MessagesBell({ className = '' }: { className?: string }) {
           <h2 className="border-b border-slate-800 px-4 py-3 text-sm font-semibold text-white">{tr('پیام‌های Sepex', 'Messages from Sepex')}</h2>
           <div className="max-h-[60vh] overflow-y-auto">
             {!messages.length && <p className="px-4 py-8 text-center text-sm text-slate-400">{tr('هنوز پیامی نیست', 'No messages yet')}</p>}
-            {messages.map((m) => (
+            {messages.map((m) => ({ ...m, ...(m.alert && alertText(m.alert, m.vars ?? [])) })).map((m) => (
               <article key={m.id} className={`border-b border-slate-800 px-4 py-3 last:border-b-0 ${m.read ? '' : 'bg-emerald-500/5'}`}>
                 <div className="flex items-start gap-2">
                   {!m.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}

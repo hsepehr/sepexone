@@ -1031,5 +1031,18 @@
  "You signed in to another account. Sign in to the same account as before.": "سجّلت الدخول إلى حساب آخر. ادخل إلى الحساب نفسه كما في السابق.",
  "New PIN": "رمز PIN جديد",
  "After you set a new PIN, withdrawals and sends stay closed for 24 hours. If someone else did this, it gives you time to stop them.": "بعد تعيين رمز PIN جديد، يبقى السحب والإرسال مغلقين لمدة 24 ساعة. إن فعل ذلك شخص آخر، فلديك وقت لإيقافه.",
- "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. سجّل الدخول إلى هذا الحساب مجددًا. 2. أدخل رمز PIN جديدًا. 3. أكّد عبر تطبيق المصادقة أو في تيليجرام."
+ "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. سجّل الدخول إلى هذا الحساب مجددًا. 2. أدخل رمز PIN جديدًا. 3. أكّد عبر تطبيق المصادقة أو في تيليجرام.",
+ "If this was not you, contact support now.": "إن لم تكن أنت من فعل ذلك، فراسل الدعم الآن.",
+ "Withdrawals and sends are closed for 24 hours.": "السحب والإرسال مغلقان لمدة 24 ساعة.",
+ "PIN created": "تم إنشاء رمز PIN",
+ "PIN changed": "تم تغيير رمز PIN",
+ "Forgotten PIN replaced": "تم استبدال رمز PIN المنسي",
+ "Support removed your PIN": "أزال الدعم رمز PIN الخاص بك",
+ "Authenticator turned on": "تم تفعيل تطبيق المصادقة",
+ "Authenticator turned off": "تم إيقاف تطبيق المصادقة",
+ "Support removed your authenticator": "أزال الدعم تطبيق المصادقة الخاص بك",
+ "New wallet linked": "تم ربط محفظة جديدة",
+ "Wallet {1} ({0}) was linked to your account. Withdrawals to it wait 24 hours. If this was not you, unlink it in your profile.": "تم ربط المحفظة {1} ({0}) بحسابك. السحب إليها ينتظر 24 ساعة. إن لم تكن أنت، فألغِ ربطها من ملفك الشخصي.",
+ "Withdrawal waiting": "السحب قيد الانتظار",
+ "The withdrawal of {0} {1} to {2} is not paid before {3}. If this was not you, cancel it in your wallet.": "لن يُدفع سحب {0} {1} إلى {2} قبل {3}. إن لم تكن أنت، فألغِه من محفظتك."
 }

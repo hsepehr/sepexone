@@ -1031,5 +1031,18 @@
  "You signed in to another account. Sign in to the same account as before.": "آپ کسی اور اکاؤنٹ میں سائن اِن ہوئے۔ پہلے والے اکاؤنٹ میں ہی سائن اِن کریں۔",
  "New PIN": "نیا پن",
  "After you set a new PIN, withdrawals and sends stay closed for 24 hours. If someone else did this, it gives you time to stop them.": "نیا پن بنانے کے بعد رقم نکالنا اور بھیجنا 24 گھنٹے بند رہتا ہے۔ اگر یہ کسی اور نے کیا ہو تو آپ کے پاس اسے روکنے کا وقت ہے۔",
- "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. اسی اکاؤنٹ میں دوبارہ سائن اِن کریں۔ 2. نیا پن لکھیں۔ 3. اپنی Authenticator ایپ یا Telegram میں تصدیق کریں۔"
+ "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. اسی اکاؤنٹ میں دوبارہ سائن اِن کریں۔ 2. نیا پن لکھیں۔ 3. اپنی Authenticator ایپ یا Telegram میں تصدیق کریں۔",
+ "If this was not you, contact support now.": "اگر یہ آپ نے نہیں کیا تو ابھی سپورٹ سے رابطہ کریں۔",
+ "Withdrawals and sends are closed for 24 hours.": "رقم نکالنا اور بھیجنا 24 گھنٹے کے لیے بند ہے۔",
+ "PIN created": "پن بنایا گیا",
+ "PIN changed": "پن بدل گیا",
+ "Forgotten PIN replaced": "بھولا ہوا پن بدل دیا گیا",
+ "Support removed your PIN": "سپورٹ نے آپ کا پن ہٹا دیا",
+ "Authenticator turned on": "Authenticator آن ہوا",
+ "Authenticator turned off": "Authenticator آف ہوا",
+ "Support removed your authenticator": "سپورٹ نے آپ کا Authenticator ہٹا دیا",
+ "New wallet linked": "نیا والیٹ منسلک ہوا",
+ "Wallet {1} ({0}) was linked to your account. Withdrawals to it wait 24 hours. If this was not you, unlink it in your profile.": "والیٹ {1} ({0}) آپ کے اکاؤنٹ سے منسلک ہوا۔ اس میں رقم نکالنے کے لیے 24 گھنٹے انتظار ہے۔ اگر یہ آپ نے نہیں کیا تو اسے اپنے پروفائل میں ہٹا دیں۔",
+ "Withdrawal waiting": "رقم نکالنے کی درخواست انتظار میں ہے",
+ "The withdrawal of {0} {1} to {2} is not paid before {3}. If this was not you, cancel it in your wallet.": "{2} کو {0} {1} کی رقم {3} سے پہلے ادا نہیں ہوگی۔ اگر یہ آپ نے نہیں کیا تو اسے اپنے والیٹ میں منسوخ کریں۔"
 }

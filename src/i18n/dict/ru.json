@@ -1031,5 +1031,18 @@
  "You signed in to another account. Sign in to the same account as before.": "Вы вошли в другой аккаунт. Войдите в тот же аккаунт, что и раньше.",
  "New PIN": "Новый PIN-код",
  "After you set a new PIN, withdrawals and sends stay closed for 24 hours. If someone else did this, it gives you time to stop them.": "После смены PIN-кода вывод и отправка закрыты на 24 часа. Если это сделал кто-то другой, у вас будет время его остановить.",
- "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Снова войдите в этот аккаунт. 2. Введите новый PIN-код. 3. Подтвердите в приложении-аутентификаторе или в Telegram."
+ "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Снова войдите в этот аккаунт. 2. Введите новый PIN-код. 3. Подтвердите в приложении-аутентификаторе или в Telegram.",
+ "If this was not you, contact support now.": "Если это были не вы, сразу напишите в поддержку.",
+ "Withdrawals and sends are closed for 24 hours.": "Вывод и отправка закрыты на 24 часа.",
+ "PIN created": "PIN-код создан",
+ "PIN changed": "PIN-код изменён",
+ "Forgotten PIN replaced": "Забытый PIN-код заменён",
+ "Support removed your PIN": "Поддержка удалила ваш PIN-код",
+ "Authenticator turned on": "Аутентификатор включён",
+ "Authenticator turned off": "Аутентификатор выключен",
+ "Support removed your authenticator": "Поддержка удалила ваш аутентификатор",
+ "New wallet linked": "Привязан новый кошелёк",
+ "Wallet {1} ({0}) was linked to your account. Withdrawals to it wait 24 hours. If this was not you, unlink it in your profile.": "Кошелёк {1} ({0}) привязан к вашему аккаунту. Вывод на него ждёт 24 часа. Если это были не вы, отвяжите его в профиле.",
+ "Withdrawal waiting": "Вывод ожидает",
+ "The withdrawal of {0} {1} to {2} is not paid before {3}. If this was not you, cancel it in your wallet.": "Вывод {0} {1} на {2} не будет выплачен раньше, чем {3}. Если это были не вы, отмените его в кошельке."
 }

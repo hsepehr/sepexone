@@ -1031,5 +1031,18 @@
  "You signed in to another account. Sign in to the same account as before.": "Anda masuk ke akun lain. Masuklah ke akun yang sama seperti sebelumnya.",
  "New PIN": "PIN baru",
  "After you set a new PIN, withdrawals and sends stay closed for 24 hours. If someone else did this, it gives you time to stop them.": "Setelah Anda membuat PIN baru, penarikan dan pengiriman ditutup selama 24 jam. Jika orang lain yang melakukannya, Anda punya waktu untuk menghentikannya.",
- "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Masuk lagi ke akun ini. 2. Masukkan PIN baru. 3. Konfirmasi dengan aplikasi autentikator atau di Telegram."
+ "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Masuk lagi ke akun ini. 2. Masukkan PIN baru. 3. Konfirmasi dengan aplikasi autentikator atau di Telegram.",
+ "If this was not you, contact support now.": "Jika ini bukan Anda, segera hubungi dukungan.",
+ "Withdrawals and sends are closed for 24 hours.": "Penarikan dan pengiriman ditutup selama 24 jam.",
+ "PIN created": "PIN dibuat",
+ "PIN changed": "PIN diubah",
+ "Forgotten PIN replaced": "PIN yang terlupa diganti",
+ "Support removed your PIN": "Dukungan menghapus PIN Anda",
+ "Authenticator turned on": "Autentikator diaktifkan",
+ "Authenticator turned off": "Autentikator dinonaktifkan",
+ "Support removed your authenticator": "Dukungan menghapus autentikator Anda",
+ "New wallet linked": "Dompet baru ditautkan",
+ "Wallet {1} ({0}) was linked to your account. Withdrawals to it wait 24 hours. If this was not you, unlink it in your profile.": "Dompet {1} ({0}) ditautkan ke akun Anda. Penarikan ke dompet itu menunggu 24 jam. Jika ini bukan Anda, lepaskan tautannya di profil.",
+ "Withdrawal waiting": "Penarikan menunggu",
+ "The withdrawal of {0} {1} to {2} is not paid before {3}. If this was not you, cancel it in your wallet.": "Penarikan {0} {1} ke {2} tidak dibayar sebelum {3}. Jika ini bukan Anda, batalkan di dompet Anda."
 }

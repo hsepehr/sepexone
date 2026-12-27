@@ -1,10 +1,13 @@
 /**
  * Messages from the admin to one user or to everyone, in the app and through the Telegram bot.
  *
+ * Security alerts are kept in the same table for the bell; the admin's list leaves them out.
+ *
  * Telegram accepts about 30 messages a second, and this server may be paused once a request is answered. So the
  * recipients are saved first, and the admin page asks for one batch after another until none is left. A closed
  * page loses nothing: the rest can be sent later, or cancelled.
  */
+import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import type { Tg } from '../telegram/api.ts';
@@ -66,6 +69,15 @@ export async function createMessage(m: NewMessage, tgIds: string[], by: string, 
   return (await pool.query<{ id: string }>('SELECT id::text FROM admin_messages WHERE request_id = $1', [m.requestId])).rows[0].id;
 }
 
+/** A security alert behind the bell of one user (see alertUser, which sends it to Telegram and email). */
+export async function addAlertMessage(uid: string, a: { id: string; vars?: string[]; text: string }, pool: pg.Pool = getPool()): Promise<void> {
+  await pool.query(
+    `INSERT INTO admin_messages (request_id, audience, uid, title, body, in_app, telegram, created_by, alert, alert_vars)
+     VALUES ($1, 'one', $2, 'Sepex', $3, true, false, 'system', $4, $5)`,
+    [crypto.randomUUID(), uid, a.text.slice(0, BODY_MAX), a.id, a.vars ?? []],
+  );
+}
+
 const siteUrl = () => {
   const url = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   return url.startsWith('https://') ? url : '';
@@ -124,7 +136,7 @@ export async function sendBatch(id: string, tg: Tg, pool: pg.Pool = getPool(), f
 
 /** Takes the message out of the app and stops sending it. What Telegram already delivered stays delivered. */
 export async function withdrawMessage(id: string, by: string, pool: pg.Pool = getPool()): Promise<void> {
-  const r = await pool.query('UPDATE admin_messages SET withdrawn_at = now(), withdrawn_by = $2 WHERE id = $1 AND withdrawn_at IS NULL', [id, by]);
+  const r = await pool.query('UPDATE admin_messages SET withdrawn_at = now(), withdrawn_by = $2 WHERE id = $1 AND alert IS NULL AND withdrawn_at IS NULL', [id, by]);
   if (!r.rowCount) throw new MessageError(409, 'This message was already removed');
   await pool.query("UPDATE admin_message_targets SET state = 'cancelled', updated_at = now() WHERE message_id = $1 AND state = 'pending'", [id]);
 }
@@ -154,7 +166,7 @@ export async function listMessages(o: { before?: string; only?: string } = {}, p
                       'unreachable', count(*) FILTER (WHERE state = 'unreachable'), 'failed', count(*) FILTER (WHERE state = 'failed'))
                FROM admin_message_targets t WHERE t.message_id = m.id) AS targets
        FROM admin_messages m LEFT JOIN user_account_numbers a ON a.uid = m.uid
-      WHERE ($1::bigint IS NULL OR m.id < $1) AND ($2::bigint IS NULL OR m.id = $2)
+      WHERE m.alert IS NULL AND ($1::bigint IS NULL OR m.id < $1) AND ($2::bigint IS NULL OR m.id = $2)
       ORDER BY m.id DESC LIMIT $3`,
     [o.before ?? null, o.only ?? null, PAGE + 1],
   );
@@ -168,13 +180,16 @@ export interface UserMessage {
   title: string;
   body: string;
   createdAt: string;
+  /** a security alert, which the site words itself */
+  alert: string | null;
+  vars: string[] | null;
   read: boolean;
 }
 
 export async function myMessages(uid: string, pool: pg.Pool = getPool()): Promise<UserMessage[]> {
   return (
     await pool.query<UserMessage>(
-      `SELECT m.id::text, m.title, m.body, m.created_at AS "createdAt",
+      `SELECT m.id::text, m.title, m.body, m.created_at AS "createdAt", m.alert, m.alert_vars AS vars,
               m.id <= coalesce((SELECT last_read_id FROM admin_message_reads WHERE uid = $1), 0) AS read
          FROM admin_messages m
         WHERE m.in_app AND m.withdrawn_at IS NULL AND (m.audience = 'all' OR m.uid = $1) AND m.created_at > now() - make_interval(days => $2)

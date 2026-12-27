@@ -28,7 +28,7 @@ import {
 } from './withdrawals.ts';
 import { confirmable } from '../security/routes.ts';
 import { alertReviews, isTrusted, KYC_WINDOW_DAYS, loadRules, saveRules } from './withdrawalRules.ts';
-import { alertUser, heldWithdrawalText, newWalletText } from '../auth/securityAlerts.ts';
+import { alertUser, heldWithdrawalAlert, newWalletAlert } from '../auth/securityAlerts.ts';
 
 export function fail(res: Response, err: unknown, fallback: string) {
   const status = (err as { status?: number }).status;
@@ -158,7 +158,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         const owner = await getPool().query<{ uid: string }>(`SELECT uid FROM wallet_links WHERE chain = 'TON' AND address = $1`, [raw]);
         if (owner.rows[0]?.uid !== user.uid) throw new WithdrawalError(409, 'This wallet is already linked to another account');
       } else {
-        await alertUser(user.uid, newWalletText('TON', result.address.toString({ bounceable: false, urlSafe: true })), deps);
+        await alertUser(user.uid, newWalletAlert('TON', result.address.toString({ bounceable: false, urlSafe: true })), deps);
       }
       // Deposits that arrived from this wallet before it was verified now belong to this user.
       const claimed = await claimUnmatchedDeposits(getPool(), user.uid, raw);
@@ -348,7 +348,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (w.status === 'review') await alertReviews(getPool()).catch((err: unknown) => console.error('[payments] review alert', err));
       const view = publicView(w);
       if (w.status === 'pending_delay') {
-        await alertUser(user.uid, heldWithdrawalText(String(body.amount).trim(), w.asset, view.toAddress, new Date(w.available_at)), deps);
+        await alertUser(user.uid, heldWithdrawalAlert(String(body.amount).trim(), w.asset, view.toAddress, new Date(w.available_at)), deps);
       }
       res.json({ withdrawal: view });
     } catch (err) {

@@ -41,12 +41,14 @@ describe('email alerts', () => {
 
   test('Telegram failing does not stop the email, and the other way round', async () => {
     const down = { getAdminFirestoreDb: () => { throw new Error('down'); } } as never;
+    const x = { id: 'pin_on', text: 'x' };
+    const bells: string[] = [];
     const emails: string[] = [];
-    await alertUser('g1', 'x', down, async () => true, async (uid) => void emails.push(uid));
-    assert.deepEqual(emails, ['g1']);
+    await alertUser('g1', x, down, async () => true, async (uid) => void emails.push(uid), async (uid) => void bells.push(uid));
+    assert.deepEqual([emails, bells], [['g1'], ['g1']]);
     const chats: string[] = [];
     const none = { getAdminFirestoreDb: () => ({ collection: () => ({ where: () => ({ get: async () => ({ docs: [] }) }) }) }) } as never;
-    await alertUser('tg_44', 'x', none, async (id) => Boolean(chats.push(id)), async () => { throw new Error('mailbox down'); });
+    await alertUser('tg_44', x, none, async (id) => Boolean(chats.push(id)), async () => { throw new Error('mailbox down'); }, async () => { throw new Error('database down'); });
     assert.deepEqual(chats, ['44']);
   });
 

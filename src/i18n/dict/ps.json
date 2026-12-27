@@ -1426,5 +1426,18 @@
  "You signed in to another account. Sign in to the same account as before.": "تاسو بل حساب ته ننوتئ. هماغه مخکیني حساب ته ننوځئ.",
  "New PIN": "نوی پین",
  "After you set a new PIN, withdrawals and sends stay closed for 24 hours. If someone else did this, it gives you time to stop them.": "د نوي پین له ټاکلو وروسته ایستل او لېږل ۲۴ ساعته بند پاتې کېږي. که دا کار بل چا کړی وي، تاسو د هغه د مخنیوي وخت لرئ.",
- "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "۱. بیا همدې حساب ته ننوځئ. ۲. نوی پین ولیکئ. ۳. د Authenticator اپلېکېشن یا په Telegram کې یې تایید کړئ."
+ "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "۱. بیا همدې حساب ته ننوځئ. ۲. نوی پین ولیکئ. ۳. د Authenticator اپلېکېشن یا په Telegram کې یې تایید کړئ.",
+ "If this was not you, contact support now.": "که دا تاسو نه وئ، همدا اوس ملاتړ ته پیغام ولېږئ.",
+ "Withdrawals and sends are closed for 24 hours.": "ایستل او لېږل تر ۲۴ ساعتونو بند دي.",
+ "PIN created": "پین جوړ شو",
+ "PIN changed": "پین بدل شو",
+ "Forgotten PIN replaced": "هېر شوی پین بدل شو",
+ "Support removed your PIN": "ملاتړ ستاسو پین لرې کړ",
+ "Authenticator turned on": "Authenticator فعال شو",
+ "Authenticator turned off": "Authenticator بند شو",
+ "Support removed your authenticator": "ملاتړ ستاسو Authenticator لرې کړ",
+ "New wallet linked": "نوی والټ ونښلول شو",
+ "Wallet {1} ({0}) was linked to your account. Withdrawals to it wait 24 hours. If this was not you, unlink it in your profile.": "والټ {1} ({0}) ستاسو له حساب سره ونښلول شو. هغه ته ایستل ۲۴ ساعته انتظار کوي. که دا تاسو نه وئ، په خپل پروفایل کې یې جلا کړئ.",
+ "Withdrawal waiting": "ایستل په تمه دي",
+ "The withdrawal of {0} {1} to {2} is not paid before {3}. If this was not you, cancel it in your wallet.": "{2} ته د {0} {1} ایستل له {3} مخکې نه ورکول کېږي. که دا تاسو نه وئ، په خپل والټ کې یې لغوه کړئ."
 }

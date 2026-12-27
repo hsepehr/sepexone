@@ -1031,5 +1031,18 @@
  "You signed in to another account. Sign in to the same account as before.": "Başka bir hesaba giriş yaptınız. Önceki hesabınıza giriş yapın.",
  "New PIN": "Yeni PIN",
  "After you set a new PIN, withdrawals and sends stay closed for 24 hours. If someone else did this, it gives you time to stop them.": "Yeni PIN belirledikten sonra çekim ve gönderimler 24 saat kapalı kalır. Bunu başkası yaptıysa onu durdurmak için zamanınız olur.",
- "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Bu hesaba tekrar giriş yapın. 2. Yeni bir PIN girin. 3. Kimlik doğrulama uygulamanızla veya Telegram’da onaylayın."
+ "1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.": "1. Bu hesaba tekrar giriş yapın. 2. Yeni bir PIN girin. 3. Kimlik doğrulama uygulamanızla veya Telegram’da onaylayın.",
+ "If this was not you, contact support now.": "Bunu siz yapmadıysanız hemen desteğe yazın.",
+ "Withdrawals and sends are closed for 24 hours.": "Çekim ve gönderimler 24 saat kapalı.",
+ "PIN created": "PIN oluşturuldu",
+ "PIN changed": "PIN değiştirildi",
+ "Forgotten PIN replaced": "Unutulan PIN yenilendi",
+ "Support removed your PIN": "Destek PIN’inizi kaldırdı",
+ "Authenticator turned on": "Kimlik doğrulama uygulaması açıldı",
+ "Authenticator turned off": "Kimlik doğrulama uygulaması kapatıldı",
+ "Support removed your authenticator": "Destek kimlik doğrulama uygulamanızı kaldırdı",
+ "New wallet linked": "Yeni cüzdan bağlandı",
+ "Wallet {1} ({0}) was linked to your account. Withdrawals to it wait 24 hours. If this was not you, unlink it in your profile.": "{1} ({0}) cüzdanı hesabınıza bağlandı. Bu cüzdana çekimler 24 saat bekler. Bunu siz yapmadıysanız profilinizden bağlantısını kaldırın.",
+ "Withdrawal waiting": "Çekim bekliyor",
+ "The withdrawal of {0} {1} to {2} is not paid before {3}. If this was not you, cancel it in your wallet.": "{2} adresine {0} {1} çekimi {3} öncesinde ödenmez. Bunu siz yapmadıysanız cüzdanınızdan iptal edin."
 }
