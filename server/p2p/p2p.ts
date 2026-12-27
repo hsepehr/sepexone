@@ -15,7 +15,7 @@ import { LedgerError, postTransactionInClient, SYSTEM, toLedgerError, userAccoun
 import { formatUnits, parseUnits } from '../../src/lib/units.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
 import { assertNotBlocked, loadControls, SecurityError } from '../security/controls.ts';
-import { canConfirmByCode, guardByCode, guardSale, guardSend, loadSendPrices, type CanConfirm, type Proof } from '../security/guard.ts';
+import { canConfirmByCode, guardSale, guardSend, guardSmallRelease, loadSendPrices, type CanConfirm, type Proof } from '../security/guard.ts';
 
 export class P2PError extends Error {
   status: number;
@@ -1215,7 +1215,7 @@ export async function releaseOrder(uid: string, publicId: string, input: Record<
         prices,
         proof,
       );
-    } else await guardByCode(c, uid, proof);
+    } else await guardSmallRelease(c, uid, o.asset, prices, proof);
     await releaseIn(c, o, uid, false);
   });
 }

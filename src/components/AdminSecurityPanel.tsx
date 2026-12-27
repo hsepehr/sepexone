@@ -9,6 +9,7 @@ interface Account {
   reason: string | null;
   holdUntil: string | null;
   totpSince: string | null;
+  pinSince: string | null;
   telegram: boolean;
   openWithdrawals: number;
   events: Array<{ action: string; actor: string; note: string | null; at: string }>;
@@ -20,7 +21,7 @@ interface BlockedRow {
   at: string;
 }
 
-/** Admin: close or open withdrawals and sends of one account, remove a lost authenticator, set the USD limit. */
+/** Admin: close or open withdrawals and sends of one account, remove a lost authenticator or a forgotten PIN, set the USD limit. */
 export function AdminSecurityPanel({ fa, user = '' }: { fa: boolean; user?: string }) {
   const L = (f: string, e: string) => (fa ? f : e);
   const [who, setWho] = useState(user);
@@ -84,9 +85,16 @@ export function AdminSecurityPanel({ fa, user = '' }: { fa: boolean; user?: stri
     );
     if (window.confirm(q)) void run(() => authedPost('/api/admin/security/reset-totp', { uid: account?.uid, reason }), () => L('برداشته شد. برداشت و ارسال ۲۴ ساعت بسته است.', 'Removed. Withdrawals and sends are closed for 24 hours.'));
   };
+  const resetPin = () => {
+    const q = L(
+      'پین این حساب برداشته شود؟ اول مطمئن شوید که خود صاحب حساب درخواست کرده است (ویدیو یا مدرک KYC). برداشت و ارسال ۲۴ ساعت بسته می‌ماند و بعد کاربر پین تازه می‌سازد.',
+      'Remove the PIN of this account? First make sure the owner asked for it (video or KYC document). Withdrawals and sends stay closed for 24 hours, then the user chooses a new PIN.',
+    );
+    if (window.confirm(q)) void run(() => authedPost('/api/admin/security/reset-pin', { uid: account?.uid, reason }), () => L('پین برداشته شد. برداشت و ارسال ۲۴ ساعت بسته است.', 'PIN removed. Withdrawals and sends are closed for 24 hours.'));
+  };
   const editLimit = async () => {
     const v = window.prompt(
-      L('تأیید تلگرام برای ارسال بیش از چند دلار در ۲۴ ساعت؟ (0 = همیشه، خالی = خاموش)', 'Telegram confirmation above how many dollars in 24 hours? (0 = always, empty = off)'),
+      L('کد Google Authenticator یا تأیید تلگرام برای ارسال بیش از چند دلار در ۲۴ ساعت؟ (0 = همیشه، خالی = خاموش)', 'Authenticator code or Telegram confirmation above how many dollars in 24 hours? (0 = always, empty = off)'),
       limitUsd === null || limitUsd === undefined ? '' : String(limitUsd),
     );
     if (v === null) return;
@@ -105,6 +113,10 @@ export function AdminSecurityPanel({ fa, user = '' }: { fa: boolean; user?: stri
     totp_on: L('Authenticator روشن شد', 'authenticator on'),
     totp_off: L('Authenticator خاموش شد', 'authenticator off'),
     totp_reset: L('Authenticator توسط ادمین برداشته شد', 'authenticator removed by admin'),
+    pin_on: L('پین ساخته شد', 'PIN created'),
+    pin_changed: L('پین عوض شد', 'PIN changed'),
+    pin_reset: L('پین فراموش‌شده عوض شد', 'forgotten PIN replaced'),
+    pin_removed: L('پین توسط ادمین برداشته شد', 'PIN removed by admin'),
     backup_codes: L('کدهای پشتیبان تازه', 'new backup codes'),
   };
   const input = 'w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white';
@@ -116,7 +128,7 @@ export function AdminSecurityPanel({ fa, user = '' }: { fa: boolean; user?: stri
       <h2 className="text-sm font-semibold text-white">{L('امنیت حساب‌ها: بستن و باز کردن برداشت (ادمین)', 'Account security: close or open withdrawals (admin)')}</h2>
       {limitUsd !== undefined && (
         <p className="text-xs text-slate-300">
-          {L('کاربری که Google Authenticator دارد همیشه کد می‌دهد. برای دیگران تأیید تلگرام: ', 'Users with an authenticator always enter a code. For others, Telegram confirmation: ')}
+          {L('پین برای هر برداشت، ترانسفر و فروش P2P لازم است. علاوه بر آن، کد Google Authenticator یا تأیید تلگرام: ', 'Every withdrawal, transfer and P2P sale needs the PIN. On top of it, an authenticator code or Telegram confirmation: ')}
           <span className={limitUsd === null ? 'text-rose-300' : 'text-emerald-300'}>
             {limitUsd === null
               ? L('خاموش', 'off')
@@ -157,6 +169,9 @@ export function AdminSecurityPanel({ fa, user = '' }: { fa: boolean; user?: stri
           <p>
             Google Authenticator: {account.totpSince ? L(`روشن از ${when(account.totpSince)}`, `on since ${when(account.totpSince)}`) : L('خاموش', 'off')}
             {' · '}
+            {L('پین: ', 'PIN: ')}
+            {account.pinSince ? L('دارد', 'set') : L('ندارد', 'not set')}
+            {' · '}
             {L('تلگرام: ', 'Telegram: ')}
             {account.telegram ? L('وصل', 'linked') : L('وصل نیست', 'not linked')}
             {' · '}
@@ -175,6 +190,11 @@ export function AdminSecurityPanel({ fa, user = '' }: { fa: boolean; user?: stri
             {closed && (
               <button type="button" disabled={busy || reason.trim().length < 3} onClick={() => void block(false)} className={`${button} bg-emerald-600 hover:bg-emerald-500`}>
                 {L('باز کردن برداشت و ارسال', 'Open withdrawals and sends')}
+              </button>
+            )}
+            {account.pinSince && (
+              <button type="button" disabled={busy || reason.trim().length < 3} onClick={resetPin} className={`${button} bg-slate-700 hover:bg-slate-600`}>
+                {L('برداشتن پین (فراموش شده)', 'Remove PIN (forgotten)')}
               </button>
             )}
             {account.totpSince && (

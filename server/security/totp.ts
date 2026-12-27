@@ -9,11 +9,13 @@
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
-import { addSecurityEvent, inTx, needReason, recallQueued, RESET_HOLD_HOURS, SecurityError } from './controls.ts';
+import { addSecurityEvent, holdSends, inTx, needReason, recallQueued, SecurityError } from './controls.ts';
 
 type Db = pg.Pool | pg.PoolClient;
 const STEP_SECONDS = 30;
-const TRIES = 5;
+export const TRIES = 5;
+/** How long this many wrong codes (or PINs) in a row close it: 5 → 15 minutes, 10 → 30, 15 → 60... up to a day. */
+export const lockMinutes = (failures: number) => (failures % TRIES ? 0 : Math.min(15 * 2 ** (failures / TRIES - 1), 1440));
 const BACKUP_CODES = 10;
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -61,12 +63,13 @@ export function matchStep(secret: Buffer, code: string, after: number, now = ste
 /* ------------------------------------------------------------------ */
 
 /** Either server secret works; each stored secret remembers which one, so adding the other later breaks nothing. */
-function keyOf(id: number): Buffer | null {
+export function serverKey(id: number, purpose: string): Buffer | null {
   const raw = (id === 1 ? process.env.KYC_FILE_KEY : id === 2 ? process.env.TON_PROOF_SECRET : '') || '';
   if (raw.trim().length < 32) return null;
-  return Buffer.from(crypto.hkdfSync('sha256', raw.trim(), '', 'sepex-totp-v1', 32));
+  return Buffer.from(crypto.hkdfSync('sha256', raw.trim(), '', purpose, 32));
 }
-const usableKey = () => [1, 2].find((id) => keyOf(id)) ?? null;
+const keyOf = (id: number) => serverKey(id, 'sepex-totp-v1');
+export const usableKey = () => [1, 2].find((id) => keyOf(id)) ?? null;
 export const isTotpReady = () => usableKey() !== null;
 const notReady = () => new SecurityError(503, 'The authenticator is not available right now. Please try again later.');
 
@@ -148,7 +151,7 @@ export async function checkCode(uid: string, input: unknown, pool: pg.Pool = get
       return ok;
     }
     const failures = t.failures + 1;
-    const minutes = failures % TRIES ? 0 : Math.min(15 * 2 ** (failures / TRIES - 1), 1440);
+    const minutes = lockMinutes(failures);
     const until = minutes ? new Date(Date.now() + minutes * 60_000) : null;
     await c.query('UPDATE user_totp SET failures = $2, locked_until = $3 WHERE uid = $1', [uid, failures, until]);
     if (until) return new SecurityError(429, 'Too many wrong codes. Please wait and try again.', { need: 'locked', until });
@@ -235,13 +238,8 @@ export async function resetTotp(uid: string, reason: unknown, adminUid: string, 
   const until = await inTx(pool, async (c) => {
     const r = await c.query('DELETE FROM user_totp WHERE uid = $1 AND enabled_at IS NOT NULL', [uid]);
     if (!r.rowCount) throw new SecurityError(409, 'This account has no authenticator');
-    const h = await c.query<{ hold_until: Date }>(
-      `INSERT INTO user_security (uid, hold_until, updated_by) VALUES ($1, now() + make_interval(hours => $2), $3)
-       ON CONFLICT (uid) DO UPDATE SET hold_until = EXCLUDED.hold_until, updated_by = $3, updated_at = now() RETURNING hold_until`,
-      [uid, RESET_HOLD_HOURS, adminUid],
-    );
     await addSecurityEvent(c, uid, 'totp_reset', adminUid, why);
-    return h.rows[0].hold_until;
+    return holdSends(c, uid, adminUid);
   });
   await recallQueued(uid, adminUid, pool);
   return until;

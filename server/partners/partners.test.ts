@@ -11,6 +11,7 @@ import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { listTransactions } from '../admin/transactions.ts';
 import { runMigrations } from '../ledger/migrate.ts';
+import { withPin } from '../security/testPin.ts';
 import { setPayoutSender } from '../transfers/payouts.ts';
 import { ensureAccountNo, type DirectoryUser, type UserDirectory } from '../transfers/transfers.ts';
 import {
@@ -276,8 +277,10 @@ describe('Telegram users without an account', () => {
 describe('returns: from Sepex back to the project', () => {
   const locked = (uid: string) => getBalance(userAccount(uid, 'USDT', 'locked', 'partner_return'), pool);
   let n = 0;
-  const send = (amount: string, uid = 'tg_720000001', extra: Record<string, unknown> = {}) =>
-    createReturn({ uid, telegramId: uid.slice(3), projectId: id, asset: 'USDT', amount, requestKey: `request-${++n}`, ...extra } as never, dir, pool);
+  const send = async (amount: string, uid = 'tg_720000001', extra: Record<string, unknown> = {}) => {
+    const requestKey = `request-${++n}`;
+    return createReturn({ uid, telegramId: uid.slice(3), projectId: id, asset: 'USDT', amount, requestKey, proof: await withPin(uid, pool), ...extra } as never, dir, pool);
+  };
 
   before(async () => {
     for (const [i, uid] of ['tg_720000001', 'tg_720000002'].entries()) {

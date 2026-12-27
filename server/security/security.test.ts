@@ -17,8 +17,10 @@ import type { SecureRouteDeps } from '../secureRoutes.ts';
 import type { Tg } from '../telegram/api.ts';
 import { confirmTransfer, previewTransfer, updateSettings, type UserDirectory } from '../transfers/transfers.ts';
 import { loadControls, moveControls, SecurityError, setBlocked } from './controls.ts';
-import { confirmationStatus, readProof, saveSendLimit, TelegramNeeded, type Proof } from './guard.ts';
-import { askInTelegram, canConfirm, handleConfirmTap } from './routes.ts';
+import { confirmationStatus, guardByCode, readProof, saveSendLimit, TelegramNeeded, type Proof } from './guard.ts';
+import { askInTelegram, assertFreshLogin, canConfirm, handleConfirmTap, resetForgottenPin } from './routes.ts';
+import { changePin, checkPin, createPin, removePin } from './pin.ts';
+import { withPin } from './testPin.ts';
 import { base32, checkCode, disableTotp, enableTotp, matchStep, renewBackupCodes, resetTotp, startTotp, stepNow, totpAt } from './totp.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -62,10 +64,11 @@ async function wallet(uid: string) {
   await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ($1, 'TON', $2, now() - interval '3 days')`, [uid, a.toRawString()]);
   return a.toString();
 }
-const withdraw = (uid: string, amount: string, toAddress: string, proof?: Proof) => requestWithdrawal({ uid, asset: 'USDT', amount, toAddress, proof }, pool);
+/** These helpers bring the right PIN too, unless `proof` says `pin: undefined`. */
+const withdraw = (uid: string, amount: string, toAddress: string, proof?: Proof) => withPin(uid, pool, proof).then((p) => requestWithdrawal({ uid, asset: 'USDT', amount, toAddress, proof: p }, pool));
 async function transfer(uid: string, amount: string, proof?: Proof, to = 'friend') {
   const p = await previewTransfer({ uid, asset: 'USDT', amount, recipientType: 'email', recipient: `${to}@example.org` }, dir, SECRET, pool);
-  return { token: p.confirmToken, done: confirmTransfer(uid, p.confirmToken, dir, SECRET, pool, proof) };
+  return { token: p.confirmToken, done: withPin(uid, pool, proof).then((x) => confirmTransfer(uid, p.confirmToken, dir, SECRET, pool, x)) };
 }
 const send = async (uid: string, amount: string, proof?: Proof) => (await transfer(uid, amount, proof)).done;
 
@@ -85,8 +88,10 @@ function fromBase32(s: string): Buffer {
 /** A fresh proof with the current code; earlier use is forgotten so tests need not wait 30 seconds. */
 async function code(uid: string): Promise<Proof> {
   await pool.query('UPDATE user_totp SET last_step = 0 WHERE uid = $1', [uid]);
-  return readProof(uid, { sfCode: totpAt(secrets.get(uid)!, stepNow()) }, pool);
+  return typed(uid, totpAt(secrets.get(uid)!, stepNow()));
 }
+/** Only the code, so that the helpers above add the PIN. */
+const typed = async (uid: string, sfCode: string): Promise<Proof> => ({ code: (await readProof(uid, { sfCode }, pool)).code });
 
 /* ---------------- a Telegram and a Firestore for tests ---------------- */
 const links = new Map<string, { uid: string; at: number }>();
@@ -194,7 +199,7 @@ describe('authenticator codes', () => {
     const codes = await authenticator('lost');
     await fund('lost');
     const to = await wallet('lost');
-    await withdraw('lost', '5', to, await readProof('lost', { sfCode: codes[0].toLowerCase() }, pool));
+    await withdraw('lost', '5', to, await typed('lost', codes[0].toLowerCase()));
     await fails(readProof('lost', { sfCode: codes[0] }, pool), 428, 'code');
     const fresh = await renewBackupCodes('lost', codes[1], pool);
     await fails(readProof('lost', { sfCode: codes[2] }, pool), 428, 'code');
@@ -204,27 +209,164 @@ describe('authenticator codes', () => {
   });
 });
 
+describe('the PIN', () => {
+  const PIN = '482915';
+  const noOne = async () => {};
+  const enter = (uid: string, pin = PIN) => readProof(uid, { sfPin: pin }, pool);
+  const forget = (uid: string, body: Record<string, unknown> = {}) => resetForgottenPin(uid, { pin: '739164', ...body }, deps, tg, pool);
+
+  test('nothing is sent without one; it must not be easy, and is not readable in the database', async () => {
+    await fund('p1');
+    const to = await wallet('p1');
+    const bare = (proof: Proof = {}) => requestWithdrawal({ uid: 'p1', asset: 'USDT', amount: '5', toAddress: to, proof }, pool);
+    await fails(bare(), 428, 'pin_setup');
+    await fails(bare(await enter('p1')), 428, 'pin_setup');
+    for (const easy of ['000000', '123456', '654321', '567890']) await fails(createPin('p1', easy, noOne, pool), 400, 'pin_easy');
+    for (const bad of ['12345', '1234567', 'abcdef', '', null]) await fails(createPin('p1', bad, noOne, pool), 400);
+    await createPin('p1', '۴۸۲۹۱۵', noOne, pool);
+    await fails(createPin('p1', '739164', noOne, pool), 409);
+    await fails(bare(), 428, 'pin');
+    assert.equal((await bare(await enter('p1'))).status, 'approved');
+    await createPin('p1b', PIN, noOne, pool);
+    const rows = (await pool.query<{ hash: Buffer }>(`SELECT hash FROM user_pins WHERE uid IN ('p1', 'p1b')`)).rows;
+    assert.equal(rows[0].hash.equals(rows[1].hash), false, 'the same PIN looks different per account');
+    await pool.query(`UPDATE user_pins SET (salt, hash) = (SELECT salt, hash FROM user_pins WHERE uid = 'p1') WHERE uid = 'p1b'`);
+    await fails(checkPin('p1b', PIN, pool), 428, 'pin'); // a hash copied to another account does not work there
+  });
+
+  test('five wrong PINs close it, also when sent together', async () => {
+    await createPin('p2', PIN, noOne, pool);
+    const out = await Promise.all(Array.from({ length: 9 }, () => failure(enter('p2', '111112'))));
+    assert.deepEqual(out.filter((e) => e.status === 428).map((e) => e.info?.left).sort(), [1, 2, 3, 4]);
+    assert.equal(out.filter((e) => e.info?.need === 'pin_locked').length, 5);
+    await fails(enter('p2'), 429, 'pin_locked');
+    await pool.query(`UPDATE user_pins SET locked_until = now() - interval '1 second' WHERE uid = 'p2'`);
+    assert.ok((await enter('p2')).pin);
+  });
+
+  test('a PIN changed in the meantime no longer confirms', async () => {
+    await fund('p3');
+    await createPin('p3', PIN, noOne, pool);
+    const old = await enter('p3');
+    await fails(changePin('p3', '111112', '739164', pool), 428, 'pin');
+    await changePin('p3', PIN, '739164', pool);
+    await fails(send('p3', '1', old), 428, 'pin');
+    await send('p3', '1', await enter('p3', '739164'));
+  });
+
+  test('a code stands in for a forgotten PIN only where the PIN alone would do', async () => {
+    await fund('p4');
+    const to = await wallet('p4');
+    await authenticator('p4');
+    const only = async () => ({ ...(await code('p4')), pin: undefined });
+    const ask = await failure(send('p4', '1', { pin: undefined }));
+    assert.equal(ask.info?.codeInstead, true);
+    await send('p4', '1', await only());
+    await fails(withdraw('p4', '5', to, await only()), 428, 'pin'); // first of the day: both
+    await withdraw('p4', '5', to, await code('p4'));
+    await withdraw('p4', '5', to, await only());
+    await fails(send('p4', '150', await only()), 428, 'pin');
+    await pool.query(`UPDATE user_pins SET locked_until = now() + interval '10 minutes' WHERE uid = 'p4'`);
+    await send('p4', '1', await only());
+    await fails(send('p4', '150', await only()), 429, 'pin_locked');
+    await pool.query(`UPDATE user_totp SET enabled_at = now() - interval '1 hour' WHERE uid = 'p4'`);
+    await fails(send('p4', '1', await only()), 429, 'pin_locked'); // an authenticator added today does not count
+  });
+
+  test('with an authenticator on, the first PIN needs its code', async () => {
+    await authenticator('p5');
+    await fails(createPin('p5', PIN, (c) => guardByCode(c, 'p5'), pool), 428, 'code');
+    assert.equal(await checkPin('p5', PIN, pool), null, 'nothing was saved');
+    const proof = await code('p5');
+    await createPin('p5', PIN, (c) => guardByCode(c, 'p5', proof), pool);
+  });
+
+  test('forgotten: Telegram or an older authenticator proves the owner, and sends stay closed for a day', async () => {
+    const now = Date.now();
+    assertFreshLogin(now / 1000 - 60, now);
+    assert.throws(() => assertFreshLogin(now / 1000 - 3600, now), (e: SecurityError) => e.info?.need === 'login');
+
+    await fund('tg_810');
+    await createPin('tg_810', PIN, noOne, pool);
+    const queued = await withdraw('tg_810', '5', await wallet('tg_810'));
+    const id = String((await failure(forget('tg_810'))).info?.confirmation);
+    await fails(forget('tg_810', { sfConfirmation: id }), 428, 'telegram');
+    await tap(id, 810);
+    await forget('tg_810', { sfConfirmation: id });
+    assert.ok((await enter('tg_810', '739164')).pin);
+    await fails(send('tg_810', '1', await enter('tg_810', '739164')), 403, 'hold');
+    assert.equal((await pool.query('SELECT status FROM withdrawals WHERE id = $1', [queued.id])).rows[0].status, 'review');
+
+    await createPin('p6', PIN, noOne, pool);
+    await fails(forget('p6'), 403, 'pin_owner');
+    await authenticator('p6', false);
+    await code('p6');
+    await fails(forget('p6', { sfCode: totpAt(secrets.get('p6')!, stepNow()) }), 403, 'pin_owner');
+    await pool.query(`UPDATE user_totp SET enabled_at = now() - interval '25 hours' WHERE uid = 'p6'`);
+    await fails(forget('p6'), 428, 'code');
+    await forget('p6', { sfCode: totpAt(secrets.get('p6')!, stepNow()) });
+    assert.ok((await loadControls(pool, 'p6')).holdUntil);
+  });
+
+  test('an admin can remove it; sends stay closed for a day', async () => {
+    await fund('p7');
+    await createPin('p7', PIN, noOne, pool);
+    await fails(removePin('p7', '', 'admin1', pool), 400);
+    await removePin('p7', 'Checked by video', 'admin1', pool);
+    await fails(send('p7', '1'), 403, 'hold');
+    await fails(removePin('p7', 'again', 'admin1', pool), 409);
+  });
+});
+
 describe('sends with an authenticator', () => {
-  test('every withdrawal needs a code, and one code pays one withdrawal', async () => {
+  test('the first withdrawal of a day needs a code, the next small ones only the PIN', async () => {
     await authenticator('w1');
     await fund('w1');
     const to = await wallet('w1');
     await fails(withdraw('w1', '5', to), 428, 'code');
-    const proof = await code('w1');
-    const out = await Promise.allSettled([withdraw('w1', '5', to, proof), withdraw('w1', '5', to, proof), withdraw('w1', '5', to, proof)]);
-    assert.equal(out.filter((r) => r.status === 'fulfilled').length, 1);
-    await fails(withdraw('w1', '999999', to, await code('w1')), 400);
-    const kept = await readProof('w1', { sfCode: totpAt(secrets.get('w1')!, stepNow()) }, pool);
-    assert.equal((await withdraw('w1', '500', to, kept)).status, 'approved', 'a withdrawal that failed did not use the code up');
+    await send('w1', '1'); // a transfer does not count as the first withdrawal
+    await fails(withdraw('w1', '5', to), 428, 'code');
+    await withdraw('w1', '5', to, await code('w1'));
+    await withdraw('w1', '5', to);
+    await fails(withdraw('w1', '5', new Address(0, crypto.randomBytes(32)).toString()), 428, 'code');
+    const newLink = new Address(0, crypto.randomBytes(32)).toString();
+    await pool.query(`INSERT INTO wallet_links (uid, chain, address, verified_at) VALUES ('w1', 'TON', $1, now() - interval '2 hours')`, [Address.parse(newLink).toRawString()]);
+    await fails(withdraw('w1', '5', newLink), 428, 'code');
+    await fails(withdraw('w1', '95', to), 428, 'code');
+    await pool.query(`UPDATE user_security SET withdrawal_code_at = now() - interval '25 hours' WHERE uid = 'w1'`);
+    await fails(withdraw('w1', '5', to), 428, 'code');
   });
 
-  test('every transfer needs a code, small ones too', async () => {
+  test('a code of an authenticator that was replaced does not open the day', async () => {
+    const codes = await authenticator('w3');
+    await fund('w3');
+    const to = await wallet('w3');
+    await withdraw('w3', '5', to, await code('w3'));
+    await disableTotp('w3', codes[0], pool);
+    await pool.query(`UPDATE user_security SET withdrawal_code_at = now() - interval '2 hours' WHERE uid = 'w3'`);
+    await authenticator('w3', false);
+    await fails(withdraw('w3', '5', to), 428, 'code');
+  });
+
+  test('one code pays one large withdrawal', async () => {
+    await authenticator('w2');
+    await fund('w2');
+    const to = await wallet('w2');
+    const proof = await code('w2');
+    const out = await Promise.allSettled([withdraw('w2', '150', to, proof), withdraw('w2', '150', to, proof), withdraw('w2', '150', to, proof)]);
+    assert.equal(out.filter((r) => r.status === 'fulfilled').length, 1);
+    await fails(withdraw('w2', '999999', to, await code('w2')), 400);
+    const kept = await typed('w2', totpAt(secrets.get('w2')!, stepNow()));
+    assert.equal((await withdraw('w2', '500', to, kept)).status, 'approved', 'a withdrawal that failed did not use the code up');
+  });
+
+  test('a large transfer needs a code, a small one only the PIN', async () => {
     await authenticator('t1');
     await fund('t1');
-    await fails(send('t1', '1'), 428, 'code');
-    await send('t1', '1', await code('t1'));
+    await send('t1', '60');
+    await fails(send('t1', '41'), 428, 'code');
     await send('t1', '500', await code('t1'));
-    await fails(send('t1', '1'), 428, 'code');
+    await send('t1', '1');
   });
 
   test('small sends at the same time cannot slip over the limit together', async () => {
@@ -318,7 +460,7 @@ describe('sends without an authenticator', () => {
     const t = await transfer('day', '41');
     const q = await ask('day', t.done);
     await tap(String(q.info!.confirmation), 750);
-    await confirmTransfer('day', t.token, dir, SECRET, pool, { confirmation: String(q.info!.confirmation) });
+    await confirmTransfer('day', t.token, dir, SECRET, pool, await withPin('day', pool, { confirmation: String(q.info!.confirmation) }));
     await send('day', '90');
     await needed(send('day', '11'));
   });
@@ -380,7 +522,7 @@ describe('P2P sales', () => {
   const ad = (uid: string, amount: string) =>
     p2p.createAd(uid, { side: 'sell', asset: 'USDT', fiat: 'USD', price: '1', amount, minFiat: '1', maxFiat: '900', methodIds: [accounts.get(uid)] }, pool, can);
   const buy = (adId: string, amount: string, uid = 'pbuyer') => p2p.createOrder(uid, { adId, amount }, pool, can);
-  const release = (uid: string, order: string, proof?: Proof) => p2p.releaseOrder(uid, order, { confirm: true }, pool, proof);
+  const release = (uid: string, order: string, proof?: Proof) => withPin(uid, pool, proof).then((p) => p2p.releaseOrder(uid, order, { confirm: true }, pool, p));
 
   before(async () => {
     await p2p.updateGlobal({ enabled: true, maxOpenOrders: 20 }, 'admin', pool);
@@ -393,18 +535,17 @@ describe('P2P sales', () => {
     await trader('pbuyer');
   });
 
-  test('with an authenticator every release needs a code, and a refused one releases nothing', async () => {
+  test('every release needs the PIN, a large one the code too, and a refused one releases nothing', async () => {
     await trader('pcode');
     await authenticator('pcode');
     const a = await ad('pcode', '600');
     const o = await buy(a.id, '5');
-    await fails(release('pcode', o.public_id), 428, 'code');
+    await fails(release('pcode', o.public_id, { pin: undefined }), 428, 'pin');
     assert.equal((await p2p.getOrder('pcode', o.public_id, pool)).status, 'pending_payment');
-    const proof = await code('pcode');
-    await release('pcode', o.public_id, proof);
+    await release('pcode', o.public_id);
     assert.equal((await p2p.getOrder('pcode', o.public_id, pool)).status, 'completed');
     const big = await buy(a.id, '500');
-    await fails(release('pcode', big.public_id, proof), 428);
+    await fails(release('pcode', big.public_id), 428, 'code');
     await release('pcode', big.public_id, await code('pcode'));
   });
 
@@ -447,8 +588,11 @@ describe('P2P sales', () => {
     await authenticator('ptake', false);
     await fails(buy(a.id, '150', 'ptake'), 403, 'wait');
     const o = await buy(a.id, '90', 'ptake');
-    await fails(release('ptake', o.public_id), 428, 'code');
-    await release('ptake', o.public_id, await code('ptake'));
+    await fails(release('ptake', o.public_id, { pin: undefined }), 428, 'pin');
+    setWithdrawalUsd(async () => 3);
+    await fails(release('ptake', o.public_id), 428, 'code'); // grew above the limit since
+    setWithdrawalUsd(async () => 1);
+    await release('ptake', o.public_id); // the open sale is counted once, not twice
   });
 
   test('orders sold at the same time cannot slip over the limit together', async () => {

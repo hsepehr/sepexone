@@ -10,9 +10,10 @@ import { botStatus, telegram, type Tg } from '../telegram/api.ts';
 import { limit } from '../transfers/routes.ts';
 import { loadControls, SecurityError, setBlocked } from './controls.ts';
 import {
-  canConfirmByCode, confirmationStatus, createConfirmation, decideConfirmation, readProof, readyAt, saveSendLimit, sendLimitUsd, setupNeeded,
+  canConfirmByCode, confirmationStatus, createConfirmation, decideConfirmation, guardByCode, needOwner, readProof, readyAt, saveSendLimit, sendLimitUsd, setupNeeded,
   TelegramNeeded, type CanConfirm, type Proof,
 } from './guard.ts';
+import { changePin, createPin, loadPin, removePin, replacePin } from './pin.ts';
 import { disableTotp, enableTotp, isTotpReady, renewBackupCodes, resetTotp, startTotp, totpEnabledAt } from './totp.ts';
 
 /* ------------------------------------------------------------------ */
@@ -130,6 +131,50 @@ const TOTP_RESET = `🔓 پشتیبانی Google Authenticator حساب Sepex ش
 🔓 Support removed the authenticator of your Sepex account. Withdrawals and sends are closed for 24 hours.
 If you did not ask for this, contact support now.`;
 
+const PIN_ON = `🔐 برای حساب Sepex شما پین ساخته شد.
+اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
+
+🔐 A PIN was created for your Sepex account.
+If this was not you, someone is in your account: contact support now.`;
+const PIN_CHANGED = `🔐 پین حساب Sepex شما عوض شد.
+اگر کار شما نبود، همین حالا به پشتیبانی پیام دهید.
+
+🔐 The PIN of your Sepex account was changed.
+If this was not you, contact support now.`;
+const PIN_RESET = `🔐 پین حساب Sepex شما بعد از فراموشی از نو ساخته شد. برداشت و ارسال تا ۲۴ ساعت بسته است.
+اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
+
+🔐 A new PIN was set for your Sepex account in place of a forgotten one. Withdrawals and sends are closed for 24 hours.
+If this was not you, someone is in your account: contact support now.`;
+const PIN_REMOVED = `🔓 پشتیبانی پین حساب Sepex شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است. بعد از آن پین تازه می‌سازید.
+اگر شما نخواسته بودید، همین حالا به پشتیبانی پیام دهید.
+
+🔓 Support removed the PIN of your Sepex account. Withdrawals and sends are closed for 24 hours, then you choose a new PIN.
+If you did not ask for this, contact support now.`;
+
+/** Forgotten PIN: the user must have signed in again this recently. */
+export const FRESH_LOGIN_MINUTES = 10;
+export function assertFreshLogin(authTime: number, now = Date.now()) {
+  if (now / 1000 - authTime > FRESH_LOGIN_MINUTES * 60) throw new SecurityError(403, 'Sign in again to replace your PIN', { need: 'login' });
+}
+
+/** A new PIN for a forgotten one: proven by the authenticator or in Telegram, like a large send. */
+export async function resetForgottenPin(uid: string, body: { pin?: unknown }, deps: SecureRouteDeps, tg: Tg = telegram, pool: pg.Pool = getPool()): Promise<Date> {
+  const ask = { asset: '', amount: 0n, action: 'pin-reset', message: 'ساختن پین تازه به جای پین فراموش‌شده\nA new PIN in place of the forgotten one' };
+  try {
+    const { code, confirmation } = await readProof(uid, { ...body, sfPin: undefined }, pool);
+    return await replacePin(uid, body.pin, async (c) => needOwner(c, uid, ask, { code, confirmation }, await totpEnabledAt(c, uid)), pool);
+  } catch (err) {
+    if (!(err instanceof TelegramNeeded)) throw err;
+    const e = await askInTelegram(uid, err, deps, tg, pool);
+    if (e.info?.need !== 'setup' && e.info?.need !== 'wait') throw e;
+    throw new SecurityError(403, 'Replacing a PIN needs an authenticator or Telegram that you added more than 24 hours ago. Contact support if you have neither.', {
+      need: 'pin_owner',
+      until: e.info.until,
+    });
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Routes                                                              */
 /* ------------------------------------------------------------------ */
@@ -151,7 +196,8 @@ export function registerSecurityRoutes(app: Express, deps: SecureRouteDeps): voi
 
   const myView = async (uid: string) => {
     const pool = getPool();
-    const [enabledAt, left, controls, limitUsd, factors, bot] = await Promise.all([
+    const [pin, enabledAt, left, controls, limitUsd, factors, bot] = await Promise.all([
+      loadPin(pool, uid),
       totpEnabledAt(pool, uid),
       pool.query<{ n: string }>('SELECT count(*)::text AS n FROM user_backup_codes WHERE uid = $1 AND used_at IS NULL', [uid]),
       loadControls(pool, uid),
@@ -162,6 +208,7 @@ export function registerSecurityRoutes(app: Express, deps: SecureRouteDeps): voi
     const first = factors.map((f) => f.readyAt).sort((a, b) => +a - +b)[0];
     return {
       available: isTotpReady(),
+      pin: pin ? { setAt: pin.setAt } : null,
       totp: enabledAt ? { readyAt: readyAt(enabledAt), backupCodesLeft: Number(left.rows[0].n) } : null,
       telegram: first && bot?.connected ? { readyAt: first } : null,
       limitUsd,
@@ -193,6 +240,26 @@ export function registerSecurityRoutes(app: Express, deps: SecureRouteDeps): voi
     tries(uid);
     return { backupCodes: await renewBackupCodes(uid, req.body?.code) };
   });
+  route('user', 'post', '/api/security/pin', 'Could not save the PIN', async (req, _res, uid) => {
+    tries(uid);
+    const proof = await readProof(uid, { sfCode: req.body?.sfCode });
+    await createPin(uid, req.body?.pin, (c) => guardByCode(c, uid, proof));
+    await alertUser(uid, PIN_ON, deps);
+    return { ok: true };
+  });
+  route('user', 'post', '/api/security/pin/change', 'Could not change the PIN', async (req, _res, uid) => {
+    tries(uid);
+    await changePin(uid, req.body?.current, req.body?.pin);
+    await alertUser(uid, PIN_CHANGED, deps);
+    return { ok: true };
+  });
+  route('user', 'post', '/api/security/pin/reset', 'Could not replace the PIN', async (req, _res, uid) => {
+    tries(uid);
+    assertFreshLogin((await requireUser(req, deps)).auth_time);
+    const holdUntil = await resetForgottenPin(uid, req.body || {}, deps);
+    await alertUser(uid, PIN_RESET, deps);
+    return { holdUntil };
+  });
   // asked every few seconds while the website waits for the tap in Telegram
   route('user', 'get', '/api/security/confirmations/:id', 'Could not check the confirmation', async (req, _res, uid) => ({
     status: await confirmationStatus(uid, String(req.params.id)),
@@ -201,7 +268,8 @@ export function registerSecurityRoutes(app: Express, deps: SecureRouteDeps): voi
   /* ---------------- admin ---------------- */
   const adminView = async (uid: string) => {
     const pool = getPool();
-    const [controls, enabledAt, factors, queued, events, no] = await Promise.all([
+    const [pin, controls, enabledAt, factors, queued, events, no] = await Promise.all([
+      loadPin(pool, uid),
       loadControls(pool, uid),
       totpEnabledAt(pool, uid),
       telegramFactors(uid, deps).catch(() => []),
@@ -217,6 +285,7 @@ export function registerSecurityRoutes(app: Express, deps: SecureRouteDeps): voi
       accountNo: no.rows[0]?.account_no ?? null,
       ...controls,
       totpSince: enabledAt,
+      pinSince: pin?.setAt ?? null,
       telegram: factors.length > 0,
       openWithdrawals: Number(queued.rows[0].n),
       events: events.rows.map((e) => ({ ...e, actor: e.actor === uid ? 'user' : e.actor })),
@@ -250,6 +319,12 @@ export function registerSecurityRoutes(app: Express, deps: SecureRouteDeps): voi
     const uid = targetUid(req);
     await resetTotp(uid, req.body?.reason, admin);
     await alertUser(uid, TOTP_RESET, deps);
+    return { account: await adminView(uid) };
+  });
+  route('admin', 'post', '/api/admin/security/reset-pin', 'Could not remove the PIN', async (req, _res, admin) => {
+    const uid = targetUid(req);
+    await removePin(uid, req.body?.reason, admin);
+    await alertUser(uid, PIN_REMOVED, deps);
     return { account: await adminView(uid) };
   });
 }

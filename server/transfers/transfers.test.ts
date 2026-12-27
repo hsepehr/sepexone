@@ -24,6 +24,7 @@ import {
   type DirectoryUser,
   type UserDirectory,
 } from './transfers.ts';
+import { withPin } from '../security/testPin.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -59,9 +60,10 @@ async function fund(uid: string, asset: string, amount: bigint) {
   );
 }
 
+const confirm = async (uid: string, token: string) => confirmTransfer(uid, token, dir, SECRET, pool, await withPin(uid, pool));
 async function send(from: string, recipient: string, amount: string, recipientType?: string, asset = 'USDT') {
   const p = await previewTransfer({ uid: from, asset, amount, recipient, recipientType }, dir, SECRET, pool);
-  return { preview: p, result: await confirmTransfer(from, p.confirmToken, dir, SECRET, pool) };
+  return { preview: p, result: await confirm(from, p.confirmToken) };
 }
 
 const rejects = (p: Promise<unknown>, re: RegExp) =>
@@ -142,7 +144,7 @@ describe('transfers', () => {
   test('the same confirmation never sends twice', async () => {
     const p = await previewTransfer({ uid: alice, asset: 'USDT', amount: '2', recipient: 'bob@example.com' }, dir, SECRET, pool);
     const before = await getBalance(userAccount(bob, 'USDT'), pool);
-    const results = await Promise.all([1, 2, 3].map(() => confirmTransfer(alice, p.confirmToken, dir, SECRET, pool).catch((e) => e)));
+    const results = await Promise.all([1, 2, 3].map(() => confirm(alice, p.confirmToken).catch((e) => e)));
     const ok = results.filter((r) => !(r instanceof Error));
     assert.ok(ok.length >= 1);
     assert.equal(ok.filter((r) => r.created).length, 1);
@@ -183,11 +185,11 @@ describe('transfers', () => {
     await fund(carol, 'USDT', 3n * USDT);
     const p1 = await previewTransfer({ uid: carol, asset: 'USDT', amount: '2', recipient: bobNo }, dir, SECRET, pool);
     const p2 = await previewTransfer({ uid: carol, asset: 'USDT', amount: '2', recipient: bobNo }, dir, SECRET, pool);
-    await confirmTransfer(carol, p1.confirmToken, dir, SECRET, pool);
-    await rejects(confirmTransfer(carol, p2.confirmToken, dir, SECRET, pool), /Insufficient balance/);
+    await confirm(carol, p1.confirmToken);
+    await rejects(confirm(carol, p2.confirmToken), /Insufficient balance/);
     const p3 = await previewTransfer({ uid: carol, asset: 'USDT', amount: '1', recipient: bobNo }, dir, SECRET, pool);
     await updateSettings({ assets: [{ asset: 'USDT', enabled: false }] }, 'admin', pool);
-    await rejects(confirmTransfer(carol, p3.confirmToken, dir, SECRET, pool), /not enabled/);
+    await rejects(confirm(carol, p3.confirmToken), /not enabled/);
     await updateSettings({ assets: [{ asset: 'USDT', enabled: true }] }, 'admin', pool);
     assert.equal(await getBalance(userAccount(carol, 'USDT'), pool), 1n * USDT);
   });

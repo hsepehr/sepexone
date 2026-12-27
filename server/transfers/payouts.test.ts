@@ -15,8 +15,9 @@ import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../
 import { runMigrations } from '../ledger/migrate.ts';
 import { getKyc, KycError, listKyc, reviewKyc, setRequired, submitKyc, userView } from '../kyc/kyc.ts';
 import { saveDraftFile } from '../kyc/files.ts';
+import { withPin } from '../security/testPin.ts';
 import { requestWithdrawal, WithdrawalError } from '../payments/withdrawals.ts';
-import { confirmPayout, listPayoutBatches, parseCsv, payoutInfo, previewPayout, setPayoutSender } from './payouts.ts';
+import { confirmPayout as confirmAs, listPayoutBatches, parseCsv, payoutInfo, previewPayout, setPayoutSender } from './payouts.ts';
 import { ensureAccountNo, listTransfers, previewTransfer, TransferError, updateSettings, type DirectoryUser, type UserDirectory } from './transfers.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -25,6 +26,7 @@ if (!url || /prod/i.test(url)) {
   process.exit(1);
 }
 const pool = new pg.Pool({ connectionString: url, max: 10 });
+const confirmPayout = async (uid: string, token: unknown, d: UserDirectory, secret: string, p: pg.Pool) => confirmAs(uid, token, d, secret, p, await withPin(uid, p));
 const SECRET = 'p'.repeat(40);
 const USDT = 1_000_000n;
 

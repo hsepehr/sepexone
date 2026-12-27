@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Download, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Download, KeyRound, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
-import { authedGet, authedPost } from '../../firebase';
-import { TelegramIcon } from '../account/AccountBits';
+import { auth, authedGet, authedPost } from '../../firebase';
+import { GoogleIcon, TelegramIcon } from '../account/AccountBits';
 import { Notice, PrimaryButton, Sheet } from '../portfolio/Sheet';
-import { CodeInput, isBackupCode, isCode, useSecurityText } from './SecondFactor';
+import { CodeInput, isBackupCode, isCode } from './CodeInput';
+import { PinForm, type PinMode } from './PinForm';
+import { useSecurityText } from './SecondFactor';
 import { dateLocale, tr } from '../../i18n';
 
 interface SecurityView {
   available: boolean;
+  pin: { setAt: string } | null;
   totp: { readyAt: string; backupCodesLeft: number } | null;
   telegram: { readyAt: string } | null;
   limitUsd: number | null;
@@ -17,13 +20,14 @@ interface SecurityView {
 }
 type Step = 'scan' | 'codes' | 'off' | 'renew';
 
-/** Second step for withdrawals and large sends: an authenticator app, or Telegram without one. */
+/** The PIN of every send, and the second step of large ones: an authenticator app, or Telegram without one. */
 export function SecurityCard() {
   const { language, user } = useAuthBridge();
   const L = tr;
   const explain = useSecurityText(language);
   const [view, setView] = useState<SecurityView | null>(null);
   const [step, setStep] = useState<Step | null>(null);
+  const [pinMode, setPinMode] = useState<PinMode | null>(null);
 
   const load = useCallback(async () => {
     const r = await authedGet<SecurityView>('/api/security').catch(() => null);
@@ -34,7 +38,7 @@ export function SecurityCard() {
   }, [user, load]);
 
   if (!view) return null;
-  const { totp, telegram } = view;
+  const { totp, telegram, pin } = view;
   const later = (iso: string) => (new Date(iso).getTime() > Date.now() ? new Date(iso).toLocaleString(dateLocale('fa-IR', 'en-GB'), { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : '');
   const wait = totp && later(totp.readyAt);
   const limit = view.limitUsd ? `$${view.limitUsd}` : '';
@@ -46,18 +50,41 @@ export function SecurityCard() {
           {totp ? <ShieldCheck className="w-5 h-5 text-emerald-400" /> : <ShieldAlert className="w-5 h-5 text-amber-400" />}
           {L('امنیت برداشت', 'Withdrawal security')}
         </h3>
-        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${totp ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300' : 'border-slate-600 bg-slate-800 text-slate-300'}`}>
-          {totp ? L('روشن', 'On') : L('خاموش', 'Off')}
-        </span>
       </div>
 
       {view.blocked && <Notice kind="error">{explain({ need: 'blocked', reason: view.blocked.reason })}</Notice>}
       {!view.blocked && view.holdUntil && <Notice kind="warn">{explain({ need: 'hold', until: view.holdUntil })}</Notice>}
 
+      <div className="space-y-2 border-b border-slate-800 pb-4">
+        <h4 className="flex items-center gap-2 text-sm text-white">
+          <KeyRound className="h-4 w-4 text-slate-400" /> {L('پین ۶ رقمی', '6-digit PIN')} <Badge on={Boolean(pin)} />
+        </h4>
+        <p className="text-xs leading-5 text-slate-400">{L('برداشت، ترانسفر و آزاد کردن سفارش P2P بدون پین انجام نمی‌شود.', 'Withdrawals, transfers and P2P releases do not go through without your PIN.')}</p>
+        {pin ? (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setPinMode('change')} className="min-h-10 rounded-xl bg-slate-800 px-4 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer">
+              {L('تغییر پین', 'Change PIN')}
+            </button>
+            <button type="button" onClick={() => setPinMode('reset')} className="min-h-10 rounded-xl bg-slate-800 px-4 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer">
+              {L('پین را فراموش کردم', 'I forgot my PIN')}
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setPinMode('create')} className="min-h-10 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer">
+            {L('ساختن پین', 'Choose a PIN')}
+          </button>
+        )}
+      </div>
+
+      <h4 className="flex items-center gap-2 text-sm text-white">
+        <ShieldCheck className="h-4 w-4 text-slate-400" /> Google Authenticator <Badge on={Boolean(totp)} />
+      </h4>
       {totp ? (
         <>
           <p className="text-xs leading-5 text-slate-400">
-            {L('برای هر برداشت، ترانسفر، آزاد کردن سفارش P2P و وصل کردن والت تازه، کد Google Authenticator لازم است.', 'Every withdrawal, transfer, P2P release and new wallet needs a code from your authenticator app.')}
+            {limit
+              ? L('کد آن کنار پین لازم است برای: ارسال بیش از {0} در ۲۴ ساعت، اولین برداشت هر ۲۴ ساعت، و والت تازه.', 'Its code is needed next to your PIN for: sending more than {0} in 24 hours, the first withdrawal of every 24 hours, and a new wallet.', limit)
+              : L('کد آن کنار پین لازم است برای: مبلغ بزرگ، اولین برداشت هر ۲۴ ساعت، و والت تازه.', 'Its code is needed next to your PIN for: large amounts, the first withdrawal of every 24 hours, and a new wallet.')}
           </p>
           {wait && <p className="text-xs leading-5 text-amber-200">{L('برای مبلغ بزرگ از {0} کار می‌کند (۲۴ ساعت بعد از روشن شدن).', 'It works for large amounts from {0} (24 hours after you turned it on).', wait)}</p>}
           {totp.backupCodesLeft <= 3 && <p className="text-xs leading-5 text-amber-200">{L('فقط {1} کد پشتیبان مانده است. کدهای تازه بگیرید.', 'Only {0} backup codes are left. Get new ones.', totp.backupCodesLeft, totp.backupCodesLeft.toLocaleString('fa-IR'))}</p>}
@@ -95,6 +122,17 @@ export function SecurityCard() {
         </>
       )}
 
+      {pinMode && (
+        <PinSheet
+          mode={pinMode}
+          withCode={Boolean(totp)}
+          onTelegram={Boolean(telegram) || Boolean(user?.uid.startsWith('tg_'))}
+          onClose={() => {
+            setPinMode(null);
+            void load();
+          }}
+        />
+      )}
       {step && (
         <SecuritySheet
           first={step}
@@ -105,6 +143,78 @@ export function SecurityCard() {
         />
       )}
     </section>
+  );
+}
+
+function Badge({ on }: { on: boolean }) {
+  return (
+    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${on ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300' : 'border-slate-600 bg-slate-800 text-slate-300'}`}>
+      {on ? tr('روشن', 'On') : tr('خاموش', 'Off')}
+    </span>
+  );
+}
+
+function PinSheet({ mode, withCode, onTelegram, onClose }: { mode: PinMode; withCode: boolean; onTelegram: boolean; onClose: () => void }) {
+  const { language, signInWithGoogle, signInWithTelegram } = useAuthBridge();
+  const L = tr;
+  const explain = useSecurityText(language);
+  const [signedIn, setSignedIn] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // a forgotten PIN: whoever only found the site open must not get past this
+  const signInAgain = async (how: 'google' | 'telegram') => {
+    const before = auth.currentUser?.uid;
+    setBusy(true);
+    setError('');
+    try {
+      if (how === 'google') await signInWithGoogle();
+      else {
+        const r = await signInWithTelegram();
+        if (!r.ok) return setError(r.message);
+      }
+      if (auth.currentUser?.uid !== before) return setError(L('با حساب دیگری وارد شدید. با همان حساب قبلی وارد شوید.', 'You signed in to another account. Sign in to the same account as before.'));
+      setSignedIn(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/popup-closed|cancelled-popup/.test(msg)) setError(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const button = 'flex w-full items-center justify-center gap-2.5 rounded-xl px-4 py-3 text-sm font-semibold cursor-pointer disabled:opacity-60';
+  const title = mode === 'create' ? L('پین خود را بسازید', 'Choose your PIN') : mode === 'change' ? L('تغییر پین', 'Change PIN') : L('پین تازه', 'New PIN');
+  return (
+    <Sheet open onClose={onClose} title={title} icon={<KeyRound className="h-5 w-5 text-emerald-400" />}>
+      <div className="space-y-4">
+        {mode === 'reset' && (
+          <Notice kind="warn">
+            {L('بعد از ساختن پین تازه، برداشت و ارسال تا ۲۴ ساعت بسته می‌ماند. اگر کسی دیگر این کار را کرده باشد، وقت دارید جلو او را بگیرید.', 'After you set a new PIN, withdrawals and sends stay closed for 24 hours. If someone else did this, it gives you time to stop them.')}
+          </Notice>
+        )}
+        {mode === 'reset' && !signedIn ? (
+          <>
+            <p className="text-sm leading-6 text-slate-300">
+              {L('۱. دوباره وارد همین حساب شوید. ۲. پین تازه را بنویسید. ۳. با Google Authenticator یا در تلگرام تأیید کنید.', '1. Sign in to this account again. 2. Enter a new PIN. 3. Confirm with your authenticator app or in Telegram.')}
+            </p>
+            {error && <Notice kind="error">{error}</Notice>}
+            {auth.currentUser?.providerData.some((p) => p.providerId === 'google.com') && (
+              <button type="button" disabled={busy} onClick={() => void signInAgain('google')} className={`${button} bg-white text-slate-900 hover:bg-slate-100`}>
+                <GoogleIcon className="h-5 w-5" /> {L('ادامه با گوگل (ایمیل)', 'Continue with Google')}
+              </button>
+            )}
+            {onTelegram && (
+              <button type="button" disabled={busy} onClick={() => void signInAgain('telegram')} className={`${button} bg-[#2AABEE] text-white hover:bg-[#229ED9]`}>
+                <TelegramIcon className="h-5 w-5" /> {L('ادامه با تلگرام', 'Continue with Telegram')}
+              </button>
+            )}
+          </>
+        ) : (
+          <PinForm mode={mode} withCode={mode === 'create' && withCode} explain={explain} onDone={onClose} />
+        )}
+      </div>
+    </Sheet>
   );
 }
 
