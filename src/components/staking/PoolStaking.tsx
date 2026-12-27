@@ -139,8 +139,13 @@ export function StakeForm({ pool, power, balance, onDone, onDeposit }: {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await authedPost('/api/staking/stake', { planId: plan.id, amount: toInput(units, pool.decimals), requestId });
-      if (!r.ok) return say(r.data.error || L('استیک انجام نشد.', 'The stake was not made.'));
+      const r = await authedPost('/api/staking/stake', { planId: plan.id, amount: toInput(units, pool.decimals), requestId, lockDays: plan.lockDays, multiplier: plan.multiplier });
+      if (!r.ok) {
+        say(r.data.error || L('استیک انجام نشد.', 'The stake was not made.'));
+        // the plan was changed or closed meanwhile: show what it is now
+        if (r.status === 409 || r.status === 404) await onDone();
+        return;
+      }
       setMsg({ kind: 'ok', text: L('{0} {1} استیک شد.', '{0} {1} staked.', formatUnits(units, pool.decimals), pool.asset) });
       setAmount('');
       setRequestId(crypto.randomUUID());

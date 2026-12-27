@@ -20,7 +20,7 @@ if (!url || /prod/i.test(url)) {
 }
 process.env.DATABASE_URL = url; // epoch.ts uses the app's own pool
 const { getPool } = await import('../ledger/db.ts');
-const { accrueRewards, addPlan, adminPools, listPools, moveRewardsPool, myStakes, payRewards, releaseEnded, savePool, setPlanActive, stake, unstake } = await import('./pools.ts');
+const { accrueRewards, addPlan, adminPools, deletePlan, editPlan, listPools, moveRewardsPool, myStakes, payRewards, releaseEnded, savePool, setPlanActive, stake, unstake } = await import('./pools.ts');
 const { runDailyStaking } = await import('./epoch.ts');
 
 const pool = new pg.Pool({ connectionString: url, max: 10 });
@@ -176,6 +176,35 @@ describe('pools of different tokens', () => {
     await age(s.id, 31 * DAY);
     assert.deepEqual(await releaseEnded(pool), { released: 1, errors: [] });
     assert.deepEqual([await free('omar', 'CAKE'), await staked('omar', 'CAKE')], [5n * 10n ** 18n, 0n]);
+  });
+
+  test('editing or deleting a plan leaves running stakes alone', async () => {
+    const plans = async () => (await adminPools('admin', pool)).pools.find((p) => p.asset === 'CAKE')!.plans;
+    await addPlan({ asset: 'CAKE', label: 'Wrong', lockDays: 365, multiplier: 1.1, minStake: '1' }, 'admin', pool);
+    const id = await planOf('CAKE', 'Wrong');
+    const s = await stake({ uid: 'omar', planId: id, amount: '2', requestId: rid(), lockDays: 365, multiplier: 1.1 }, pool);
+    await editPlan(id, { label: 'Right', lockDays: 180, multiplier: 2, minStake: '0.5' }, 'admin', pool);
+    assert.deepEqual((await plans()).find((p) => p.id === id), { id, label: 'Right', lockDays: 180, multiplier: 2, minStake: '500000000000000000', active: true, running: 1 });
+    const mine = async () => (await myStakes('omar', pool)).stakes.find((x) => x.id === s.id)!;
+    assert.deepEqual([(await mine()).planLabel, (await mine()).lockDays, (await mine()).multiplier], ['Wrong', 365, 1.1]);
+    await rejects(editPlan(id, { label: 'Right', lockDays: '', multiplier: 2 }, 'admin', pool), 400, /Lock days/);
+
+    // a page opened before the change still shows the old terms
+    await rejects(stake({ uid: 'omar', planId: id, amount: '1', requestId: rid(), lockDays: 365, multiplier: 1.1 }, pool), 409, /just changed/);
+
+    await deletePlan(id, 'admin', pool);
+    assert.equal((await plans()).some((p) => p.id === id), false);
+    assert.equal((await mine()).status, 'active');
+    await rejects(stake({ uid: 'omar', planId: id, amount: '1', requestId: rid() }, pool), 404, /does not exist/);
+    await rejects(deletePlan(id, 'admin', pool), 404, /does not exist/);
+    await rejects(editPlan(id, { label: 'x', lockDays: 1, multiplier: 1 }, 'admin', pool), 404, /does not exist/);
+    await rejects(setPlanActive(id, true, 'admin', pool), 404, /does not exist/);
+    await age(s.id, 366 * DAY);
+    assert.equal((await releaseEnded(pool)).released, 1);
+
+    await addPlan({ asset: 'CAKE', label: 'Unused', lockDays: 1, multiplier: 1 }, 'admin', pool);
+    await deletePlan(await planOf('CAKE', 'Unused'), 'admin', pool);
+    assert.equal((await pool.query(`SELECT 1 FROM staking_plans WHERE label = 'Unused'`)).rowCount, 0);
   });
 });
 

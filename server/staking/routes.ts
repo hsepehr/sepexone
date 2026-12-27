@@ -3,7 +3,7 @@ import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { ensurePaisaPool, runDailyStaking, settleAll } from './epoch.ts';
-import { addPlan, adminPools, listPools, moveRewardsPool, myStakes, savePool, setPlanActive, stake, StakingError, unstake } from './pools.ts';
+import { addPlan, adminPools, deletePlan, editPlan, listPools, moveRewardsPool, myStakes, savePool, setPlanActive, stake, StakingError, unstake } from './pools.ts';
 import { paisaToUnits, REWARD_ASSET, totalOwedPaisa } from './rewards.ts';
 
 export function registerStakingRoutes(app: Express, deps: SecureRouteDeps): void {
@@ -28,7 +28,7 @@ export function registerStakingRoutes(app: Express, deps: SecureRouteDeps): void
   route('get', '/api/staking/me', 'Could not load your stakes', async (req) => myStakes((await requireUser(req, deps)).uid));
   route('post', '/api/staking/stake', 'Could not stake', async (req) => {
     const { uid } = await requireUser(req, deps);
-    return stake({ uid, planId: req.body?.planId, amount: req.body?.amount, requestId: req.body?.requestId });
+    return stake({ uid, planId: req.body?.planId, amount: req.body?.amount, requestId: req.body?.requestId, lockDays: req.body?.lockDays, multiplier: req.body?.multiplier });
   });
   route('post', '/api/staking/unstake', 'Could not unstake', async (req) => {
     await unstake((await requireUser(req, deps)).uid, req.body?.id);
@@ -53,8 +53,14 @@ export function registerStakingRoutes(app: Express, deps: SecureRouteDeps): void
     return { ok: true };
   });
   admin('post', 'plans', 'Could not save the plan', async (req, uid) => {
-    if (req.body?.id !== undefined) await setPlanActive(req.body.id, req.body.active, uid);
-    else await addPlan(req.body ?? {}, uid);
+    const { id, active, ...terms } = req.body ?? {};
+    if (id === undefined) await addPlan(terms, uid);
+    else if (active !== undefined) await setPlanActive(id, active, uid);
+    else await editPlan(id, terms, uid);
+    return { ok: true };
+  });
+  admin('post', 'plans/delete', 'Could not delete the plan', async (req, uid) => {
+    await deletePlan(req.body?.id, uid);
     return { ok: true };
   });
   admin('post', 'rewards-pool', 'Could not move funds', async (req, uid) => {
