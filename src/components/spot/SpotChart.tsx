@@ -32,6 +32,8 @@ export function SpotChart({ market, priceDp, livePrice }: { market: ChartMarket;
   const symbol = market.symbol;
   const feed = useRef(market.feed);
   feed.current = market.feed;
+  const live = useRef(livePrice);
+  live.current = livePrice;
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const candles = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -86,7 +88,7 @@ export function SpotChart({ market, priceDp, livePrice }: { market: ChartMarket;
     const load = async () => {
       try {
         const sec = INTERVAL_SEC[interval];
-        const { bars: cs } = await pairBars({ symbol, feed: feed.current, interval, toSec: Math.floor(Date.now() / 1000) + sec, count: 300 });
+        const { bars: cs } = await pairBars({ symbol, feed: feed.current, interval, toSec: Math.floor(Date.now() / 1000) + sec, count: 300, livePrice: live.current });
         if (stop || !candles.current || !volume.current) return;
         candles.current.setData(cs.map((x) => ({ time: (x.time / 1000) as UTCTimestamp, open: x.open, high: x.high, low: x.low, close: x.close })));
         volume.current.setData(

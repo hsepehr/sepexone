@@ -444,6 +444,8 @@ export function SpotView() {
   const depthPct = (v: string, max: bigint) => Number((BigInt(v) * 100n) / max);
   const nowPrice = livePx && m && livePx.symbol === m.symbol && livePx.price ? livePx.price : (m?.price ?? null);
   const nowPriceNum = m && nowPrice ? Number(nowPrice) / 10 ** pdOf(m) : null;
+  // the chart ends at the market price; without one, nowPrice is a last trade or an order in the book
+  const hasMarketPrice = livePx && m && livePx.symbol === m.symbol ? !!livePx.status : !!m?.live;
   const fpNum = (v: number | null | undefined) => (v && m ? v.toFixed(priceDp) : '-');
   const pct = m ? marketChange(m, nowPrice) : null;
 
@@ -510,7 +512,7 @@ export function SpotView() {
     </>
   );
 
-  const chartEl = chartMarket && <TradingViewChart market={chartMarket} priceDp={priceDp} livePrice={nowPriceNum} />;
+  const chartEl = chartMarket && <TradingViewChart market={chartMarket} priceDp={priceDp} livePrice={hasMarketPrice ? nowPriceNum : null} />;
 
   const formEl = (compact: boolean) => (
     <div className={`rounded-xl border border-slate-800 bg-[#111827] ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}>

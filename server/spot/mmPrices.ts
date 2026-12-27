@@ -3,7 +3,7 @@
  *
  * price(base/quote) = USD price of base / USD price of quote, both from STON.fi (the DEX where PAISA
  * trades). The native coin (TON / GRAM) falls back to CoinGecko, a jetton STON.fi has no USD price for
- * falls back to its STON.fi pool price in TON x TON/USD, and USDT/USDC fall back to 1.
+ * uses the reserves of its STON.fi GRAM pool x GRAM/USD, and USDT/USDC fall back to 1.
  * Returned as quote smallest-units per 1 whole base token (the engine's price unit).
  */
 const STONFI = 'https://api.ston.fi/v1';
@@ -26,7 +26,12 @@ async function getJson(url: string, timeoutMs = 8000): Promise<unknown> {
 const isNative = (a: PriceAsset) =>
   a.code === 'TON' || a.code === 'GRAM' || !a.contract_address?.trim() || a.contract_address.trim() === TON_NATIVE;
 
-const cache = new Map<string, { at: number; usd: number }>();
+export interface TonPrice {
+  usd: number;
+  /** price in GRAM, when it was read from the token's STON.fi GRAM pool */
+  inGram: number | null;
+}
+const cache = new Map<string, TonPrice & { at: number }>();
 
 async function stonfiUsd(address: string): Promise<number | null> {
   const d = (await getJson(`${STONFI}/assets/${encodeURIComponent(address)}`)) as {
@@ -48,26 +53,63 @@ async function tonUsd(): Promise<number> {
   return p;
 }
 
+/**
+ * Price of one whole token in GRAM: the reserves of its deepest STON.fi pool against GRAM (the middle price, before
+ * any swap fee). Only plain x*y=k pools, where the reserves are the price; null when there is none.
+ */
+async function gramPoolPrice(address: string, decimals: number): Promise<number | null> {
+  const d = (await getJson(`${STONFI}/pools/by_market/${encodeURIComponent(address)}/${TON_NATIVE}`)) as {
+    pool_list?: Array<{
+      token0_address?: string;
+      token1_address?: string;
+      reserve0?: string;
+      reserve1?: string;
+      deprecated?: boolean;
+      tags?: string[];
+    }>;
+  };
+  let best: { token: number; gram: number } | null = null;
+  for (const p of d.pool_list || []) {
+    if (p.deprecated || !p.tags?.includes('pool:type:constant_product')) continue;
+    const gramFirst = p.token0_address === TON_NATIVE;
+    if (!gramFirst && p.token1_address !== TON_NATIVE) continue;
+    const gram = Number(gramFirst ? p.reserve0 : p.reserve1) / 1e9;
+    const token = Number(gramFirst ? p.reserve1 : p.reserve0) / 10 ** decimals;
+    if (gram > 0 && token > 0 && gram > (best?.gram ?? 0)) best = { token, gram };
+  }
+  return best ? best.gram / best.token : null;
+}
+
 /** USD price of one whole token. Throws when no source has one. */
 export async function usdPrice(a: PriceAsset): Promise<number> {
+  return (await tonPrice(a)).usd;
+}
+
+/** Same, with the price in GRAM next to it when the token is priced from its GRAM pool. */
+export async function tonPrice(a: PriceAsset): Promise<TonPrice> {
   const key = isNative(a) ? 'native' : a.contract_address!.trim();
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.usd;
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit;
   let usd: number | null = null;
+  let inGram: number | null = null;
   if (isNative(a)) {
     usd = await tonUsd();
   } else {
     usd = await stonfiUsd(key).catch(() => null);
     if (!usd) {
-      const { spotPriceInTon } = await import('../swap/tonStonfi.ts');
-      const inTon = await spotPriceInTon(key, a.decimals);
-      if (inTon) usd = inTon * (await tonUsd());
+      inGram = await gramPoolPrice(key, a.decimals).catch(() => null);
+      if (!inGram) {
+        const { spotPriceInTon } = await import('../swap/tonStonfi.ts');
+        inGram = await spotPriceInTon(key, a.decimals);
+      }
+      if (inGram) usd = inGram * (await tonUsd());
     }
     if (!usd && STABLES.has(a.code)) usd = 1;
   }
   if (!usd || !Number.isFinite(usd) || usd <= 0) throw new Error(`No USD price for ${a.code}`);
-  cache.set(key, { at: Date.now(), usd });
-  return usd;
+  const price = { usd, inGram };
+  cache.set(key, { ...price, at: Date.now() });
+  return price;
 }
 
 /** Decimal number -> integer smallest units, without float rounding surprises for normal prices. */

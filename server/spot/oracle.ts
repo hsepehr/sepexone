@@ -5,7 +5,8 @@
  *   - stablecoins (USDT, USDC) count as 1 USD,
  *   - native coins (GRAM/TON, BNB) come from the big exchanges (Binance public data, then OKX),
  *     TON falls back to STON.fi / CoinGecko,
- *   - TON jettons come from STON.fi (then DexScreener),
+ *   - TON jettons come from STON.fi: its USD price, else the token's GRAM pool there (then DexScreener); a pair of
+ *     such a token against GRAM is that pool's price itself,
  *   - BSC tokens come from DexScreener (the most liquid pair of that contract).
  * A market can instead use a price the admin sets (source 'manual') or none at all ('off').
  *
@@ -20,7 +21,17 @@
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { displayMaxAge } from './marketCache.ts';
-import { toUnits, usdPrice as stonfiUsdPrice } from './mmPrices.ts';
+import { toUnits, tonPrice, usdPrice as stonfiUsdPrice } from './mmPrices.ts';
+import {
+  fillGaps,
+  pairCandles,
+  pickGeckoPool,
+  settleSinceLastTrade,
+  withLivePrice,
+  type Candle,
+  type GeckoPools,
+  type Leg,
+} from '../../src/lib/candles.ts';
 
 let SAMPLE_MS = 5_000;
 /** Tests: how often an outside price may be fetched again. */
@@ -82,7 +93,14 @@ let getJson: Fetcher = defaultFetch;
 export function setOracleFetch(f: Fetcher | null) {
   getJson = f ?? defaultFetch;
 }
-type UsdFn = (a: OracleAsset) => Promise<{ usd: number; source: string; disputed?: string }>;
+type Usd = {
+  usd: number;
+  source: string;
+  disputed?: string;
+  /** price in GRAM, when it was read from the token's STON.fi GRAM pool */
+  inGram?: number | null;
+};
+type UsdFn = (a: OracleAsset) => Promise<Usd>;
 let usdOverride: UsdFn | null = null;
 export function setUsdPriceFn(f: UsdFn | null) {
   usdOverride = f;
@@ -159,8 +177,6 @@ async function dexscreenerUsd(a: OracleAsset): Promise<{ usd: number; source: st
   return { usd: Number(best.priceUsd), source: 'dexscreener' };
 }
 
-type Usd = { usd: number; source: string; disputed?: string };
-
 async function resolveUsd(a: OracleAsset): Promise<Usd> {
   if (usdOverride) return usdOverride(a);
   if (STABLES.has(a.code)) return { usd: 1, source: 'stable' };
@@ -193,7 +209,7 @@ async function resolveUsd(a: OracleAsset): Promise<Usd> {
   }
   if (a.chain === 'TON') {
     try {
-      return { usd: await stonfiUsdPrice(a), source: 'stonfi' };
+      return { ...(await tonPrice(a)), source: 'stonfi' };
     } catch {
       return dexscreenerUsd(a);
     }
@@ -311,11 +327,19 @@ function remember(symbol: string, price: bigint, decimals: number) {
   ticks.set(symbol, list);
 }
 
+/** Price of 1 base in quote. A token priced from its GRAM pool keeps that pool's exact price against GRAM. */
+function crossPrice(cfg: FeedConfig, b: Usd, q: Usd): number {
+  const isGram = (a: OracleAsset) => a.chain === 'TON' && isNative(a);
+  const bg = isGram(cfg.base) ? 1 : b.inGram;
+  const qg = isGram(cfg.quote) ? 1 : q.inGram;
+  return bg && qg ? bg / qg : b.usd / q.usd;
+}
+
 async function sample(cfg: FeedConfig, st: MarketState) {
   st.lastTry = Date.now();
   try {
     const [b, q] = await Promise.all([assetUsd(cfg.base), assetUsd(cfg.quote)]);
-    const price = toUnits(b.usd / q.usd, cfg.priceDecimals);
+    const price = toUnits(crossPrice(cfg, b, q), cfg.priceDecimals);
     if (price <= 0n) throw new Error('Price rounds to 0');
     const source = q.source === 'stable' || q.source === b.source ? b.source : `${b.source}+${q.source}`;
     const prev = st.accepted;
@@ -409,23 +433,14 @@ export function resetOracle() {
 /* candles from outside markets                                                                */
 /* ------------------------------------------------------------------------------------------ */
 
-export interface Candle {
-  /** bucket start, unix seconds */
-  t: number;
-  o: number;
-  h: number;
-  l: number;
-  c: number;
-}
-
 export const INTERVAL_SEC: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 const OKX_BAR: Record<string, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1Dutc' };
 const GT_TF: Record<string, [string, number]> = {
   '1m': ['minute', 1], '5m': ['minute', 5], '15m': ['minute', 15], '1h': ['hour', 1], '4h': ['hour', 4], '1d': ['day', 1],
 };
 
-const candleCache = new Map<string, { at: number; data: Candle[] | null; p?: Promise<Candle[] | null> }>();
-const poolAddr = new Map<string, { at: number; addr: string | null }>();
+const candleCache = new Map<string, { at: number; data: Candle[]; p?: Promise<Candle[]> }>();
+const poolAddr = new Map<string, { at: number; pool: ReturnType<typeof pickGeckoPool> }>();
 
 const toCandle = (row: unknown[], tMs: boolean): Candle | null => {
   const t = Number(row[0]);
@@ -458,100 +473,81 @@ async function cexCandles(sym: string, interval: string, limit: number): Promise
   return out;
 }
 
-async function dexCandles(a: OracleAsset, interval: string, limit: number): Promise<Candle[]> {
+const GECKO_HEADERS = { accept: 'application/json;version=20230302' };
+
+/** The pool a DEX token's history comes from (looked up again every 6 hours). */
+async function dexPool(a: OracleAsset) {
   const net = a.chain === 'BSC' ? 'bsc' : 'ton';
   const addr = a.contract_address!.trim();
-  const headers = { accept: 'application/json;version=20230302' };
   let pa = poolAddr.get(addr);
   if (!pa || Date.now() - pa.at > 6 * 3600_000) {
     const d = (await getJson(`https://api.geckoterminal.com/api/v2/networks/${net}/tokens/${encodeURIComponent(addr)}/pools?page=1`, {
-      headers,
-    })) as { data?: Array<{ attributes?: { address?: string } }> };
-    pa = { at: Date.now(), addr: d.data?.[0]?.attributes?.address || null };
+      headers: GECKO_HEADERS,
+    })) as GeckoPools;
+    pa = { at: Date.now(), pool: pickGeckoPool(d, net) };
     poolAddr.set(addr, pa);
   }
-  if (!pa.addr) throw new Error(`No DEX pool for ${a.code}`);
+  if (!pa.pool) throw new Error(`No DEX pool for ${a.code}`);
+  return { net, addr, pool: pa.pool };
+}
+
+/** Candles of a DEX token: in GRAM when its pool is against GRAM, else in USD. */
+async function dexCandles(a: OracleAsset, interval: string, limit: number): Promise<Candle[]> {
+  const { net, addr, pool } = await dexPool(a);
   const [tf, agg] = GT_TF[interval];
   const d = (await getJson(
-    `https://api.geckoterminal.com/api/v2/networks/${net}/pools/${encodeURIComponent(pa.addr)}/ohlcv/${tf}?aggregate=${agg}&limit=${Math.min(1000, limit)}&currency=usd&token=${encodeURIComponent(addr)}`,
-    { headers },
+    `https://api.geckoterminal.com/api/v2/networks/${net}/pools/${encodeURIComponent(pool.address)}/ohlcv/${tf}?aggregate=${agg}&limit=${Math.min(1000, limit)}&currency=${pool.inGram ? 'token' : 'usd'}&token=${encodeURIComponent(addr)}`,
+    { headers: GECKO_HEADERS },
   )) as { data?: { attributes?: { ohlcv_list?: unknown[][] } } };
   return (d.data?.attributes?.ohlcv_list || []).map((r) => toCandle(r, false)).filter((x): x is Candle => !!x).sort((x, y) => x.t - y.t);
 }
 
-/** USD candles of one asset; null for stablecoins (= 1 USD). Cached per asset and interval. */
-async function assetCandles(a: OracleAsset, interval: string, limit: number): Promise<Candle[] | null> {
-  if (STABLES.has(a.code)) return null;
-  const key = `${a.chain}:${a.contract_address?.trim() || a.code}:${interval}:${limit}`;
+/** USD candles of a big coin, from the first of its exchange tickers that is trading. */
+async function coinCandles(a: OracleAsset, interval: string, limit: number): Promise<Candle[]> {
+  let last: unknown = null;
+  for (const sym of cexSymbols(a)) {
+    try {
+      return await cexCandles(sym, interval, limit);
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last instanceof Error ? last : new Error(`No candles for ${a.code}`);
+}
+
+/** load(), cached per asset and interval; the last answer is kept while the source is down. */
+async function cachedCandles(key: string, interval: string, load: () => Promise<Candle[]>): Promise<Candle[]> {
   const ttl = interval === '1m' ? 20_000 : 60_000;
   const hit = candleCache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return hit.data;
   if (hit?.p) return hit.p;
-  const p = (async () => {
-    if (a.chain === 'INTERNAL') return [];
-    if (isNative(a)) {
-      let last: unknown = null;
-      for (const sym of cexSymbols(a)) {
-        try {
-          return await cexCandles(sym, interval, limit);
-        } catch (err) {
-          last = err;
-        }
-      }
-      throw last instanceof Error ? last : new Error(`No candles for ${a.code}`);
-    }
-    return dexCandles(a, interval, limit);
-  })();
-  candleCache.set(key, { at: hit?.at ?? 0, data: hit?.data ?? null, p });
+  if (hit && Date.now() - hit.at < ttl) return hit.data;
+  const p = load();
+  candleCache.set(key, { at: hit?.at ?? 0, data: hit?.data ?? [], p });
   try {
     const data = await p;
     candleCache.set(key, { at: Date.now(), data });
     return data;
   } catch (err) {
-    candleCache.set(key, { at: Date.now() - ttl + 10_000, data: hit?.data ?? null }); // retry in 10 s
-    if (hit?.data) return hit.data;
+    candleCache.set(key, { at: Date.now() - ttl + 10_000, data: hit?.data ?? [] }); // retry in 10 s
+    if (hit?.data.length) return hit.data;
     throw err;
   }
 }
 
-/**
- * A continuous series: buckets with no trades get a flat candle at the previous close, up to `until`
- * (a DEX token that trades a few times a day would otherwise draw a handful of huge, far-apart bars).
- * Keeps at most `max` most recent buckets.
- */
-export function fillGaps(c: Candle[], sec: number, until: number, max: number): Candle[] {
-  if (!c.length) return c;
-  const sorted = [...c].sort((x, y) => x.t - y.t);
-  const end = Math.max(Math.floor(until / sec) * sec, sorted[sorted.length - 1].t);
-  const first = Math.max(sorted[0].t, end - (max - 1) * sec);
-  const byT = new Map(sorted.map((x) => [x.t, x]));
-  let prev = [...sorted].reverse().find((x) => x.t < first) ?? null;
-  const out: Candle[] = [];
-  for (let t = first; t <= end; t += sec) {
-    const hit = byT.get(t);
-    if (hit) {
-      out.push({ ...hit });
-      prev = hit;
-    } else if (prev) {
-      out.push({ t, o: prev.c, h: prev.c, l: prev.c, c: prev.c });
-    }
-  }
-  return out;
-}
+const GRAM: OracleAsset = { code: 'GRAM', chain: 'TON', decimals: 9, contract_address: null };
 
-/** base/quote candles from two USD series (bucket by bucket). */
-export function divideCandles(base: Candle[], quote: Candle[] | null): Candle[] {
-  if (!quote) return base;
-  const q = new Map(quote.map((c) => [c.t, c]));
-  const out: Candle[] = [];
-  for (const b of base) {
-    const x = q.get(b.t);
-    if (!x) continue;
-    const o = b.o / x.o;
-    const c = b.c / x.c;
-    out.push({ t: b.t, o, c, h: Math.max(o, c, b.h / x.c), l: Math.min(o, c, b.l / x.c) });
-  }
-  return out;
+/** One side of a pair for its candles, gaps filled up to now. */
+async function candleLeg(a: OracleAsset, interval: string, limit: number): Promise<Leg> {
+  if (STABLES.has(a.code)) return { unit: 'usd', candles: null };
+  if (a.chain === 'TON' && isNative(a)) return { unit: 'gram', candles: null };
+  if (a.chain === 'INTERNAL') return { unit: 'usd', candles: [] };
+  const sec = INTERVAL_SEC[interval];
+  const fill = (c: Candle[]) => fillGaps(c, sec, Date.now() / 1000, limit);
+  const key = `${a.chain}:${a.contract_address?.trim() || a.code}:${interval}:${limit}`;
+  if (isNative(a)) return { unit: 'usd', candles: fill(await cachedCandles(key, interval, () => coinCandles(a, interval, limit))) };
+  const c = await cachedCandles(key, interval, () => dexCandles(a, interval, limit));
+  const { pool } = await dexPool(a);
+  return { unit: pool.inGram ? 'gram' : 'usd', candles: fill(c), lastTrade: c[c.length - 1]?.t };
 }
 
 /** Candles built from the prices this server saw (used when no outside history exists). */
@@ -587,18 +583,18 @@ export async function marketCandles(
   const n = Math.max(10, Math.min(1000, limit));
   let candles: Candle[] = [];
   let source = 'market';
+  const livePromise = livePrice(symbol, db, { display: true })
+    .then((l) => (l ? Number(l.price) / 10 ** cfg.priceDecimals : 0))
+    .catch(() => 0);
   try {
-    const now = Date.now() / 1000;
-    const [b0, q0] = await Promise.all([assetCandles(cfg.base, interval, n), assetCandles(cfg.quote, interval, n)]);
-    const b = b0 ? fillGaps(b0, sec, now, n) : null;
-    const q = q0 ? fillGaps(q0, sec, now, n) : null;
-    candles = b ? divideCandles(b, q) : (q || []).map((x) => ({ t: x.t, o: 1 / x.o, c: 1 / x.c, h: 1 / x.l, l: 1 / x.h }));
+    const [now, b, q] = await Promise.all([livePromise, candleLeg(cfg.base, interval, n), candleLeg(cfg.quote, interval, n)]);
+    candles = await pairCandles(b, q, async () =>
+      fillGaps(await cachedCandles(`GRAM:${interval}:${n}`, interval, () => coinCandles(GRAM, interval, n)), sec, Date.now() / 1000, n),
+    );
     // where the outside history has no trades yet (flat filler), draw the prices this server sampled
-    if (candles.length) {
-      const lastReal = Math.min(b0?.length ? b0[b0.length - 1].t : Infinity, q0?.length ? q0[q0.length - 1].t : Infinity);
-      const ticks = new Map(tickCandles(symbol, interval).map((x) => [x.t, x]));
-      candles = candles.map((x) => (x.t > lastReal && ticks.has(x.t) ? ticks.get(x.t)! : x));
-    }
+    const lastReal = Math.min(b.lastTrade ?? Infinity, q.lastTrade ?? Infinity);
+    const sampled = new Map(tickCandles(symbol, interval).map((x) => [x.t, x]));
+    candles = settleSinceLastTrade(candles, b, q, now).map((x) => (x.t > lastReal && sampled.get(x.t)) || x);
   } catch {
     candles = [];
   }
@@ -606,26 +602,16 @@ export async function marketCandles(
     candles = tickCandles(symbol, interval);
     source = 'live';
   }
-  const live = await livePrice(symbol, db, { display: true }).catch(() => null);
+  const now = await livePromise;
   const fromExchange = isNative(cfg.base) && STABLES.has(cfg.quote.code);
-  if (live && source === 'market' && candles.length && fromExchange) {
+  if (now && source === 'market' && candles.length && fromExchange) {
     // exchange history that does not end near the live price is the wrong (e.g. renamed) market: do not draw it
-    const p = Number(live.price) / 10 ** cfg.priceDecimals;
-    if (gap(candles[candles.length - 1].c, p) > 0.1) {
+    if (gap(candles[candles.length - 1].c, now) > 0.1) {
       candles = tickCandles(symbol, interval);
       source = 'live';
     }
   }
-  if (live) {
-    const p = Number(live.price) / 10 ** cfg.priceDecimals;
-    const b = Math.floor(Date.now() / 1000 / sec) * sec;
-    const last = candles[candles.length - 1];
-    if (last && last.t === b) {
-      last.c = p;
-      last.h = Math.max(last.h, p);
-      last.l = Math.min(last.l, p);
-    } else if (!last || last.t < b) candles.push({ t: b, o: last ? last.c : p, h: Math.max(p, last?.c ?? p), l: Math.min(p, last?.c ?? p), c: p });
-  }
+  candles = withLivePrice(candles, now, sec);
   return { candles: candles.slice(-n), source };
 }
 
