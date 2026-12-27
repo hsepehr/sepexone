@@ -73,7 +73,7 @@
  "No tokens with a balance": "No hay tokens con saldo",
  "Only tokens you actually hold are shown.": "Solo se muestran los tokens que realmente tienes.",
  "Your addresses are scanned automatically; only tokens with a balance are listed.": "Tus direcciones se revisan automáticamente; solo se listan los tokens con saldo.",
- "PAISA staking rewards": "Recompensas de staking de PAISA",
+ "Staking rewards": "Recompensas de staking",
  "Total earned": "Total ganado",
  "Credited to your exchange account daily at 00:05 UTC.": "Se abona en tu cuenta cada día a las 00:05 UTC.",
  "Staked": "En stake",

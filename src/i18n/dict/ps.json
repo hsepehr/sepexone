@@ -73,7 +73,7 @@
  "No tokens with a balance": "داسې ټوکن نشته چې بیلانس ولري",
  "Only tokens you actually hold are shown.": "یوازې هغه ټوکنونه ښودل کېږي چې تاسو یې رښتیا لرئ.",
  "Your addresses are scanned automatically; only tokens with a balance are listed.": "ستاسو پتې په خپله کتل کېږي؛ یوازې هغه ټوکنونه لېست کېږي چې بیلانس لري.",
- "PAISA staking rewards": "د PAISA سټېکینګ ګټې",
+ "Staking rewards": "د سټېکینګ ګټې",
  "Total earned": "ټوله ګټه",
  "Credited to your exchange account daily at 00:05 UTC.": "هره ورځ په 00:05 UTC ستاسو د صرافۍ حساب ته جمع کېږي.",
  "Staked": "سټېک شوي",

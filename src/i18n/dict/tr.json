@@ -73,7 +73,7 @@
  "No tokens with a balance": "Bakiyesi olan token yok",
  "Only tokens you actually hold are shown.": "Yalnızca gerçekten sahip olduğunuz tokenler gösterilir.",
  "Your addresses are scanned automatically; only tokens with a balance are listed.": "Adresleriniz otomatik taranır; yalnızca bakiyesi olan tokenler listelenir.",
- "PAISA staking rewards": "PAISA stake ödülleri",
+ "Staking rewards": "Stake ödülleri",
  "Total earned": "Toplam kazanç",
  "Credited to your exchange account daily at 00:05 UTC.": "Her gün 00:05 UTC’de borsa hesabınıza yatırılır.",
  "Staked": "Stake edilen",

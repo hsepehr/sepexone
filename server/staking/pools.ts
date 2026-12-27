@@ -337,15 +337,23 @@ export async function listPools(pool: pg.Pool = getPool()) {
 }
 
 export async function myStakes(uid: string, pool: pg.Pool = getPool()) {
-  const [stakes, rewards] = await Promise.all([
+  const [stakes, rewards, summary] = await Promise.all([
     pool.query<{ public_id: string; asset: string; plan_label: string; amount: string; multiplier_bps: number; lock_days: number; unlock_at: Date; earned: string; status: string; created_at: Date }>(
       `SELECT public_id, asset, plan_label, amount::text, multiplier_bps, lock_days, unlock_at, earned::text, status, created_at
          FROM stakes WHERE uid = $1 ORDER BY (status = 'active') DESC, id DESC LIMIT 200`,
       [uid],
     ),
-    pool.query<{ asset: string; date: string; amount: string; paid: boolean }>(
-      `SELECT asset, to_char(epoch_date, 'YYYY-MM-DD') AS date, sum(amount)::text AS amount, bool_and(ledger_tx_id IS NOT NULL) AS paid
-         FROM stake_rewards WHERE uid = $1 GROUP BY asset, epoch_date ORDER BY epoch_date DESC, asset LIMIT 100`,
+    pool.query<{ asset: string; date: string; amount: string; staked: string; paid: boolean }>(
+      `SELECT r.asset, to_char(r.epoch_date, 'YYYY-MM-DD') AS date, sum(r.amount)::text AS amount, sum(s.amount)::text AS staked,
+              bool_and(r.ledger_tx_id IS NOT NULL) AS paid
+         FROM stake_rewards r JOIN stakes s ON s.id = r.stake_id
+        WHERE r.uid = $1 GROUP BY r.asset, r.epoch_date ORDER BY r.epoch_date DESC, r.asset LIMIT 100`,
+      [uid],
+    ),
+    pool.query<{ asset: string; decimals: number; staked: string; earned: string; paid: string }>(
+      `SELECT s.asset, a.decimals, coalesce(sum(s.amount) FILTER (WHERE s.status = 'active'), 0)::text AS staked, sum(s.earned)::text AS earned,
+              (SELECT coalesce(sum(r.amount), 0) FROM stake_rewards r WHERE r.uid = $1 AND r.asset = s.asset AND r.ledger_tx_id IS NOT NULL)::text AS paid
+         FROM stakes s JOIN assets a ON a.code = s.asset WHERE s.uid = $1 GROUP BY s.asset, a.decimals ORDER BY min(s.id)`,
       [uid],
     ),
   ]);
@@ -363,6 +371,7 @@ export async function myStakes(uid: string, pool: pg.Pool = getPool()) {
       createdAt: s.created_at.toISOString(),
     })),
     rewards: rewards.rows,
+    summary: summary.rows,
   };
 }
 

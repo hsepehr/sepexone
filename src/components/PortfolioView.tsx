@@ -6,7 +6,6 @@ import {
   ArrowUpFromLine,
   ArrowUpRight,
   Check,
-  ChevronDown,
   Coins,
   Copy,
   ExternalLink,
@@ -28,6 +27,7 @@ import { fmtUsd, shortAddr, useAssetMeta } from './portfolio/assetMeta';
 import { useExchangeFunds } from './portfolio/useExchangeFunds';
 import { useTonVerify } from './portfolio/useTonVerify';
 import { Segmented } from './portfolio/Sheet';
+import { StakingRewardsCard } from './portfolio/StakingRewardsCard';
 import { DepositSheet } from './portfolio/DepositSheet';
 import { WithdrawSheet } from './portfolio/WithdrawSheet';
 import { useEvmVerify } from './portfolio/useEvmVerify';
@@ -152,10 +152,6 @@ export function PortfolioView() {
     refreshBalances,
     txHistory,
     setAuthModalOpen,
-    stakingConfig,
-    stakingPositions,
-    stakingWithdrawals,
-    stakingRewardLogs,
   } = useAuthBridge();
   const L = tr;
   const meta = useAssetMeta();
@@ -176,7 +172,6 @@ export function PortfolioView() {
   const [copied, setCopied] = useState(false);
   const [openTx, setOpenTx] = useState<OpenTx | null>(null);
   const [showAllActivity, setShowAllActivity] = useState(false);
-  const [showRewards, setShowRewards] = useState(false);
   const [cancelError, setCancelError] = useState('');
 
   useEffect(() => {
@@ -323,40 +318,6 @@ export function PortfolioView() {
   const exchangeUsd = sum(exchangeRows);
   const walletsUsd = sum(tonRows) + sum(evmRows) + sum(futuresRows);
   const totalUsd = exchangeUsd + walletsUsd;
-
-  /* ---------- Staking rewards ---------- */
-  const staking = useMemo(() => {
-    const minWithdrawal = Number(stakingConfig?.minWithdrawalPaisa ?? 1500);
-    const withdrawalFee = Number(stakingConfig?.withdrawalFeePaisa ?? 150);
-    const uid = user?.uid;
-    const myPos = uid ? stakingPositions.filter((p) => p.uid === uid) : [];
-    const myWd = uid ? stakingWithdrawals.filter((w) => w.uid === uid) : [];
-    const myLogs = uid ? stakingRewardLogs.filter((l) => l.uid === uid) : [];
-    const totalAccrued = myPos.reduce((s, p) => s + Number(p.accruedRewardPaisa || 0), 0);
-    const totalClaimed = myPos.reduce((s, p) => s + Number(p.claimedRewardPaisa || 0), 0);
-    const rawAvail = myPos.reduce(
-      (s, p) => s + Math.max(0, Number(p.accruedRewardPaisa || 0) - Number(p.claimedRewardPaisa || 0)),
-      0
-    );
-    const pending = myWd
-      .filter((w) => w.kind === 'reward' && w.status === 'pending')
-      .reduce((s, w) => s + Number(w.grossAmountPaisa ?? w.amountPaisa ?? 0), 0);
-    const availableRewards = Math.max(0, Number((rawAvail - pending).toFixed(6)));
-    const principal = myPos.filter((p) => p.status === 'active').reduce((s, p) => s + Number(p.amountPaisa || 0), 0);
-    const pct = minWithdrawal > 0 ? Math.min(100, (availableRewards / minWithdrawal) * 100) : 100;
-    return {
-      minWithdrawal,
-      withdrawalFee,
-      totalAccrued,
-      totalClaimed,
-      pending,
-      availableRewards,
-      principal,
-      pct,
-      myLogs,
-    };
-  }, [stakingConfig, stakingPositions, stakingWithdrawals, stakingRewardLogs, user?.uid]);
-  const hasStaking = staking.principal > 0 || staking.totalAccrued > 0 || staking.myLogs.length > 0;
 
   /* ---------- Activity: withdrawals, internal transfers, on-chain actions ---------- */
   const cancelWithdrawal = useCallback(
@@ -762,77 +723,7 @@ export function PortfolioView() {
           </section>
 
           <div className="space-y-5">
-            {/* ---------- Staking rewards ---------- */}
-            {user && hasStaking && (
-              <section className="p-2 bg-[#0d1424]/90 border border-slate-800/90 rounded-[28px]">
-                <div className="p-4 bg-[#0B0F19] rounded-[22px] space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-8 h-8 rounded-full bg-emerald-500/15 flex items-center justify-center">
-                        <Coins className="w-4 h-4 text-emerald-400" />
-                      </span>
-                      <span className="text-sm font-bold text-white">{L('سود استیکینگ PAISA', 'PAISA staking rewards')}</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-slate-500">{L('کل سود دریافتی', 'Total earned')}</div>
-                    <div className="text-2xl font-bold text-emerald-400 font-mono-num">
-                      <bdi>
-                        {mask(fmtAmt(staking.totalAccrued))} <span className="text-sm text-slate-400">PAISA</span>
-                      </bdi>
-                    </div>
-                    <div className="mt-1.5 text-[11px] text-slate-400">
-                      {L('هر روز ساعت ۰۰:۰۵ UTC خودکار به حساب صرافی واریز می‌شود.', 'Credited to your exchange account daily at 00:05 UTC.')}
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    {[
-                      [L('در استیک', 'Staked'), staking.principal],
-                      [L('آخرین سود', 'Last reward'), staking.myLogs[0]?.amountPaisa ?? 0],
-                      [L('واریزشده', 'Credited'), staking.totalClaimed],
-                    ].map(([k, v]) => (
-                      <div key={String(k)} className="py-2.5 rounded-2xl bg-white/[0.03]">
-                        <div className="text-[11px] text-slate-500">{k}</div>
-                        <div dir="ltr" className="text-sm font-semibold text-white font-mono-num">
-                          {mask(fmtAmt(Number(v)))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  {staking.pending > 0 && (
-                    <div className="text-[11px] text-amber-300">
-                      {L('در انتظار پرداخت: ', 'Pending payout: ')}
-                      <span dir="ltr" className="font-mono-num">
-                        {fmtAmt(staking.pending)} PAISA
-                      </span>
-                    </div>
-                  )}
-                  {staking.myLogs.length > 0 && (
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => setShowRewards((v) => !v)}
-                        className="w-full flex items-center justify-between text-xs text-slate-400 hover:text-white cursor-pointer"
-                      >
-                        {L('سودهای روزانه', 'Daily rewards')}
-                        <ChevronDown className={`w-4 h-4 transition-transform ${showRewards ? 'rotate-180' : ''}`} />
-                      </button>
-                      {showRewards && (
-                        <div className="mt-2 max-h-[220px] overflow-y-auto divide-y divide-white/[0.04]">
-                          {staking.myLogs.slice(0, 30).map((log) => (
-                            <div key={log.id} dir="ltr" className="flex items-center justify-between py-2 text-xs font-mono-num">
-                              <span className="text-slate-400">{log.epochDate}</span>
-                              <span className="text-sky-300">{log.dailyRatePercent.toFixed(3)}%</span>
-                              <span className="text-emerald-400 font-semibold">+{fmtAmt(log.amountPaisa)}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </section>
-            )}
+            {user && <StakingRewardsCard key={user.uid} funds={funds} show={(n) => mask(fmtAmt(n))} />}
 
             {/* ---------- Activity ---------- */}
             <section className="p-2 bg-[#0d1424]/90 border border-slate-800/90 rounded-[28px]">
