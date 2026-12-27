@@ -27,6 +27,7 @@ import { fmtUsd, shortAddr, useAssetMeta } from './portfolio/assetMeta';
 import { useExchangeFunds } from './portfolio/useExchangeFunds';
 import { useTonVerify } from './portfolio/useTonVerify';
 import { Segmented } from './portfolio/Sheet';
+import { VirtualCards } from './cards/VirtualCards';
 import { StakingRewardsCard } from './portfolio/StakingRewardsCard';
 import { DepositSheet } from './portfolio/DepositSheet';
 import { WithdrawSheet } from './portfolio/WithdrawSheet';
@@ -728,6 +729,7 @@ export function PortfolioView() {
           </section>
 
           <div className="space-y-5">
+            {user && <VirtualCards key={`c${user.uid}`} funds={funds} hidden={hidden} />}
             {user && <StakingRewardsCard key={user.uid} funds={funds} show={(n) => mask(fmtAmt(n))} />}
 
             {/* ---------- Activity ---------- */}

@@ -93,6 +93,8 @@ async function isLarge(c: pg.PoolClient, uid: string, s: Pick<Send, 'asset' | 'a
        UNION ALL
        SELECT asset, amount FROM partner_returns, since WHERE from_uid = $1 AND created_at > since.at AND status <> 'refunded'
        UNION ALL
+       SELECT asset, amount FROM card_orders, since WHERE uid = $1 AND created_at > since.at AND status <> 'refunded'
+       UNION ALL
        -- P2P sales the seller released, and open ones that will be released without asking for a second step
        SELECT asset, escrow FROM p2p_orders, since WHERE seller_uid = $1
           AND ((status = 'completed' AND resolved_by IS NULL AND finished_at > since.at)
@@ -194,6 +196,9 @@ async function needCode(c: pg.PoolClient, uid: string, proof: Proof) {
   if (!proof.code) throw codeNeeded();
   await useCode(c, uid, proof.code);
 }
+
+/** Showing a secret of the account that moves no money by itself (a card number). */
+export const guardPin = async (c: pg.PoolClient, uid: string, proof: Proof = {}) => needPin(c, uid, proof, await totpEnabledAt(c, uid), true);
 
 /** The code of an authenticator when one is on. */
 export async function guardByCode(c: pg.PoolClient, uid: string, proof: Proof = {}) {
