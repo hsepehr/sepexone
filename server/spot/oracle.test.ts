@@ -22,7 +22,16 @@ import {
   type PlaceOrderInput,
 } from './engine.ts';
 import { clearPriceCache } from './mmPrices.ts';
-import { assetUsdPrice, divideCandles, fillGaps, livePrice, setOracleFetch, resetOracle, setSampleMs, setUsdPriceFn, tradablePrice } from './oracle.ts';
+import {
+  divideCandles,
+  fillGaps,
+  pairCandles,
+  pickGeckoPool,
+  settleSinceLastTrade,
+  withLivePrice,
+  type Candle,
+} from '../../src/lib/candles.ts';
+import { assetUsdPrice, livePrice, marketCandles, setOracleFetch, resetOracle, setSampleMs, setUsdPriceFn, tradablePrice } from './oracle.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -355,6 +364,131 @@ describe('GRAM (the renamed TON coin)', () => {
     const p = await fresh();
     assert.equal(p?.price, 800_000n);
     assert.equal(p?.source, 'binance');
+  });
+});
+
+describe('a jetton priced from its STON.fi GRAM pool', () => {
+  const realFetch = globalThis.fetch;
+  const NATIVE = 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c';
+  const CP = ['pool:type:constant_product'];
+  let paisa = '';
+  let pools: unknown[] = [];
+  let gramUsd = 0.8;
+  const nowSec = () => Math.floor(Date.now() / 1000);
+  const HOUR = 3600;
+  const thisHour = () => Math.floor(nowSec() / HOUR) * HOUR;
+  const pool = (gram: number, token: number, more: object = {}) => ({
+    token0_address: paisa, token1_address: NATIVE, reserve0: String(token * 1e9), reserve1: String(gram * 1e9), tags: CP, ...more,
+  });
+
+  before(async () => {
+    const a = await db.query<{ contract_address: string }>(`SELECT contract_address FROM assets WHERE code = 'PAISA'`);
+    paisa = a.rows[0].contract_address.trim();
+    await setPriceFeed(M, { source: 'auto' }, ADMIN, db);
+    setSampleMs(0);
+    // GRAM fell from 1.0 to 0.8 within the last day; PAISA last traded two days ago
+    const get = (async (input: string | URL | Request) => {
+      const u = new URL(String(input instanceof Request ? input.url : input));
+      const ok = (d: unknown) => new Response(JSON.stringify(d), { status: 200 });
+      if (u.host === 'api.ston.fi' && u.pathname.startsWith('/v1/pools/by_market/')) return ok({ pool_list: pools });
+      if (u.host === 'api.ston.fi') return ok({ asset: u.pathname.endsWith(NATIVE) ? { dex_usd_price: String(gramUsd) } : {} });
+      if (u.pathname.endsWith('/klines')) {
+        const n = Number(u.searchParams.get('limit'));
+        return ok(Array.from({ length: n }, (_, i) => {
+          const p = i < n - 12 ? '1' : '0.8';
+          return [(thisHour() - (n - 1 - i) * HOUR) * 1000, p, p, p, p, '1'];
+        }));
+      }
+      if (u.pathname.endsWith('/pools')) {
+        return ok({ data: [{
+          attributes: { address: 'POOL', reserve_in_usd: '100' },
+          relationships: { dex: { data: { id: 'stonfi-v2' } }, base_token: { data: { id: `ton_${paisa}` } }, quote_token: { data: { id: `ton_${NATIVE}` } } },
+        }] });
+      }
+      if (u.pathname.includes('/ohlcv/')) {
+        assert.equal(u.searchParams.get('currency'), 'token');
+        const c = 0.00025;
+        return ok({ data: { attributes: { ohlcv_list: [[thisHour() - 48 * HOUR, c, c, c, c, 1]] } } });
+      }
+      return new Response('x', { status: 503 });
+    }) as typeof fetch;
+    globalThis.fetch = get;
+  });
+  after(() => {
+    globalThis.fetch = realFetch;
+    setSampleMs(5000);
+  });
+  const price = async (symbol: string) => {
+    resetOracle();
+    clearPriceCache();
+    return livePrice(symbol, db, { wait: true });
+  };
+
+  test('the price is the reserve ratio of the deepest plain pool; other pool types and closed pools are ignored', async () => {
+    pools = [
+      pool(1, 1000),
+      pool(70, 280_000), // 0.00025 GRAM
+      pool(900, 1000, { tags: ['pool:type:stable_swap'] }),
+      pool(900, 1000, { deprecated: true }),
+      { ...pool(0, 0), token0_address: NATIVE, token1_address: paisa, reserve0: '5000000000', reserve1: '9000000000' },
+    ];
+    const p = await price(M);
+    assert.equal(p?.price, 200n); // 0.00025 GRAM x 0.8 USD
+    assert.equal(p?.source, 'stonfi');
+  });
+
+  test('24 h ago is priced with GRAM as it was then, and the last candle is the live price', async () => {
+    pools = [pool(70, 280_000)];
+    await price(M);
+    const r = await marketCandles(M, '1h', 25, db);
+    assert.equal(r?.source, 'market');
+    const c = r!.candles;
+    assert.ok(Math.abs(c[0].o - 0.00025) < 1e-12, `open ${c[0].o}`); // GRAM was 1.0
+    assert.ok(Math.abs(c[c.length - 1].o - 0.0002) < 1e-12);
+    assert.equal(c[c.length - 1].c, 0.0002);
+  });
+});
+
+describe('chart candles', () => {
+  const flat = (t: number, p: number): Candle => ({ t, o: p, h: p, l: p, c: p });
+  const gram = async () => [flat(0, 2), flat(60, 1), flat(120, 4)];
+  const token = { unit: 'gram' as const, candles: [flat(0, 3), flat(60, 3), flat(120, 3)], lastTrade: 0 };
+
+  test('a token kept in GRAM: against GRAM it stays still, against USD it follows GRAM', async () => {
+    const never = async () => assert.fail('GRAM/USD is not needed');
+    assert.deepEqual((await pairCandles(token, { unit: 'gram', candles: null }, never)).map((c) => c.c), [3, 3, 3]);
+    assert.deepEqual((await pairCandles(token, { unit: 'usd', candles: null }, gram)).map((c) => c.c), [6, 3, 12]);
+    assert.deepEqual((await pairCandles({ unit: 'gram', candles: null }, { unit: 'usd', candles: null }, gram)).map((c) => c.c), [2, 1, 4]);
+    const back = await pairCandles({ unit: 'usd', candles: null }, token, gram);
+    assert.deepEqual(back.map((c) => c.c), [1 / 6, 1 / 3, 1 / 12]);
+  });
+
+  test('candles since the last trade move to the pool price; a big difference or a USD token is left alone', () => {
+    const usdt = { unit: 'usd' as const, candles: null };
+    const cs = [flat(0, 100), flat(60, 100), flat(120, 100)];
+    const leg = { ...token, lastTrade: 60 };
+    const out = settleSinceLastTrade(cs, leg, usdt, 105);
+    assert.deepEqual(out.map((c) => [c.o, c.c]), [[100, 100], [100, 105], [105, 105]]);
+    assert.equal(settleSinceLastTrade(cs, leg, usdt, 150), cs);
+    assert.equal(settleSinceLastTrade(cs, { ...leg, unit: 'usd' }, usdt, 105), cs);
+  });
+
+  test('the newest candle ends at the live price, and a new bucket opens at the previous close', () => {
+    assert.deepEqual(withLivePrice([flat(60, 5)], 7, 60, 100), [{ t: 60, o: 5, h: 7, l: 5, c: 7 }]);
+    assert.deepEqual(withLivePrice([flat(60, 5)], 7, 60, 125)[1], { t: 120, o: 5, h: 7, l: 5, c: 7, v: 0 });
+  });
+
+  test('the history comes from the biggest STON.fi pool against GRAM', () => {
+    const G = 'ton_EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c';
+    const p = (address: string, dex: string, quote: string, usd: string) => ({
+      attributes: { address, reserve_in_usd: usd },
+      relationships: { dex: { data: { id: dex } }, base_token: { data: { id: 'ton_X' } }, quote_token: { data: { id: quote } } },
+    });
+    const data = [p('dedust', 'dedust', G, '900'), p('usdt', 'stonfi-v2', 'ton_USDT', '800'), p('small', 'stonfi', G, '5'), p('big', 'stonfi-v2', G, '50')];
+    assert.deepEqual(pickGeckoPool({ data }, 'ton'), { address: 'big', inGram: true });
+    assert.deepEqual(pickGeckoPool({ data: data.slice(0, 2) }, 'ton'), { address: 'usdt', inGram: false });
+    assert.deepEqual(pickGeckoPool({ data }, 'bsc'), { address: 'dedust', inGram: false });
+    assert.equal(pickGeckoPool({}, 'ton'), null);
   });
 });
 

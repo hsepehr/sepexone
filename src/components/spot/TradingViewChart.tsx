@@ -48,14 +48,28 @@ function timezone(): string {
   }
 }
 
-type Markets = Map<string, ChartMarket & { priceDp: number }>;
+type Markets = Map<string, ChartMarket & { priceDp: number; livePrice: number | null }>;
 
 /** The TradingView datafeed (JS API), reading markets from a live map so symbol switches need no rebuild. */
 function makeDatafeed(markets: { current: Markets }) {
-  const subs = new Map<string, () => void>();
-  const lastBar = new Map<string, number>();
+  const subs = new Map<string, { symbol: string; sec: number; key: string; onTick: (b: Bar) => void; stop: () => void }>();
+  /** the newest candle drawn, per pair and timeframe */
+  const lastBar = new Map<string, Bar>();
 
   return {
+    /** The page got a new price for `symbol`: move the newest candle there, so chart, header and order book agree. */
+    priceChanged(symbol: string, price: number) {
+      for (const s of subs.values()) {
+        const last = lastBar.get(s.key);
+        if (s.symbol !== symbol || !last) continue;
+        const time = Math.floor(Date.now() / 1000 / s.sec) * s.sec * 1000;
+        if (time < last.time || (time === last.time && last.close === price)) continue;
+        const from = time === last.time ? last : { time, open: last.close, high: last.close, low: last.close, close: price, volume: 0 };
+        const bar = { ...from, close: price, high: Math.max(from.high, price), low: Math.min(from.low, price) };
+        lastBar.set(s.key, bar);
+        s.onTick({ ...bar });
+      }
+    },
     onReady(cb: (c: unknown) => void) {
       setTimeout(() => cb({ supported_resolutions: SUPPORTED, exchanges: [], symbols_types: [] }), 0);
     },
@@ -106,8 +120,8 @@ function makeDatafeed(markets: { current: Markets }) {
         const sec = INTERVAL_SEC[iv];
         const toSec = period.firstDataRequest ? Math.floor(Date.now() / 1000) + sec : period.to;
         const count = Math.min(1000, Math.max(period.countBack || 0, Math.ceil((period.to - period.from) / sec), 2));
-        const { bars } = await pairBars({ symbol, feed: m.feed, interval: iv, toSec, count });
-        if (period.firstDataRequest && bars.length) lastBar.set(`${symbol}:${resolution}`, bars[bars.length - 1].time);
+        const { bars } = await pairBars({ symbol, feed: m.feed, interval: iv, toSec, count, livePrice: m.livePrice });
+        if (period.firstDataRequest && bars.length) lastBar.set(`${symbol}:${resolution}`, { ...bars[bars.length - 1] });
         onResult(bars, { noData: !bars.length });
       } catch (err) {
         onError(err instanceof Error ? err.message : 'error');
@@ -126,13 +140,14 @@ function makeDatafeed(markets: { current: Markets }) {
         if (busy) return;
         busy = true;
         try {
-          const { bars } = await pairBars({ symbol, feed: m.feed, interval: iv, toSec: Math.floor(Date.now() / 1000) + sec, count: 3 });
+          const livePrice = markets.current.get(symbol)?.livePrice;
+          const { bars } = await pairBars({ symbol, feed: m.feed, interval: iv, toSec: Math.floor(Date.now() / 1000) + sec, count: 3, livePrice });
           if (!subs.has(guid)) return;
-          const since = lastBar.get(key) ?? 0;
+          const since = lastBar.get(key)?.time ?? 0;
           for (const b of bars) {
             if (b.time < since) continue;
+            lastBar.set(key, { ...b });
             onTick(b);
-            lastBar.set(key, b.time);
           }
         } catch {
           /* keep the last picture */
@@ -140,10 +155,11 @@ function makeDatafeed(markets: { current: Markets }) {
           busy = false;
         }
       };
-      subs.set(guid, startAutoRefresh(poll, Math.max(POLL_MS[iv], dex ? DEX_MIN_POLL_MS : 0)));
+      const stop = startAutoRefresh(poll, Math.max(POLL_MS[iv], dex ? DEX_MIN_POLL_MS : 0));
+      subs.set(guid, { symbol, sec, key, onTick, stop });
     },
     unsubscribeBars(guid: string) {
-      subs.get(guid)?.();
+      subs.get(guid)?.stop();
       subs.delete(guid);
     },
   };
@@ -168,7 +184,14 @@ export function TradingViewChart({
   wanted.current = market.symbol;
   const [failed, setFailed] = useState(false);
 
-  markets.current.set(market.symbol, { ...market, priceDp });
+  markets.current.set(market.symbol, { ...market, priceDp, livePrice });
+  const datafeed = useRef<ReturnType<typeof makeDatafeed> | null>(null);
+  datafeed.current ??= makeDatafeed(markets);
+
+  useEffect(() => {
+    // a pair with no outside market draws this exchange's own trades, not its reference price
+    if (livePrice && market.feed) datafeed.current?.priceChanged(market.symbol, livePrice);
+  }, [market.symbol, market.feed, livePrice]);
 
   // build the widget once; pair switches go through setSymbol
   useEffect(() => {
@@ -182,7 +205,7 @@ export function TradingViewChart({
         const w = new TV.widget({
           container: box.current,
           library_path: TRADINGVIEW_LIBRARY_PATH,
-          datafeed: makeDatafeed(markets),
+          datafeed: datafeed.current,
           symbol: shown.current,
           interval: savedInterval(),
           // Advanced Charts v33 ships no Persian translation, so the chart stays in English

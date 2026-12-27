@@ -3,14 +3,25 @@
  * costs the server (Cloud Run) and the database (Neon) nothing:
  *
  * - big coins (BTC, ETH, BNB, GRAM/TON, ...): Binance public klines (data-api.binance.vision)
- * - TON jettons: the token's STON.fi pool. STON.fi's API has no candle history, so the history of that
- *   same STON.fi pool comes from GeckoTerminal (which indexes STON.fi), and the live price of the
- *   current candle comes from STON.fi itself.
+ * - TON jettons: the token's STON.fi pool against GRAM. STON.fi's API has no candle history, so the history
+ *   of that same pool comes from GeckoTerminal (which indexes STON.fi), in GRAM.
  * - other BSC tokens: their most liquid pool on GeckoTerminal
  *
- * A pair like JETTON/GRAM is built bucket by bucket from the two USD series (base / quote).
+ * A pair is built bucket by bucket from its two sides (see lib/candles.ts). The newest candle always ends at the
+ * price the page shows (header and order book), which the server reads from the same pool.
  * Only when every outside source fails does the chart ask our own server (/api/spot/candles).
  */
+
+import {
+  fillGaps,
+  pairCandles,
+  pickGeckoPool,
+  settleSinceLastTrade,
+  withLivePrice,
+  type Candle,
+  type GeckoPools,
+  type Leg,
+} from '../../lib/candles';
 
 export type ChartLeg =
   | { kind: 'stable'; code: string }
@@ -36,7 +47,6 @@ export type Interval = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
 export const INTERVAL_SEC: Record<Interval, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 
 const BINANCE = 'https://data-api.binance.vision/api/v3';
-const STONFI = 'https://api.ston.fi/v1';
 const GECKO = 'https://api.geckoterminal.com/api/v2';
 const GT_TF: Record<Interval, [string, number]> = {
   '1m': ['minute', 1],
@@ -58,13 +68,13 @@ const num = (v: unknown) => {
 };
 
 /* ---------------------------------------------------------------------------------------- */
-/* one asset in USD                                                                          */
+/* one side of a pair                                                                        */
 /* ---------------------------------------------------------------------------------------- */
 
 /** Which Binance ticker is alive, per asset (TON was renamed GRAM; the dead one keeps a frozen price). */
 const liveTicker = new Map<string, string>();
 
-async function binanceBars(leg: Extract<ChartLeg, { kind: 'binance' }>, iv: Interval, toSec: number, count: number): Promise<Bar[]> {
+async function binanceBars(leg: Extract<ChartLeg, { kind: 'binance' }>, iv: Interval, toSec: number, count: number): Promise<Candle[]> {
   const known = liveTicker.get(leg.code);
   const tickers = known ? [known, ...leg.tickers.filter((t) => t !== known)] : leg.tickers;
   let last: unknown = null;
@@ -74,38 +84,39 @@ async function binanceBars(leg: Extract<ChartLeg, { kind: 'binance' }>, iv: Inte
         `${BINANCE}/klines?symbol=${t}USDT&interval=${iv}&endTime=${toSec * 1000 - 1}&limit=${Math.min(1000, Math.max(2, count))}`,
       )) as unknown[][];
       const bars = rows
-        .map((r) => ({ time: Number(r[0]), open: num(r[1]), high: num(r[2]), low: num(r[3]), close: num(r[4]), volume: Number(r[5]) || 0 }))
-        .filter((b) => b.open && b.close);
+        .map((r) => ({ t: Number(r[0]) / 1000, o: num(r[1]), h: num(r[2]), l: num(r[3]), c: num(r[4]), v: Number(r[5]) || 0 }))
+        .filter((b) => b.o && b.c);
       // a ticker whose newest candle is old is a dead (renamed) market: skip it while looking at recent data
       const recent = toSec * 1000 > Date.now() - 3 * INTERVAL_SEC[iv] * 1000;
-      if (recent && (!bars.length || Date.now() - bars[bars.length - 1].time > Math.max(3 * INTERVAL_SEC[iv], 900) * 1000)) {
+      if (recent && (!bars.length || Date.now() - bars[bars.length - 1].t * 1000 > Math.max(3 * INTERVAL_SEC[iv], 900) * 1000)) {
         throw new Error(`${t}USDT is not trading`);
       }
-      liveTicker.set(leg.code, t);
+      // further back than this ticker goes: the coin's older ticker may have it
+      if (!bars.length) continue;
+      if (recent) liveTicker.set(leg.code, t);
       return bars;
     } catch (err) {
       last = err;
     }
   }
-  throw last instanceof Error ? last : new Error(`No Binance candles for ${leg.code}`);
+  if (last) throw last instanceof Error ? last : new Error(`No Binance candles for ${leg.code}`);
+  return [];
 }
 
-/** The pool GeckoTerminal draws for a token: on TON the STON.fi pool, elsewhere the most liquid one. */
-const poolOf = new Map<string, Promise<string>>();
+/** The pool GeckoTerminal draws for a token (see pickGeckoPool), looked up once per visit. */
+const poolOf = new Map<string, Promise<{ address: string; inGram: boolean }>>();
 
-function dexPool(leg: Extract<ChartLeg, { kind: 'dex' }>): Promise<string> {
+function dexPool(leg: Extract<ChartLeg, { kind: 'dex' }>) {
   const key = `${leg.network}:${leg.address}`;
   let p = poolOf.get(key);
   if (!p) {
     p = (async () => {
       const d = (await getJson(`${GECKO}/networks/${leg.network}/tokens/${encodeURIComponent(leg.address)}/pools?page=1`, {
         headers: { accept: 'application/json' },
-      })) as { data?: Array<{ attributes?: { address?: string }; relationships?: { dex?: { data?: { id?: string } } } }> };
-      const pools = d.data || [];
-      const ston = pools.find((x) => /^stonfi/.test(x.relationships?.dex?.data?.id || ''));
-      const addr = (leg.network === 'ton' ? ston : null)?.attributes?.address || pools[0]?.attributes?.address;
-      if (!addr) throw new Error(`No DEX pool for ${leg.code}`);
-      return addr;
+      })) as GeckoPools;
+      const pool = pickGeckoPool(d, leg.network);
+      if (!pool) throw new Error(`No DEX pool for ${leg.code}`);
+      return pool;
     })();
     p.catch(() => poolOf.delete(key));
     poolOf.set(key, p);
@@ -113,87 +124,37 @@ function dexPool(leg: Extract<ChartLeg, { kind: 'dex' }>): Promise<string> {
   return p;
 }
 
-async function dexBars(leg: Extract<ChartLeg, { kind: 'dex' }>, iv: Interval, toSec: number, count: number): Promise<Bar[]> {
+/** Candles of a DEX token before `toSec`, gaps filled: in GRAM when its pool is against GRAM, else in USD. */
+async function dexLeg(leg: Extract<ChartLeg, { kind: 'dex' }>, iv: Interval, toSec: number, count: number): Promise<Leg> {
   const pool = await dexPool(leg);
   const [tf, agg] = GT_TF[iv];
   const d = (await getJson(
-    `${GECKO}/networks/${leg.network}/pools/${encodeURIComponent(pool)}/ohlcv/${tf}?aggregate=${agg}&before_timestamp=${toSec}` +
-      `&limit=${Math.min(1000, Math.max(2, count))}&currency=usd&token=${encodeURIComponent(leg.address)}`,
+    `${GECKO}/networks/${leg.network}/pools/${encodeURIComponent(pool.address)}/ohlcv/${tf}?aggregate=${agg}&before_timestamp=${toSec}` +
+      `&limit=${Math.min(1000, Math.max(2, count))}&currency=${pool.inGram ? 'token' : 'usd'}&token=${encodeURIComponent(leg.address)}`,
     { headers: { accept: 'application/json' } },
   )) as { data?: { attributes?: { ohlcv_list?: unknown[][] } } };
-  return (d.data?.attributes?.ohlcv_list || [])
+  const traded = (d.data?.attributes?.ohlcv_list || [])
     .map((r) => {
-      const close = num(r[4]);
-      // GeckoTerminal gives volume in USD; the chart shows volume in the token
-      return { time: Number(r[0]) * 1000, open: num(r[1]), high: num(r[2]), low: num(r[3]), close, volume: close ? Number(r[5]) / close : 0 };
+      const c = num(r[4]);
+      // GeckoTerminal gives volume in the price's currency; the chart shows volume in the token
+      return { t: Number(r[0]), o: num(r[1]), h: num(r[2]), l: num(r[3]), c, v: c ? Number(r[5]) / c : 0 };
     })
-    .filter((b) => b.open && b.close)
-    .sort((a, b) => a.time - b.time);
-}
-
-/** Live USD price of a TON token from STON.fi (moves the newest candle between history updates). */
-async function stonfiUsd(address: string): Promise<number> {
-  const d = (await getJson(`${STONFI}/assets/${encodeURIComponent(address)}`)) as {
-    asset?: { dex_usd_price?: string; dex_price_usd?: string };
+    .filter((b) => b.o && b.c)
+    .sort((a, b) => a.t - b.t);
+  return {
+    unit: pool.inGram ? 'gram' : 'usd',
+    candles: fillGaps(traded, INTERVAL_SEC[iv], Math.min(Date.now() / 1000, toSec - 1)),
+    lastTrade: traded[traded.length - 1]?.t,
   };
-  return num(d.asset?.dex_usd_price || d.asset?.dex_price_usd);
 }
 
-/**
- * A continuous series: a bucket with no trades gets a flat candle at the previous close (a DEX token
- * that trades a few times a day would otherwise draw a handful of huge, far-apart bars).
- */
-function fillGaps(bars: Bar[], sec: number, untilMs: number): Bar[] {
-  if (bars.length < 1) return bars;
-  const step = sec * 1000;
-  const out: Bar[] = [];
-  const end = Math.max(Math.floor(untilMs / step) * step, bars[bars.length - 1].time);
-  let i = 0;
-  let prev: Bar | null = null;
-  for (let t = bars[0].time; t <= end; t += step) {
-    while (i < bars.length && bars[i].time < t) i++;
-    if (i < bars.length && bars[i].time === t) {
-      prev = bars[i];
-      out.push(prev);
-    } else if (prev) out.push({ time: t, open: prev.close, high: prev.close, low: prev.close, close: prev.close, volume: 0 });
-  }
-  return out;
-}
+const GRAM: Extract<ChartLeg, { kind: 'binance' }> = { kind: 'binance', code: 'GRAM', tickers: ['GRAM', 'TON'] };
 
-/** USD candles of one asset ending before `toSec`; null for a stablecoin (= 1 USD). */
-async function legBars(leg: ChartLeg, iv: Interval, toSec: number, count: number, live: boolean): Promise<Bar[] | null> {
-  if (leg.kind === 'stable') return null;
-  if (leg.kind === 'binance') return binanceBars(leg, iv, toSec, count);
-  const sec = INTERVAL_SEC[iv];
-  const bars = fillGaps(await dexBars(leg, iv, toSec, count), sec, Math.min(Date.now(), toSec * 1000 - 1));
-  if (live && leg.network === 'ton' && bars.length) {
-    const p = await stonfiUsd(leg.address).catch(() => 0);
-    if (p) {
-      const step = sec * 1000;
-      const b = Math.floor(Date.now() / step) * step;
-      const last = bars[bars.length - 1];
-      if (last.time === b) bars[bars.length - 1] = { ...last, close: p, high: Math.max(last.high, p), low: Math.min(last.low, p) };
-      else if (last.time < b) bars.push({ time: b, open: last.close, high: Math.max(p, last.close), low: Math.min(p, last.close), close: p, volume: 0 });
-    }
-  }
-  return bars;
-}
-
-/** base/quote candles from two USD series, bucket by bucket. */
-function divide(base: Bar[] | null, quote: Bar[] | null): Bar[] {
-  if (base && !quote) return base;
-  if (!base && quote) return quote.map((x) => ({ time: x.time, open: 1 / x.open, close: 1 / x.close, high: 1 / x.low, low: 1 / x.high, volume: 0 }));
-  if (!base || !quote) return [];
-  const q = new Map(quote.map((x) => [x.time, x]));
-  const out: Bar[] = [];
-  for (const b of base) {
-    const x = q.get(b.time);
-    if (!x) continue;
-    const open = b.open / x.open;
-    const close = b.close / x.close;
-    out.push({ time: b.time, open, close, high: Math.max(open, close, b.high / x.close), low: Math.min(open, close, b.low / x.close), volume: b.volume });
-  }
-  return out;
+async function chartLeg(leg: ChartLeg, iv: Interval, toSec: number, count: number): Promise<Leg> {
+  if (leg.kind === 'stable') return { unit: 'usd', candles: null };
+  if (leg.kind === 'dex') return dexLeg(leg, iv, toSec, count);
+  if (leg.code === 'GRAM' || leg.code === 'TON') return { unit: 'gram', candles: null };
+  return { unit: 'usd', candles: await binanceBars(leg, iv, toSec, count) };
 }
 
 /* ---------------------------------------------------------------------------------------- */
@@ -219,6 +180,8 @@ export interface PairQuery {
   /** candles that start before this time (unix seconds) */
   toSec: number;
   count: number;
+  /** the price the page shows now; the newest candle ends there */
+  livePrice?: number | null;
 }
 
 /**
@@ -230,10 +193,16 @@ export async function pairBars(q: PairQuery): Promise<{ bars: Bar[]; source: str
   if (q.feed) {
     try {
       const [b, c] = await Promise.all([
-        legBars(q.feed.base, q.interval, q.toSec, q.count, live),
-        legBars(q.feed.quote, q.interval, q.toSec, q.count, live),
+        chartLeg(q.feed.base, q.interval, q.toSec, q.count),
+        chartLeg(q.feed.quote, q.interval, q.toSec, q.count),
       ]);
-      const bars = divide(b, c).filter((x) => x.time < q.toSec * 1000);
+      let candles = await pairCandles(b, c, () => binanceBars(GRAM, q.interval, q.toSec, q.count));
+      if (live && q.livePrice && candles.length) {
+        candles = withLivePrice(settleSinceLastTrade(candles, b, c, q.livePrice), q.livePrice, INTERVAL_SEC[q.interval]);
+      }
+      const bars = candles
+        .filter((x) => x.t < q.toSec)
+        .map((x) => ({ time: x.t * 1000, open: x.o, high: x.h, low: x.l, close: x.c, volume: x.v || 0 }));
       const legs = [q.feed.base, q.feed.quote].filter((l) => l.kind !== 'stable');
       const source = legs.some((l) => l.kind === 'dex' && l.network === 'ton') ? 'stonfi' : legs.some((l) => l.kind === 'dex') ? 'dex' : 'binance';
       if (bars.length || !live) return { bars, source: bars.length ? source : 'none' };
