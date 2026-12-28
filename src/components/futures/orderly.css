@@ -88,7 +88,7 @@
 }
 /* the SDK gives these no side space on phones */
 .sepex-referral #oui-affiliate-dashboard-page {
-  padding-inline: 12px;
+  padding: 12px 12px 0;
 }
 @media (max-width: 1023.98px) {
   .sepex-referral .oui-stepCard {
@@ -102,4 +102,20 @@
 /* an arrow the SDK does not turn around for right-to-left languages */
 [dir='rtl'] .sepex-futures-page .oui-bg-primary-darken > .oui-absolute svg {
   transform: scaleX(-1);
+}
+/* the invite link is long: wrap it instead of pushing its Copy button out of the box */
+.sepex-referral .oui-referralInfo-link {
+  gap: 12px;
+}
+.sepex-referral .oui-referralInfo-link > :first-child {
+  min-width: 0;
+  direction: ltr;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.sepex-referral .oui-referralInfo-link > :last-child {
+  flex-shrink: 0;
+}
+.sepex-referral .oui-affiliate-referralInfo > .oui-text-left {
+  text-align: start;
 }
