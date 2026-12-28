@@ -210,9 +210,15 @@ export function verifyTelegramLoginWidget(
   return { valid: true, user: { ...fields, id: fields.id } };
 }
 
-let botInfoCache: { at: number; value: { id: number; username: string } | null } | null = null;
+interface TelegramBotInfo {
+  id: number;
+  username: string;
+  /** a Main Mini App is set in BotFather, so t.me/<bot>?startapp=… links open the site */
+  hasMainApp: boolean;
+}
+let botInfoCache: { at: number; value: TelegramBotInfo | null } | null = null;
 /** Bot id + username from getMe, so the website login button needs no extra setting. */
-async function telegramBotInfo(): Promise<{ id: number; username: string } | null> {
+async function telegramBotInfo(): Promise<TelegramBotInfo | null> {
   const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
   if (!token) return null;
   if (botInfoCache && Date.now() - botInfoCache.at < 60 * 60 * 1000) return botInfoCache.value;
@@ -220,8 +226,11 @@ async function telegramBotInfo(): Promise<{ id: number; username: string } | nul
   const timer = setTimeout(() => ctrl.abort(), 6000);
   try {
     const r = await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: ctrl.signal });
-    const j = (await r.json()) as { ok?: boolean; result?: { id?: number; username?: string } };
-    const value = j.ok && j.result?.id && j.result.username ? { id: j.result.id, username: j.result.username } : null;
+    const j = (await r.json()) as { ok?: boolean; result?: { id?: number; username?: string; has_main_web_app?: boolean } };
+    const value =
+      j.ok && j.result?.id && j.result.username
+        ? { id: j.result.id, username: j.result.username, hasMainApp: j.result.has_main_web_app === true }
+        : null;
     botInfoCache = { at: Date.now(), value };
     return value;
   } finally {
@@ -464,7 +473,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
   app.get('/api/auth/telegram/config', async (_req: Request, res: Response) => {
     try {
       const bot = await telegramBotInfo();
-      res.json(bot ? { enabled: true, botId: bot.id, botUsername: bot.username } : { enabled: false });
+      res.json(bot ? { enabled: true, botId: bot.id, botUsername: bot.username, hasMainApp: bot.hasMainApp } : { enabled: false });
     } catch {
       res.json({ enabled: false });
     }

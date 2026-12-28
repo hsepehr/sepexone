@@ -1,15 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { defaultNS, i18n as sdkI18n, LocaleProvider, type LocaleCode } from '@orderly.network/i18n';
 import { OrderlyAppProvider } from '@orderly.network/react-app';
 import { BottomNavBarWidget, TradingPage } from '@orderly.network/trading';
 import { useMediaQuery } from '@orderly.network/hooks';
-import type { NetworkId } from '@orderly.network/types';
+import type { NetworkId, RouteOption } from '@orderly.network/types';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { FUTURES_CHART_BG as CHART_BG, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
 import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
 import { FuturesLoading } from './FuturesLoading';
+import { FuturesTabs } from './FuturesTabs';
+import { parseFuturesPath, PATHS } from './futuresPaths';
 import { WagmiWalletConnector } from './WagmiWalletConnector';
 import { textDir, tr, type Language } from '../../i18n';
 import './orderly.css';
@@ -47,8 +49,19 @@ const brandTexts = (): Record<string, string> => ({
   'tradingRewards.otherOrderlyDex': tr('DEX دیگر', 'Other DEX'),
   'tradingView.noScriptSrc.2': tr('۲. لطفاً بعداً دوباره تلاش کنید.', '2. Please try again later.'),
   'affiliate.referralLink.earn.tooltip': tr('کارمزد خالص {{brokerName}} پس از کسر کارمزد شبکه', "{{brokerName}}'s net fee after deducting the network fee"),
+  // the broker sets the real rates, so no fixed percentages
+  'affiliate.page.subTitle': tr('کد رفرال خود را با دوستان به اشتراک بگذارید و از معاملات آن‌ها کمیسیون بگیرید.', 'Share your referral code with friends and earn commission from their trades.'),
+  'affiliate.asAffiliate.description': tr('از معاملات دوستان خود کمیسیون بگیرید.', 'Earn commission from your friends’ trades.'),
+  'affiliate.upTo': '',
   'vaults.card.orderly.title': 'OmniVault',
 });
+
+/** Persian texts of the SDK that are unclear here, or too long for their column on phones. */
+const PERSIAN_TEXTS: Record<string, string> = {
+  'affiliate.asAffiliate.affilates': 'رفرال',
+  'common.affiliate': 'رفرال',
+  'markets.column.OI': 'OI',
+};
 
 /** The page languages the SDK has texts for; the others (Pashto, Urdu) use its English ones. */
 const SDK_LOCALES: Partial<Record<Language, () => Promise<{ default?: unknown }>>> = {
@@ -70,7 +83,7 @@ function useLocaleResource(locale: LocaleCode) {
     SDK_LOCALES[locale as Language]!().then((mod) => {
       if (cancelled) return;
       const base = (mod.default ?? mod) as Record<string, string>;
-      const texts: Record<string, string> = { ...base, ...brandTexts() };
+      const texts: Record<string, string> = { ...base, ...brandTexts(), ...(locale === 'fa' ? PERSIAN_TEXTS : {}) };
       // anything a newer SDK adds: never show the provider's name
       for (const [k, v] of Object.entries(texts)) {
         if (typeof v === 'string' && /orderly/i.test(v)) {
@@ -133,6 +146,11 @@ const CHAIN_FILTER = { mainnet: MAINNET_CHAINS };
 const APP_ICONS = { main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-icon.svg' } };
 /** No announcements from the provider. */
 const WIDGET_CONFIGS = { announcement: { excludeOfficial: true } };
+/** Prediction markets are still "coming soon" in the site menu. */
+const FEATURES = { prediction: false };
+
+// Portfolio, Markets and referral load when one of them is opened first.
+const FuturesPages = lazy(() => import('./FuturesPages'));
 
 export default function OrderlyFutures() {
   const { language, setAuthModalOpen } = useAuthBridge();
@@ -148,6 +166,20 @@ export default function OrderlyFutures() {
       /* storage unavailable */
     }
   }, []);
+
+  const [path, setPath] = useState<string>(PATHS.trade);
+  // The SDK asks for pages by the addresses its own sites use; here they are views inside Futures.
+  const navigate = useCallback(
+    (href: string) => {
+      const next = parseFuturesPath(href);
+      if (!next) return;
+      if (next.symbol) onSymbolChange({ symbol: next.symbol });
+      setPath(next.path);
+      window.scrollTo({ top: 0 });
+    },
+    [onSymbolChange],
+  );
+  const onRouteChange = useCallback((option: RouteOption) => navigate(option.href), [navigate]);
 
   const openWalletModal = useCallback(() => setAuthModalOpen(true), [setAuthModalOpen]);
 
@@ -175,13 +207,27 @@ export default function OrderlyFutures() {
             chainFilter={CHAIN_FILTER}
             appIcons={APP_ICONS}
             widgetConfigs={WIDGET_CONFIGS}
+            features={FEATURES}
+            onRouteChange={onRouteChange}
           >
-            <TradingPage
-              symbol={symbol}
-              onSymbolChange={onSymbolChange}
-              tradingViewConfig={TRADING_VIEW_CONFIG}
-            />
-            <TradingViewAttribution className="text-center" />
+            <FuturesTabs path={path} onNavigate={navigate} />
+            {path === PATHS.trade ? (
+              <>
+                <TradingPage
+                  symbol={symbol}
+                  onSymbolChange={onSymbolChange}
+                  tradingViewConfig={TRADING_VIEW_CONFIG}
+                />
+                <TradingViewAttribution className="text-center" />
+              </>
+            ) : (
+              // the SDK mirrors these pages for right-to-left languages; Trade stays left-to-right
+              <div dir={sdkI18n.dir(locale)}>
+                <Suspense fallback={<FuturesLoading />}>
+                  <FuturesPages path={path} symbol={symbol} onNavigate={navigate} />
+                </Suspense>
+              </div>
+            )}
             <MobileAccountBar />
           </OrderlyAppProvider>
         </WagmiWalletConnector>

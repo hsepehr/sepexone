@@ -1085,5 +1085,12 @@
  "Card topped up": "Carte rechargée",
  "${0} was added to your virtual card.": "{0} $ ont été ajoutés à votre carte virtuelle.",
  "Card order not completed": "Commande de carte non aboutie",
- "{0} USDT is back in your balance. Reason: {1}": "{0} USDT sont revenus sur votre solde. Motif : {1}"
+ "{0} USDT is back in your balance. Reason: {1}": "{0} USDT sont revenus sur votre solde. Motif : {1}",
+ "Telegram invite link": "Lien d’invitation Telegram",
+ "Portfolio": "Portefeuille",
+ "Markets": "Marchés",
+ "Futures pages": "Pages Futures",
+ "Accounts": "Comptes",
+ "Share your referral code with friends and earn commission from their trades.": "Partagez votre code de parrainage avec vos amis et gagnez une commission sur leurs trades.",
+ "Earn commission from your friends’ trades.": "Gagnez une commission sur les trades de vos amis."
 }

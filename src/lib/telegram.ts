@@ -23,10 +23,16 @@ export function isTelegramMiniApp(): boolean {
   return Boolean(webApp());
 }
 
+/** What came after ?startapp= in the t.me link that opened the Mini App. */
+export function telegramStartParam(): string | null {
+  return new URLSearchParams(webApp()?.initData || '').get('start_param');
+}
+
 /** Opens this site (on the given page) in the phone's own browser. */
-export function openInExternalBrowser(section?: string) {
+export function openInExternalBrowser(section?: string, params: Record<string, string> = {}) {
   const url = new URL(window.location.origin + window.location.pathname);
   if (section) url.searchParams.set('section', section);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const tg = webApp();
   if (tg?.initData && tg.openLink) {
     // a real Mini App: try_browser asks Telegram for the system browser instead of its in-app one
