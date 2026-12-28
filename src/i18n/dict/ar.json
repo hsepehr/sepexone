@@ -1074,6 +1074,7 @@
  "Card transactions": "معاملات البطاقة",
  "No transactions yet": "لا توجد معاملات بعد",
  "My virtual cards": "بطاقاتي الافتراضية",
+ "Card": "البطاقة",
  "Get a card": "احصل على بطاقة",
  "Your new ${0} card is being prepared…": "يجري تجهيز بطاقتك الجديدة بقيمة {0} دولار…",
  "Your ${0} top-up is in progress…": "شحن بطاقتك بمبلغ {0} دولار قيد التنفيذ…",

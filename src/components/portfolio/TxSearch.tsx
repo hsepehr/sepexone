@@ -39,7 +39,7 @@ export function TxSearch({ statusOf, onOpen }: { statusOf: StatusOf; onOpen: (t:
     setError('');
   };
   return (
-    <div className="px-3 pb-2 space-y-2">
+    <div className="mt-3 space-y-2">
       <form role="search" onSubmit={search} className="relative">
         <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
         <input

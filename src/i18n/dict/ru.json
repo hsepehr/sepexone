@@ -1074,6 +1074,7 @@
  "Card transactions": "Операции по карте",
  "No transactions yet": "Операций пока нет",
  "My virtual cards": "Мои виртуальные карты",
+ "Card": "Карта",
  "Get a card": "Получить карту",
  "Your new ${0} card is being prepared…": "Ваша новая карта на ${0} готовится…",
  "Your ${0} top-up is in progress…": "Пополнение на ${0} выполняется…",

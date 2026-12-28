@@ -8,11 +8,13 @@ import {
   Check,
   Coins,
   Copy,
+  CreditCard,
   ExternalLink,
   Eye,
   EyeOff,
   Layers,
   Lock,
+  History,
   RefreshCw,
   Repeat,
   ScanSearch,
@@ -27,8 +29,9 @@ import { fmtUsd, shortAddr, useAssetMeta } from './portfolio/assetMeta';
 import { useExchangeFunds } from './portfolio/useExchangeFunds';
 import { useTonVerify } from './portfolio/useTonVerify';
 import { Segmented } from './portfolio/Sheet';
-import { VirtualCards } from './cards/VirtualCards';
+import { useVirtualCards, VirtualCardsSheet } from './cards/VirtualCards';
 import { StakingRewardsCard } from './portfolio/StakingRewardsCard';
+import { WalletCard, WalletCardHeader } from './portfolio/WalletCard';
 import { DepositSheet } from './portfolio/DepositSheet';
 import { WithdrawSheet } from './portfolio/WithdrawSheet';
 import { useEvmVerify } from './portfolio/useEvmVerify';
@@ -38,7 +41,7 @@ import { TxSheet, type OpenTx, type StatusOf } from './portfolio/TxSheet';
 import { explorerTx } from '../lib/explorer';
 import { dateLocale, tr, trPair } from '../i18n';
 
-type SheetKind = 'deposit' | 'withdraw' | 'transfer' | null;
+type SheetKind = 'deposit' | 'withdraw' | 'transfer' | 'card' | null;
 
 const STATUS: Record<string, { fa: string; en: string; tone: 'ok' | 'wait' | 'bad' }> = {
   pending_delay: {
@@ -160,6 +163,7 @@ export function PortfolioView() {
   const L = tr;
   const meta = useAssetMeta();
   const funds = useExchangeFunds();
+  const cards = useVirtualCards(funds);
   const ton = useTonVerify(funds.wallets, funds.load);
   const evm = useEvmVerify(funds.wallets, funds.load);
 
@@ -229,19 +233,19 @@ export function PortfolioView() {
             <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
               {spot > 0n && (
                 <span className="inline-flex items-center gap-1 text-amber-300/90">
-                  <Lock className="w-3 h-3" />
+                  <Lock className="w-3 h-3 shrink-0" />
                   {formatUnits(spot, dec, 4)} {L('در سفارش', 'in orders')}
                 </span>
               )}
               {stk > 0n && (
                 <span className="inline-flex items-center gap-1 text-emerald-300/90">
-                  <Lock className="w-3 h-3" />
+                  <Lock className="w-3 h-3 shrink-0" />
                   {formatUnits(stk, dec, 4)} {L('در استیک', 'Staked')}
                 </span>
               )}
               {p2p > 0n && (
                 <a href="/p2p#/ads" className="inline-flex items-center gap-1 text-amber-300 hover:underline">
-                  <Lock className="w-3 h-3" />
+                  <Lock className="w-3 h-3 shrink-0" />
                   {formatUnits(p2p, dec, 4)} {L('قفل در P2P', 'locked in P2P')}
                 </a>
               )}
@@ -409,6 +413,8 @@ export function PortfolioView() {
     label: string;
     icon: React.ReactNode;
     cls: string;
+    /** a dot on the button: something about it needs a look */
+    dot?: string;
   }> = [
     {
       id: 'deposit',
@@ -429,12 +435,38 @@ export function PortfolioView() {
       cls: 'bg-white/[0.07] text-violet-300 border border-white/[0.06]',
     },
   ];
+  // Not everyone has or wants a card, so it is a button here and not a card on the page.
+  if (cards.offered) {
+    actions.push({
+      id: 'card',
+      label: L('کارت', 'Card'),
+      icon: <CreditCard className="w-6 h-6" />,
+      cls: 'bg-white/[0.07] text-cyan-300 border border-white/[0.06]',
+      dot: cards.alert === 'refused' ? 'bg-rose-500' : cards.alert === 'waiting' ? 'bg-amber-400' : undefined,
+    });
+  }
+
+  const accountChip = (cls: string) =>
+    funds.transferMe && (
+      <button
+        type="button"
+        onClick={copyAccount}
+        className={`${cls} items-center gap-1.5 ps-3 pe-2.5 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.06] text-xs text-slate-300 hover:text-white cursor-pointer`}
+        title={L('شماره حساب برای دریافت انتقال', 'Account no. for receiving transfers')}
+      >
+        <span>{L('شماره حساب', 'Account')}</span>
+        <span dir="ltr" className="font-mono-num text-white tracking-wider">
+          {funds.transferMe.accountNo}
+        </span>
+        {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+      </button>
+    );
 
   const renderRow = (r: AssetRow, onClick?: () => void) => (
     <div
       key={r.key}
       onClick={onClick}
-      className={`flex items-center gap-3 px-3 py-3 rounded-2xl transition-colors ${
+      className={`flex items-center gap-3 px-2 py-3 rounded-2xl transition-colors ${
         onClick ? 'hover:bg-white/[0.04] cursor-pointer' : 'hover:bg-white/[0.02]'
       }`}
     >
@@ -443,17 +475,17 @@ export function PortfolioView() {
         <div className="font-semibold text-white truncate">
           <bdi>{r.symbol}</bdi>
         </div>
-        <div className="text-xs text-slate-400 truncate">{r.extra ? r.extra : <bdi>{r.name}</bdi>}</div>
+        <div className={`text-xs text-slate-400 ${r.extra ? '' : 'truncate'}`}>{r.extra ? r.extra : <bdi>{r.name}</bdi>}</div>
       </div>
       <div dir="ltr" className="text-end shrink-0">
-        <div className="text-[15px] font-semibold text-white font-mono-num">{mask(r.amountText)}</div>
+        <div className="text-[13px] min-[360px]:text-[15px] font-semibold text-white font-mono-num">{mask(r.amountText)}</div>
         <div className="text-xs text-slate-400 font-mono-num">{r.usd > 0 ? mask(fmtUsd(r.usd)) : '—'}</div>
       </div>
     </div>
   );
 
   const GroupHeader = ({ icon, title, addr, total }: { icon: React.ReactNode; title: string; addr?: string; total?: number }) => (
-    <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-1">
+    <div className="flex items-center justify-between gap-2 px-2 pt-3 pb-1">
       <div className="flex items-center gap-2 min-w-0">
         {icon}
         <span className="text-sm font-semibold text-slate-200">{title}</span>
@@ -494,7 +526,7 @@ export function PortfolioView() {
   const walletRowsCount = tonRows.length + evmRows.length + futuresRows.length;
 
   return (
-    <div className="relative min-h-[calc(100vh-64px)] px-4 py-6 sm:py-10 pb-28 md:pb-12 overflow-hidden">
+    <div className="relative min-h-[calc(100vh-64px)] px-3 sm:px-4 py-4 sm:py-10 pb-28 md:pb-12 overflow-hidden">
       <div
         aria-hidden
         className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 w-[900px] h-[460px] rounded-full opacity-40 blur-3xl"
@@ -503,119 +535,103 @@ export function PortfolioView() {
         }}
       />
 
-      <div className="relative mx-auto w-full max-w-[1080px] space-y-5">
+      <div className="relative mx-auto w-full max-w-[1080px] space-y-4 sm:space-y-5">
         {/* ---------- Hero: total balance + wallet actions ---------- */}
-        <section className="p-2 bg-[#0d1424]/90 backdrop-blur border border-slate-800/90 rounded-[28px] shadow-2xl shadow-black/40">
-          <div className="relative overflow-hidden px-5 pt-5 pb-6 sm:px-8 sm:pt-7 sm:pb-8 bg-[#0B0F19] rounded-[22px]">
-            <div
-              aria-hidden
-              className="pointer-events-none absolute -top-24 end-[-60px] w-[320px] h-[320px] rounded-full opacity-50 blur-3xl"
-              style={{
-                background: 'radial-gradient(closest-side, rgba(16,185,129,0.25), transparent)',
-              }}
-            />
-            <div className="relative flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-sm text-slate-400">
-                <Wallet className="w-4 h-4" />
-                {L('موجودی کل', 'Total balance')}
-                <button
-                  type="button"
-                  onClick={() => setHidden((v) => !v)}
-                  className="p-1 rounded-full hover:bg-white/5 text-slate-500 hover:text-white cursor-pointer"
-                  aria-label={hidden ? L('نمایش موجودی', 'Show balances') : L('پنهان کردن موجودی', 'Hide balances')}
-                >
-                  {hidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                {funds.transferMe && (
-                  <button
-                    type="button"
-                    onClick={copyAccount}
-                    className="flex items-center gap-1.5 ps-3 pe-2.5 py-1.5 rounded-full bg-white/[0.05] border border-white/[0.06] text-xs text-slate-300 hover:text-white cursor-pointer"
-                    title={L('شماره حساب برای دریافت انتقال', 'Account no. for receiving transfers')}
-                  >
-                    <span className="hidden sm:inline">{L('شماره حساب', 'Account')}</span>
-                    <span dir="ltr" className="font-mono-num text-white tracking-wider">
-                      {funds.transferMe.accountNo}
-                    </span>
-                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={refreshAll}
-                  className="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.05] border border-white/[0.06] text-slate-300 hover:text-white cursor-pointer"
-                  aria-label={L('تازه‌سازی', 'Refresh')}
-                >
-                  <RefreshCw className={`w-4 h-4 ${balancesLoading ? 'animate-spin' : ''}`} />
-                </button>
-              </div>
+        <WalletCard className="px-4 pt-4 pb-5 sm:px-8 sm:pt-7 sm:pb-8">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2 text-sm text-slate-400">
+              <Wallet className="w-4 h-4 shrink-0" />
+              {L('موجودی کل', 'Total balance')}
+              <button
+                type="button"
+                onClick={() => setHidden((v) => !v)}
+                className="p-1 rounded-full hover:bg-white/5 text-slate-500 hover:text-white cursor-pointer"
+                aria-label={hidden ? L('نمایش موجودی', 'Show balances') : L('پنهان کردن موجودی', 'Hide balances')}
+              >
+                {hidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
-
-            <div className="relative sm:flex sm:items-end sm:justify-between sm:gap-6">
-              <div className="mt-4 sm:mt-5 text-center sm:text-start">
-                <div className="text-[40px] sm:text-[52px] leading-none font-bold text-white font-mono-num tracking-tight">
-                  <bdi>{hidden ? '$ ••••••' : fmtUsd(totalUsd)}</bdi>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300">
-                    <Layers className="w-3.5 h-3.5" />
-                    {L('حساب صرافی', 'Exchange')}{' '}
-                    <span dir="ltr" className="font-mono-num">
-                      {mask(fmtUsd(exchangeUsd))}
-                    </span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-300">
-                    <Wallet className="w-3.5 h-3.5" />
-                    {L('کیف پول‌ها', 'Wallets')}{' '}
-                    <span dir="ltr" className="font-mono-num">
-                      {mask(fmtUsd(walletsUsd))}
-                    </span>
-                  </span>
-                </div>
-              </div>
-
-              {/* Wallet-style action buttons */}
-              <div className="mt-7 grid grid-cols-3 gap-3 sm:gap-5 sm:shrink-0">
-                {actions.map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => openSheet(a.id)}
-                    className="group flex flex-col items-center gap-2 cursor-pointer"
-                  >
-                    <span
-                      className={`w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-[20px] flex items-center justify-center transition-transform group-hover:-translate-y-0.5 group-active:scale-95 ${a.cls}`}
-                    >
-                      {a.icon}
-                    </span>
-                    <span className="text-sm font-semibold text-slate-200 group-hover:text-white">{a.label}</span>
-                  </button>
-                ))}
-              </div>
+            <div className="flex items-center gap-2">
+              {accountChip('hidden sm:flex')}
+              <button
+                type="button"
+                onClick={refreshAll}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.05] border border-white/[0.06] text-slate-300 hover:text-white cursor-pointer"
+                aria-label={L('تازه‌سازی', 'Refresh')}
+              >
+                <RefreshCw className={`w-4 h-4 ${balancesLoading ? 'animate-spin' : ''}`} />
+              </button>
             </div>
           </div>
-        </section>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-start">
-          {/* ---------- Assets ---------- */}
-          <section className="p-2 bg-[#0d1424]/90 border border-slate-800/90 rounded-[28px]">
-            <div className="flex items-center justify-between gap-3 px-3 pt-3 pb-2">
-              <h2 className="text-base font-bold text-white">{L('دارایی‌ها', 'Assets')}</h2>
-              <div className="w-[240px] sm:w-[280px]">
-                <Segmented
-                  value={tab}
-                  onChange={setTab}
-                  options={[
-                    { id: 'exchange', label: L('حساب صرافی', 'Exchange') },
-                    { id: 'wallets', label: L('کیف پول‌ها', 'Wallets') },
-                  ]}
-                />
+          <div className="sm:flex sm:items-end sm:justify-between sm:gap-6">
+            <div className="mt-4 sm:mt-5 text-center sm:text-start">
+              <div className="text-[40px] sm:text-[52px] leading-none font-bold text-white font-mono-num tracking-tight">
+                <bdi>{hidden ? '$ ••••••' : fmtUsd(totalUsd)}</bdi>
               </div>
+              <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300">
+                  <Layers className="w-3.5 h-3.5" />
+                  {L('حساب صرافی', 'Exchange')}{' '}
+                  <span dir="ltr" className="font-mono-num">
+                    {mask(fmtUsd(exchangeUsd))}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-300">
+                  <Wallet className="w-3.5 h-3.5" />
+                  {L('کیف پول‌ها', 'Wallets')}{' '}
+                  <span dir="ltr" className="font-mono-num">
+                    {mask(fmtUsd(walletsUsd))}
+                  </span>
+                </span>
+              </div>
+              {accountChip('mx-auto mt-3 flex sm:hidden')}
             </div>
 
-            <div className="px-1 pb-2 min-h-[220px]">
+            {/* Wallet-style action buttons */}
+            <div className={`mt-6 grid ${actions.length > 3 ? 'grid-cols-4' : 'grid-cols-3'} gap-1 sm:mt-7 sm:gap-5 sm:shrink-0`}>
+              {actions.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => openSheet(a.id)}
+                  className="group flex min-w-0 flex-col items-center gap-2 cursor-pointer"
+                >
+                  <span
+                    className={`relative w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-[20px] flex items-center justify-center transition-transform group-hover:-translate-y-0.5 group-active:scale-95 ${a.cls}`}
+                  >
+                    {a.icon}
+                    {a.dot && <span className={`absolute -top-1 -end-1 h-3 w-3 rounded-full ring-2 ring-[#0B0F19] ${a.dot}`} />}
+                  </span>
+                  <span className="max-w-full text-center text-[11px] min-[360px]:text-xs sm:text-sm leading-tight font-semibold text-slate-200 group-hover:text-white">{a.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </WalletCard>
+
+        {/* minmax(0,…) on phones too: without it the longest row sets the width and the cards run off the screen */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-start">
+          {/* ---------- Assets ---------- */}
+          <WalletCard className="px-4 pt-4 pb-2 sm:px-5 sm:pt-5 sm:pb-3">
+            <WalletCardHeader
+              icon={<Layers />}
+              title={L('دارایی‌ها', 'Assets')}
+              action={
+                <div className="w-full sm:w-[280px]">
+                  <Segmented
+                    value={tab}
+                    onChange={setTab}
+                    options={[
+                      { id: 'exchange', label: L('حساب صرافی', 'Exchange') },
+                      { id: 'wallets', label: L('کیف پول‌ها', 'Wallets') },
+                    ]}
+                  />
+                </div>
+              }
+            />
+
+            <div className="-mx-2 mt-2 min-h-[220px]">
               {tab === 'exchange' ? (
                 !user ? (
                   <EmptyState
@@ -719,24 +735,24 @@ export function PortfolioView() {
                       body={L('فقط توکن‌هایی که موجودی دارند نمایش داده می‌شوند.', 'Only tokens you actually hold are shown.')}
                     />
                   )}
-                  <p className="px-3 pt-3 pb-1 text-[11px] text-slate-500 flex items-center gap-1.5">
+                  <p className="px-2 pt-3 pb-1 text-[11px] text-slate-500 flex items-center gap-1.5">
                     <ScanSearch className="w-3.5 h-3.5" />
                     {L('موجودی آدرس‌های شما خودکار اسکن می‌شود؛ فقط توکن‌های با موجودی نمایش داده می‌شوند.', 'Your addresses are scanned automatically; only tokens with a balance are listed.')}
                   </p>
                 </>
               )}
             </div>
-          </section>
+          </WalletCard>
 
-          <div className="space-y-5">
-            {user && <VirtualCards key={`c${user.uid}`} funds={funds} hidden={hidden} />}
+          <div className="min-w-0 space-y-4 sm:space-y-5">
             {user && <StakingRewardsCard key={user.uid} funds={funds} show={(n) => mask(fmtAmt(n))} />}
 
             {/* ---------- Activity ---------- */}
-            <section className="p-2 bg-[#0d1424]/90 border border-slate-800/90 rounded-[28px]">
-              <div className="flex items-center justify-between px-3 pt-3 pb-2">
-                <h2 className="text-base font-bold text-white">{L('فعالیت‌ها', 'Activity')}</h2>
-                {activity.length > 6 && (
+            <WalletCard className="px-4 pt-4 pb-2 sm:px-5 sm:pt-5 sm:pb-3">
+              <WalletCardHeader
+                icon={<History />}
+                title={L('فعالیت‌ها', 'Activity')}
+                action={activity.length > 6 && (
                   <button
                     type="button"
                     onClick={() => setShowAllActivity((v) => !v)}
@@ -745,8 +761,8 @@ export function PortfolioView() {
                     {showAllActivity ? L('کمتر', 'Less') : L('همه', 'See all')}
                   </button>
                 )}
-              </div>
-              {cancelError && <p className="px-3 pb-2 text-xs text-rose-300">{cancelError}</p>}
+              />
+              {cancelError && <p className="mt-3 text-xs text-rose-300">{cancelError}</p>}
               {user && <TxSearch statusOf={statusOf} onOpen={setOpenTx} />}
               {!user ? (
                 <EmptyState
@@ -761,11 +777,11 @@ export function PortfolioView() {
                   body={L('واریزها، برداشت‌ها، انتقال‌ها و سواپ‌های شما اینجا نمایش داده می‌شوند.', 'Your deposits, withdrawals, transfers and swaps show up here.')}
                 />
               ) : (
-                <div className="px-1 pb-2 space-y-0.5">
+                <div className="-mx-2 mt-1 space-y-0.5">
                   {shownActivity.map((a) => {
                     const st = a.status ? STATUS[a.status] : undefined;
                     return (
-                      <div key={a.key} onClick={() => setOpenTx(a.open)} className="flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/[0.04] cursor-pointer">
+                      <div key={a.key} onClick={() => setOpenTx(a.open)} className="flex items-start gap-3 px-2 py-2.5 rounded-2xl hover:bg-white/[0.04] cursor-pointer">
                         <span
                           className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center ${
                             a.icon === 'in'
@@ -788,20 +804,31 @@ export function PortfolioView() {
                           )}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <button type="button" className="text-sm font-semibold text-white truncate cursor-pointer">{a.title}</button>
-                            {a.href && (
-                              <a
-                                href={a.href}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="text-slate-500 hover:text-sky-300"
-                                aria-label="Explorer"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            )}
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <button type="button" className="text-sm font-semibold text-white truncate cursor-pointer">{a.title}</button>
+                              {a.href && (
+                                <a
+                                  href={a.href}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="text-slate-500 hover:text-sky-300"
+                                  aria-label="Explorer"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                            </div>
+                            <div
+                              dir="ltr"
+                              className={`shrink-0 text-xs min-[360px]:text-sm font-semibold font-mono-num ${
+                                // a cancelled or failed one never left
+                                a.positive ? 'text-emerald-400' : a.icon !== 'out' ? 'text-white' : st?.tone === 'bad' ? 'text-slate-400' : 'text-rose-400'
+                              }`}
+                            >
+                              {mask(a.amount)}
+                            </div>
                           </div>
                           <div className={`text-xs text-slate-500 ${a.name ? 'break-words' : 'truncate'}`}>
                             {a.when ? a.when.toLocaleDateString(dateLocale('fa-IR', 'en-US'), { month: 'short', day: 'numeric' }) : ''}
@@ -809,17 +836,6 @@ export function PortfolioView() {
                             <bdi>{a.sub}</bdi> {a.name && <bdi className="text-slate-300">{a.name}</bdi>}
                           </div>
                           {a.note && <div className="truncate text-xs text-slate-500"><bdi>{a.note}</bdi></div>}
-                        </div>
-                        <div className="text-end shrink-0">
-                          <div
-                            dir="ltr"
-                            className={`text-sm font-semibold font-mono-num ${
-                              // a cancelled or failed one never left
-                              a.positive ? 'text-emerald-400' : a.icon !== 'out' ? 'text-white' : st?.tone === 'bad' ? 'text-slate-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {mask(a.amount)}
-                          </div>
                           {st && st.tone !== 'ok' && (
                             <div className={`text-[11px] ${st.tone === 'bad' ? 'text-rose-300' : 'text-amber-300'}`}>
                               {trPair(st)}
@@ -843,7 +859,7 @@ export function PortfolioView() {
                   })}
                 </div>
               )}
-            </section>
+            </WalletCard>
           </div>
         </div>
       </div>
@@ -853,6 +869,7 @@ export function PortfolioView() {
           <DepositSheet open={sheet === 'deposit'} onClose={closeSheet} funds={funds} ton={ton} evm={evm} />
           <WithdrawSheet open={sheet === 'withdraw'} onClose={closeSheet} funds={funds} initialAsset={withdrawAsset} />
           {openTx && <TxSheet open={openTx} statusOf={statusOf} onClose={() => setOpenTx(null)} />}
+          {sheet === 'card' && <VirtualCardsSheet cards={cards} funds={funds} hidden={hidden} onClose={closeSheet} />}
           <TransferSheet open={sheet === 'transfer'} onClose={closeSheet} funds={funds} />
         </>
       )}
