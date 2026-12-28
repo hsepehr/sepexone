@@ -19,10 +19,11 @@ import {
   updatePartnerProject,
   type PartnerProject,
 } from './partners.ts';
+import { siteUrl } from '../site.ts';
 import { acceptReturn, createReturn, getReturn, listReturnUsers, listUserReturns, pickTelegramId, rejectReturn, returnOptions, setReturnLimit, setReturnUser } from './returns.ts';
 
 /** Where a new user signs in with Telegram and receives what is held for them. */
-const signupUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '') || null;
+const signupUrl = () => siteUrl() || null;
 
 /** Errors of the partner API always look like {error: {code, message}}. */
 function apiFail(res: Response, err: unknown) {

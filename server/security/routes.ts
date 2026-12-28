@@ -33,7 +33,7 @@ export async function telegramFactors(uid: string, deps: SecureRouteDeps): Promi
 }
 
 const BUTTONS = (id: string) => ({
-  inline_keyboard: [[{ text: '✅ تأیید / Confirm', callback_data: `sf:y:${id}` }], [{ text: '❌ من نبودم / Not me', callback_data: `sf:n:${id}` }]],
+  inline_keyboard: [[{ text: '✅ Confirm', callback_data: `sf:y:${id}` }], [{ text: '❌ Not me', callback_data: `sf:n:${id}` }]],
 });
 
 /** The user's Telegram accounts that may confirm now, or why there is none. */
@@ -67,7 +67,7 @@ export async function askInTelegram(uid: string, need: TelegramNeeded, deps: Sec
   if (!ready) return refusal;
   limit(`sf-ask:${uid}`, 10, 10 * 60 * 1000);
   const q = await createConfirmation(uid, need.send, ready.map((f) => f.id), pool);
-  const text = `🔐 Sepex\n\n${need.send.message}\n\nاگر خودتان این را خواسته‌اید، تأیید کنید. اگر نه، «من نبودم» را بزنید.\nConfirm only if you asked for this yourself.`;
+  const text = `🔐 Sepex\n\n${need.send.message}\n\nConfirm only if you asked for this yourself. If not, tap "Not me".`;
   const sent = await Promise.all(
     ready.map((f) =>
       tg
@@ -88,10 +88,10 @@ export async function handleConfirmTap(u: TgUpdate, tg: Tg = telegram, pool: pg.
   const yes = m[1] === 'y';
   const message = await decideConfirmation(m[2], String(cb.from.id), yes, pool);
   const result = !message
-    ? '⌛ این درخواست دیگر معتبر نیست.\nThis request is no longer valid.'
+    ? '⌛ This request is no longer valid.'
     : yes
-      ? '✅ تأیید شد. به سایت برگردید.\nConfirmed. Go back to the site.'
-      : '❌ رد شد و پولی نرفت. اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.\nStopped, nothing was sent. If this was not you, someone is in your account: contact support now.';
+      ? '✅ Confirmed. Go back to the site.'
+      : '❌ Stopped, nothing was sent. If this was not you, someone is in your account: contact support now.';
   await tg.call('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
   if (cb.message) {
     await tg
@@ -117,59 +117,38 @@ export async function confirmable<T>(uid: string, body: unknown, deps: SecureRou
 
 const TOTP_ON: UserAlert = {
   id: 'totp_on',
-  text: `🔐 کد Google Authenticator برای حساب Sepex شما روشن شد.
-اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
-
-🔐 An authenticator app was turned on for your Sepex account.
+  text: `🔐 An authenticator app was turned on for your Sepex account.
 If this was not you, someone is in your account: contact support now.`,
 };
 const TOTP_OFF: UserAlert = {
   id: 'totp_off',
-  text: `🔓 کد Google Authenticator حساب Sepex شما خاموش شد.
-اگر کار شما نبود، همین حالا به پشتیبانی پیام دهید.
-
-🔓 The authenticator of your Sepex account was turned off.
+  text: `🔓 The authenticator of your Sepex account was turned off.
 If this was not you, contact support now.`,
 };
 const TOTP_RESET: UserAlert = {
   id: 'totp_reset',
-  text: `🔓 پشتیبانی Google Authenticator حساب Sepex شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است.
-اگر شما نخواسته بودید، همین حالا به پشتیبانی پیام دهید.
-
-🔓 Support removed the authenticator of your Sepex account. Withdrawals and sends are closed for 24 hours.
+  text: `🔓 Support removed the authenticator of your Sepex account. Withdrawals and sends are closed for 24 hours.
 If you did not ask for this, contact support now.`,
 };
 
 const PIN_ON: UserAlert = {
   id: 'pin_on',
-  text: `🔐 برای حساب Sepex شما پین ساخته شد.
-اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
-
-🔐 A PIN was created for your Sepex account.
+  text: `🔐 A PIN was created for your Sepex account.
 If this was not you, someone is in your account: contact support now.`,
 };
 const PIN_CHANGED: UserAlert = {
   id: 'pin_changed',
-  text: `🔐 پین حساب Sepex شما عوض شد.
-اگر کار شما نبود، همین حالا به پشتیبانی پیام دهید.
-
-🔐 The PIN of your Sepex account was changed.
+  text: `🔐 The PIN of your Sepex account was changed.
 If this was not you, contact support now.`,
 };
 const PIN_RESET: UserAlert = {
   id: 'pin_reset',
-  text: `🔐 پین حساب Sepex شما بعد از فراموشی از نو ساخته شد. برداشت و ارسال تا ۲۴ ساعت بسته است.
-اگر کار شما نبود، کسی وارد حساب شما شده است: همین حالا به پشتیبانی پیام دهید.
-
-🔐 A new PIN was set for your Sepex account in place of a forgotten one. Withdrawals and sends are closed for 24 hours.
+  text: `🔐 A new PIN was set for your Sepex account in place of a forgotten one. Withdrawals and sends are closed for 24 hours.
 If this was not you, someone is in your account: contact support now.`,
 };
 const PIN_REMOVED: UserAlert = {
   id: 'pin_removed',
-  text: `🔓 پشتیبانی پین حساب Sepex شما را برداشت. برداشت و ارسال تا ۲۴ ساعت بسته است. بعد از آن پین تازه می‌سازید.
-اگر شما نخواسته بودید، همین حالا به پشتیبانی پیام دهید.
-
-🔓 Support removed the PIN of your Sepex account. Withdrawals and sends are closed for 24 hours, then you choose a new PIN.
+  text: `🔓 Support removed the PIN of your Sepex account. Withdrawals and sends are closed for 24 hours, then you choose a new PIN.
 If you did not ask for this, contact support now.`,
 };
 
@@ -181,7 +160,7 @@ export function assertFreshLogin(authTime: number, now = Date.now()) {
 
 /** A new PIN for a forgotten one: proven by the authenticator or in Telegram, like a large send. */
 export async function resetForgottenPin(uid: string, body: { pin?: unknown }, deps: SecureRouteDeps, tg: Tg = telegram, pool: pg.Pool = getPool()): Promise<Date> {
-  const ask = { asset: '', amount: 0n, action: 'pin-reset', message: 'ساختن پین تازه به جای پین فراموش‌شده\nA new PIN in place of the forgotten one' };
+  const ask = { asset: '', amount: 0n, action: 'pin-reset', message: 'A new PIN in place of the forgotten one' };
   try {
     const { code, confirmation } = await readProof(uid, { ...body, sfPin: undefined }, pool);
     return await replacePin(uid, body.pin, async (c) => needOwner(c, uid, ask, { code, confirmation }, await totpEnabledAt(c, uid)), pool);

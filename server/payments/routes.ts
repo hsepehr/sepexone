@@ -6,6 +6,7 @@ import { TonClient } from '../chain/tonClient.ts';
 import { createProofPayload, verifyTonProof, type TonProofInput } from '../chain/tonProof.ts';
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
+import { siteHosts } from '../site.ts';
 
 import { runSigner, wakeSigner, type SignerRun } from './signerWake.ts';
 import { deliverWebhooks, expireHeldTransfers } from '../partners/partners.ts';
@@ -44,16 +45,6 @@ export function proofSecret(): string {
   const s = (process.env.TON_PROOF_SECRET || '').trim();
   if (s.length < 32) throw new WithdrawalError(503, 'Wallet verification is not configured (TON_PROOF_SECRET)');
   return s;
-}
-
-function allowedDomains(): string[] {
-  const list = (process.env.TON_PROOF_DOMAINS || '').split(',').map((d) => d.trim()).filter(Boolean);
-  if (list.length) return list;
-  try {
-    return process.env.APP_URL ? [new URL(process.env.APP_URL).host] : [];
-  } catch {
-    return [];
-  }
 }
 
 function depositAddress(): Address {
@@ -139,7 +130,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       const result = await verifyTonProof(req.body as TonProofInput, {
         secret: proofSecret(),
         uid: user.uid,
-        allowedDomains: allowedDomains(),
+        allowedDomains: siteHosts(),
         fetchPublicKey: async (addr) => {
           try {
             const stack = await client.runGetMethod(addr, 'get_public_key');

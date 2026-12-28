@@ -45,8 +45,8 @@ export async function toSupport(m: TgMessage, who: Sender, tg: Tg, pool: pg.Pool
   const inline = text && text.length <= MAX_INLINE_TEXT ? text : null;
   const header = [
     `💬 ${name}${m.from?.username ? ` @${m.from.username}` : ''}`,
-    `Telegram: ${who.tgId}${account ? ` | حساب Sepex: ${account}` : ''}`,
-    ...(recent ? [] : ['برای جواب، روی همین پیام Reply بزنید.']),
+    `Telegram: ${who.tgId}${account ? ` | Sepex account: ${account}` : ''}`,
+    ...(recent ? [] : ['To answer, reply to this message (Reply).']),
   ].join('\n');
   try {
     const sent = await tg.call<{ message_id: number }>('sendMessage', { chat_id: chat, text: inline ? `${header}\n\n${inline}` : header, link_preview_options: { is_disabled: true } });
@@ -79,9 +79,9 @@ export async function answerFromSupport(m: TgMessage, tg: Tg, pool: pg.Pool = ge
   } catch (e) {
     const why = (e as Error).message;
     console.error('[support] answer not delivered:', why);
-    await back(cannotReach(why) ? '❌ جواب نرسید: این کاربر ربات را بسته است.' : '❌ جواب نرسید. لطفاً دوباره بفرستید.');
+    await back(cannotReach(why) ? '❌ Not delivered: this person has blocked the bot.' : '❌ Not delivered. Please send it again.');
     return true;
   }
-  await back('✅ جواب به کاربر رسید.').catch(() => {}); // the answer itself has arrived
+  await back('✅ Your answer was delivered.').catch(() => {}); // the answer itself has arrived
   return true;
 }

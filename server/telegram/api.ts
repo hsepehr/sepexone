@@ -1,5 +1,6 @@
 /** Small Telegram Bot API client for the bot's webhook (free, only needs TELEGRAM_BOT_TOKEN). */
 import crypto from 'node:crypto';
+import { siteHosts, siteUrl } from '../site.ts';
 
 export interface Tg {
   call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;
@@ -56,15 +57,28 @@ export function isFromTelegram(header: unknown): boolean {
   return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expected));
 }
 
+const WEBHOOK_PATH = '/api/telegram/webhook';
 const webhookUrl = () => {
-  const base = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  return base.startsWith('https://') ? `${base}/api/telegram/webhook` : '';
+  const base = siteUrl();
+  return base.startsWith('https://') ? `${base}${WEBHOOK_PATH}` : '';
 };
+
+/** After a move to a new domain the bot may still call the old one, which is this same server. */
+function isOurWebhook(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && u.pathname === WEBHOOK_PATH && siteHosts().includes(u.host);
+  } catch {
+    return false;
+  }
+}
 
 export interface BotStatus {
   configured: boolean;
   username: string | null;
   connected: boolean;
+  /** Connected through another domain of this website: connecting again moves it to the main one. */
+  oldDomain: boolean;
   /** Host of another program that already receives this bot's messages. */
   otherHost: string | null;
   lastError: string | null;
@@ -73,14 +87,14 @@ export interface BotStatus {
 let cached: { at: number; value: BotStatus } | null = null;
 
 export async function botStatus(fresh = false, tg: Tg = telegram): Promise<BotStatus> {
-  if (!botToken()) return { configured: false, username: null, connected: false, otherHost: null, lastError: null };
+  if (!botToken()) return { configured: false, username: null, connected: false, oldDomain: false, otherHost: null, lastError: null };
   if (!fresh && cached && Date.now() - cached.at < 10 * 60_000) return cached.value;
   const [me, hook] = await Promise.all([
     tg.call<{ username?: string }>('getMe'),
     tg.call<{ url?: string; last_error_message?: string; last_error_date?: number }>('getWebhookInfo'),
   ]);
   const url = hook.url || '';
-  const connected = Boolean(url) && url === webhookUrl();
+  const connected = isOurWebhook(url);
   let otherHost: string | null = null;
   if (url && !connected) {
     try {
@@ -90,7 +104,7 @@ export async function botStatus(fresh = false, tg: Tg = telegram): Promise<BotSt
     }
   }
   const recent = hook.last_error_date && Date.now() / 1000 - hook.last_error_date < 3600;
-  const value = { configured: true, username: me.username || null, connected, otherHost, lastError: recent ? hook.last_error_message || null : null };
+  const value = { configured: true, username: me.username || null, connected, oldDomain: connected && url !== webhookUrl(), otherHost, lastError: recent ? hook.last_error_message || null : null };
   cached = { at: Date.now(), value };
   return value;
 }

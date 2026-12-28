@@ -451,7 +451,7 @@ export async function confirmTransfer(
         asset: p.asset,
         amount,
         action: `transfer:${p.nonce}`,
-        message: `انتقال ${sum} به ${shown.name}، حساب ${toNo}\nTransfer of ${sum} to ${shown.name}, account ${toNo}`,
+        message: `Transfer of ${sum} to ${shown.name}, account ${toNo}`,
       },
       prices,
       proof,

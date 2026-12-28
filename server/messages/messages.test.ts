@@ -74,7 +74,7 @@ describe('support chat', () => {
     const arrived = to(ADMIN)[0];
     assert.match(arrived.p.text, /Sara @sara[\s\S]*22222[\s\S]*12345678[\s\S]*سلام/);
     assert.equal(to(22222).length, 1);
-    assert.match(to(22222)[0].p.text, /به پشتیبانی رسید/);
+    assert.match(to(22222)[0].p.text, /Support has your message/);
     assert.equal(to(22222)[0].p.reply_markup, undefined);
     const asked = n;
     await send(22222, { text: 'second' });
@@ -203,7 +203,7 @@ describe('admin messages', () => {
 
   test('a security alert shows behind the bell of that user only, and not in the admin list', async () => {
     const before = (await listMessages({}, pool)).messages[0].id;
-    await addAlertMessage('sec', { id: 'wallet_new', vars: ['TON', 'UQab…cdef'], text: 'متن\n\nText' }, pool);
+    await addAlertMessage('sec', { id: 'wallet_new', vars: ['TON', 'UQab…cdef'], text: 'Text' }, pool);
     const [m] = await myMessages('sec', pool);
     assert.deepEqual([m.alert, m.vars, m.read], ['wallet_new', ['TON', 'UQab…cdef'], false]);
     assert.equal((await myMessages('other', pool)).some((x) => x.id === m.id), false);

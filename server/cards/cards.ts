@@ -15,6 +15,7 @@ import { assertCanSendOut } from '../kyc/kyc.ts';
 import { telegramNotifier, type Notify } from '../payments/hotWallet.ts';
 import { assertNotBlocked, inTx, SecurityError } from '../security/controls.ts';
 import { guardPin, guardSend, loadSendPrices, type Proof } from '../security/guard.ts';
+import { siteUrl, withLink } from '../site.ts';
 import { uidFromAccount } from '../transfers/payouts.ts';
 import { TransferError } from '../transfers/transfers.ts';
 import { cardFeeCents, type CardFees } from '../../src/lib/cardFees.ts';
@@ -202,7 +203,7 @@ export async function createCardOrder(
           asset: PAY_ASSET,
           amount,
           action: `card:${kind}:${cardId ?? 'new'}:${amount}`,
-          message: kind === 'issue' ? `گرفتن کارت مجازی، ${total}\nNew virtual card, ${total}` : `شارژ کارت مجازی، ${total}\nVirtual card top-up, ${total}`,
+          message: kind === 'issue' ? `New virtual card, ${total}` : `Virtual card top-up, ${total}`,
         },
         prices,
         input.proof,
@@ -279,7 +280,7 @@ export async function rejectCardOrder(publicId: string, input: { reason?: unknow
 /* ------------------------------------------------------------------ */
 
 function callbackUrl(orderId: string): string {
-  const base = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  const base = siteUrl();
   if (!base.startsWith('https://')) throw new CardError(503, 'APP_URL is not set, so Ferro could not reach this server');
   return `${base}/api/cards/ferro/webhook?order=${orderId}`;
 }
@@ -489,7 +490,7 @@ export async function handleFerroEvent(e: FerroEvent, hint: string, pool: pg.Poo
     return { sync };
   });
 
-  if (out.problem) await notify(`⚠️ Sepex: یک پیام فیرو نیاز به بررسی شما دارد (${out.problem})\n${type} ${refs[0] ?? ''}\nپنل ادمین ← کارت‌های مجازی`);
+  if (out.problem) await notify(withLink(`⚠️ Sepex: a Ferro message needs your review (${out.problem})\n${type} ${refs[0] ?? ''}\nAdmin panel → Virtual cards`, '/'));
   // The balance at Ferro is the true one. If it cannot be read now, the sum above stays until the next time.
   if (out.sync) await refresh(out.sync.id, out.sync.ref, api, pool).catch((err: Error) => console.error('[cards] could not read the card at Ferro:', err.message));
   const { sync: _, ...result } = out;

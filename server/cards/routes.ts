@@ -5,6 +5,7 @@ import { telegramNotifier } from '../payments/hotWallet.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
 import { confirmable } from '../security/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
+import { withLink } from '../site.ts';
 import { limit } from '../transfers/routes.ts';
 import {
   adminCards, cardDetails, CardError, checkCardOrder, createCardOrder, handleFerroEvent, myCards, rejectCardOrder, saveCardSettings, submitCardOrder, syncCard, type EventResult, type FerroEvent,
@@ -14,15 +15,15 @@ import { isFromFerro, keyMode } from './ferro.ts';
 const money = (cents: number) => (cents / 100).toFixed(2);
 const readyAlert = (cents: number): UserAlert => ({
   id: 'card_ready', vars: [money(cents)],
-  text: `💳 کارت مجازی ${money(cents)} دلاری شما آماده است. آن را در «کیف پول» سایت Sepex ببینید.\n\n💳 Your $${money(cents)} virtual card is ready. See it in Wallet on Sepex.`,
+  text: `💳 Your $${money(cents)} virtual card is ready. See it in Wallet on Sepex.`,
 });
 const fundedAlert = (cents: number): UserAlert => ({
   id: 'card_funded', vars: [money(cents)],
-  text: `💳 ${money(cents)} دلار به کارت مجازی شما اضافه شد.\n\n💳 $${money(cents)} was added to your virtual card.`,
+  text: `💳 $${money(cents)} was added to your virtual card.`,
 });
 const refusedAlert = (total: string, reason: string): UserAlert => ({
   id: 'card_refused', vars: [total, reason],
-  text: `💳 سفارش کارت مجازی انجام نشد و ${total} تتر به موجودی شما برگشت. دلیل: ${reason}\n\n💳 Your virtual card order was not completed and ${total} USDT is back in your balance. Reason: ${reason}`,
+  text: `💳 Your virtual card order was not completed and ${total} USDT is back in your balance. Reason: ${reason}`,
 });
 
 export function registerCardRoutes(app: Express, deps: SecureRouteDeps): void {
@@ -59,7 +60,7 @@ export function registerCardRoutes(app: Express, deps: SecureRouteDeps): void {
       const out = await confirmable(uid, b, deps, (proof) => createCardOrder({ uid, kind: b.kind, card: b.card, amountUsd: b.amountUsd, requestKey: b.requestKey, proof }));
       if (out.created) {
         const o = out.order;
-        await telegramNotifier()(`💳 Sepex: سفارش تازهٔ کارت مجازی\n${o.kind === 'issue' ? 'کارت نو' : 'شارژ کارت'}، ${money(o.cardCents)} دلار\n${o.id}\nپنل ادمین ← کارت‌های مجازی`);
+        await telegramNotifier()(withLink(`💳 Sepex: new virtual card order\n${o.kind === 'issue' ? 'New card' : 'Top-up'}, $${money(o.cardCents)}\n${o.id}\nAdmin panel → Virtual cards`, '/'));
       }
       return out;
     }, 'Could not place the order'),

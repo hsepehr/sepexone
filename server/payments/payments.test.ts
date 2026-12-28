@@ -906,7 +906,7 @@ describe('who may withdraw', () => {
     const n = await alertReviews(pool, async (t) => void said.push(t));
     assert.ok(n > 0);
     assert.equal(said.length, 1);
-    assert.match(said[0], /اولین برداشت/);
+    assert.match(said[0], /first withdrawal of this account/);
     assert.equal(await alertReviews(pool, async (t) => void said.push(t)), 0);
     assert.equal(said.length, 1);
   });

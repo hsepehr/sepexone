@@ -127,7 +127,7 @@ export function registerMessageRoutes(app: Express, deps: SecureRouteDeps): void
       const chatId = String(req.body?.chatId ?? '').trim();
       if (!/^\d{5,20}$/.test(chatId)) throw new MessageError(400, 'Enter the numeric Telegram ID');
       // saved only when the bot can really write there
-      await telegram.call('sendMessage', { chat_id: chatId, text: '✅ پیام‌های پشتیبانی Sepex از این پس به این چت می‌آید. برای جواب دادن، روی پیام کاربر Reply بزنید.' }).catch((e: Error) => {
+      await telegram.call('sendMessage', { chat_id: chatId, text: '✅ Sepex support messages now come to this chat. To answer someone, reply to their message (Reply).' }).catch((e: Error) => {
         throw new MessageError(409, `Telegram could not write to this ID. Open the bot with that account, press Start, and try again. (${e.message})`);
       });
       await setSupportChat(chatId, admin.uid);

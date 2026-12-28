@@ -7,6 +7,7 @@
  */
 import type pg from 'pg';
 import { isVerified } from '../kyc/kyc.ts';
+import { withLink } from '../site.ts';
 import { human, telegramNotifier, type Notify } from './hotWallet.ts';
 
 type Db = pg.Pool | pg.PoolClient;
@@ -139,8 +140,8 @@ export async function alertReviews(pool: pg.Pool, notify: Notify = telegramNotif
   if (!r.rowCount) return 0;
   const lines = r.rows
     .slice(0, 15)
-    .map((w) => `• ${human(w.amount, w.decimals)} ${w.asset} (${w.network}) ${w.public_id}${w.first ? ' · اولین برداشت این حساب' : ''}`);
+    .map((w) => `• ${human(w.amount, w.decimals)} ${w.asset} (${w.network}) ${w.public_id}${w.first ? ' · first withdrawal of this account' : ''}`);
   if (r.rows.length > lines.length) lines.push(`+${r.rows.length - lines.length}`);
-  await notify(`🔔 Sepex: برداشت در انتظار تأیید شما\n${lines.join('\n')}\nپنل ادمین ← صف برداشت‌ها`);
+  await notify(withLink(`🔔 Sepex: withdrawals waiting for your approval\n${lines.join('\n')}\nAdmin panel → Withdrawals`, '/'));
   return r.rows.length;
 }

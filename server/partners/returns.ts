@@ -191,7 +191,7 @@ export async function createReturn(
         asset,
         amount,
         action: `return:${projectId}:${asset}:${amount}:${telegramId}`,
-        message: `انتقال ${sum} به ${p.rows[0].label}، تلگرام ${telegramId}\nTransfer of ${sum} to ${p.rows[0].label}, Telegram ${telegramId}`,
+        message: `Transfer of ${sum} to ${p.rows[0].label}, Telegram ${telegramId}`,
       },
       prices,
       input.proof,

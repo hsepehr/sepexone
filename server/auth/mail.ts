@@ -10,6 +10,7 @@ import { getApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import nodemailer from 'nodemailer';
 import type { SecureRouteDeps } from '../secureRoutes.ts';
+import { siteUrl } from '../site.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
 /** One account can't use up the mailbox's daily limit and so silence everybody else's alerts. */
@@ -43,18 +44,14 @@ export async function verifiedEmailOf(uid: string, deps: SecureRouteDeps): Promi
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** The alert texts are a Persian part, an empty line, then an English part. */
 export function alertHtml(text: string, site: string): string {
-  const parts = text.split('\n\n').map((part) => {
-    const rtl = /[\u0600-\u06FF]/.test(part);
-    return `<p dir="${rtl ? 'rtl' : 'ltr'}" style="margin:0 0 20px;text-align:${rtl ? 'right' : 'left'}">${escapeHtml(part).replace(/\n/g, '<br>')}</p>`;
-  });
-  const link = site ? `<p dir="ltr" style="margin:0"><a href="${escapeHtml(site)}">${escapeHtml(site)}</a></p>` : '';
-  return `<div style="font-family:Tahoma,Arial,sans-serif;font-size:15px;line-height:1.8;color:#1e293b;max-width:560px">${parts.join('')}${link}</div>`;
+  const parts = text.split('\n\n').map((part) => `<p style="margin:0 0 20px">${escapeHtml(part).replace(/\n/g, '<br>')}</p>`);
+  const link = site ? `<p style="margin:0"><a href="${escapeHtml(site)}">${escapeHtml(site)}</a></p>` : '';
+  return `<div dir="ltr" style="font-family:Tahoma,Arial,sans-serif;font-size:15px;line-height:1.8;color:#1e293b;max-width:560px">${parts.join('')}${link}</div>`;
 }
 
 export async function sendMail(to: string, text: string): Promise<void> {
-  const site = env('APP_URL').replace(/\/+$/, '');
+  const site = siteUrl();
   const port = Number(env('SMTP_PORT')) || 465;
   const transport = nodemailer.createTransport({
     host: env('SMTP_HOST') || 'smtp.gmail.com',
@@ -70,7 +67,7 @@ export async function sendMail(to: string, text: string): Promise<void> {
     await transport.sendMail({
       from: { name: 'Sepex', address: env('SMTP_FROM') || env('SMTP_USER') },
       to: { name: '', address: to },
-      subject: 'هشدار امنیتی Sepex | Security alert',
+      subject: 'Sepex security alert',
       text: site ? `${text}\n\n${site}` : text,
       html: alertHtml(text, site),
     });

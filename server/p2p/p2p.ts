@@ -16,6 +16,7 @@ import { formatUnits, parseUnits } from '../../src/lib/units.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
 import { assertNotBlocked, loadControls, SecurityError } from '../security/controls.ts';
 import { canConfirmByCode, guardSale, guardSend, guardSmallRelease, loadSendPrices, type CanConfirm, type Proof } from '../security/guard.ts';
+import { withLink } from '../site.ts';
 
 export class P2PError extends Error {
   status: number;
@@ -1210,7 +1211,7 @@ export async function releaseOrder(uid: string, publicId: string, input: Record<
           asset: o.asset,
           amount: BigInt(o.escrow),
           action: `p2p:${o.public_id}`,
-          message: `آزاد کردن ${sum} به ${buyer}، سفارش P2P شماره ${o.public_id}\nRelease of ${sum} to ${buyer}, P2P order ${o.public_id}`,
+          message: `Release of ${sum} to ${buyer}, P2P order ${o.public_id}`,
         },
         prices,
         proof,
@@ -1819,7 +1820,7 @@ export async function readAlerts(uid: string, publicId: string | null, pool: pg.
   }
 }
 
-/** English text for Telegram (the app shows its own translated text). */
+/** Text for Telegram. The app has its own shorter one, also in English: src/p2p/alertsCore.ts. */
 export function alertText(kind: AlertKind, d: Record<string, string>): string {
   const trade = `${d.amount} ${d.asset} for ${d.fiatAmount} ${d.fiat}`;
   switch (kind) {
@@ -1890,9 +1891,7 @@ export async function flushTelegram(pool: pg.Pool = getPool(), send: (chatId: st
       const chat = await tgLookup(n.uid).catch(() => null);
       if (!chat) state = 'skipped';
       else {
-        const base = (process.env.APP_URL || '').replace(/\/+$/, '');
-        const link = base ? `\n${base}/p2p#/order/${n.data.order}` : '';
-        state = (await send(chat, alertText(n.kind, n.data) + link).catch(() => false)) ? 'sent' : 'failed';
+        state = (await send(chat, withLink(alertText(n.kind, n.data), `/p2p#/order/${n.data.order}`)).catch(() => false)) ? 'sent' : 'failed';
         if (state === 'sent') sent++;
       }
     }
@@ -1924,6 +1923,5 @@ export async function alertAdminChat(text: string, page = '/p2p/admin') {
   const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
   const chat = (process.env.ADMIN_TELEGRAM_CHAT_ID || '').trim();
   if (!token || !chat) return;
-  const base = (process.env.APP_URL || '').replace(/\/+$/, '');
-  await sendTelegram(chat, text + (base ? `\n${base}${page}` : '')).catch(() => false);
+  await sendTelegram(chat, withLink(text, page)).catch(() => false);
 }
