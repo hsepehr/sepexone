@@ -32,7 +32,7 @@ cleanup() {
 trap cleanup EXIT
 fail() {
   trap - ERR
-  notify "🔴 بکاپ دیتابیس Sepex ناکام شد (مرحله: $STEP). بکاپ های قبلی سر جای شان هستند. لطفاً به Claude خبر بدهید." false
+  notify "🔴 The Sepex database backup failed (step: $STEP). The earlier backups are still in place. Please tell Claude." false
   exit 1
 }
 trap fail ERR
@@ -91,13 +91,13 @@ echo "[backup] stored gs://$BACKUP_BUCKET/$FOLDER/$NAME"
 
 KB=$(( (SIZE + 1023) / 1024 ))
 if [ -n "$SUFFIX" ]; then
-  notify "🟠 بکاپ دیتابیس Sepex گرفته و ذخیره شد، ولی امتحان بازگرداندن آن ناکام بود. لطفاً به Claude خبر بدهید. ($NAME)" false
+  notify "🟠 The Sepex database backup was taken and stored, but its restore test failed. Please tell Claude. ($NAME)" false
   trap - ERR
   exit 1
 elif [ "$PROBLEMS" != 0 ]; then
-  notify "🟠 بکاپ دیتابیس Sepex ذخیره شد، ولی حساب و کتاب داخل دیتابیس برابر نیست ($PROBLEMS مورد). لطفاً به Claude خبر بدهید. ($NAME)" false
+  notify "🟠 The Sepex database backup was stored, but the books in the database do not balance (problems: $PROBLEMS). Please tell Claude. ($NAME)" false
 else
-  notify "✅ بکاپ امشب Sepex گرفته و امتحان شد.
+  notify "✅ Tonight's Sepex backup was taken and tested.
 $REPORT
-$NAME، $KB KB" true
+$NAME, $KB KB" true
 fi

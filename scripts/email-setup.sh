@@ -30,7 +30,7 @@ if "@" not in user or not password:
     sys.exit("     The address or the password is empty or wrong. Nothing was changed.")
 m = EmailMessage()
 m["From"], m["To"], m["Subject"] = f"Sepex <{user}>", user, "Sepex: test"
-m.set_content("ایمیل هشدارهای امنیتی Sepex کار می‌کند.\n\nSecurity alerts by email work.")
+m.set_content("Sepex security alerts by email work.")
 try:
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20, context=ssl.create_default_context()) as s:
         s.login(user, password)

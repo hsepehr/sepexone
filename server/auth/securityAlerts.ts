@@ -10,6 +10,7 @@
 import { sendTelegram } from '../p2p/p2p.ts';
 import { addAlertMessage } from '../messages/messages.ts';
 import type { SecureRouteDeps } from '../secureRoutes.ts';
+import { withLink } from '../site.ts';
 import { emailAlert } from './mail.ts';
 
 const MAX_WAIT_MS = 5000; // the server may be paused once the request is answered, so a slow email needs this time
@@ -26,8 +27,6 @@ const short = (a: string) => (a.length > 16 ? `${a.slice(0, 6)}…${a.slice(-6)}
 
 export function newWalletText(network: string, address: string): string {
   return (
-    `🔐 کیف پول تازه ${short(address)} (${network}) به حساب Sepex شما وصل شد. برداشت به آن تا ۲۴ ساعت انجام نمی‌شود.\n` +
-    `اگر کار شما نبود: وارد سایت شوید و در «پروفایل» این کیف پول را حذف کنید.\n\n` +
     `🔐 A new ${network} wallet ${short(address)} was linked to your Sepex account. Withdrawals to it wait 24 hours.\n` +
     `If this was not you, open the site and unlink it in Profile.`
   );
@@ -36,14 +35,12 @@ export function newWalletText(network: string, address: string): string {
 export function heldWithdrawalText(amount: string, asset: string, address: string, availableAt: Date): string {
   const at = `${availableAt.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
   return (
-    `⏳ درخواست برداشت ${amount} ${asset} به ${short(address)} ثبت شد و پیش از ${at} پرداخت نمی‌شود.\n` +
-    `اگر کار شما نبود: وارد سایت شوید و آن را در «کیف پول» لغو کنید.\n\n` +
     `⏳ A withdrawal of ${amount} ${asset} to ${short(address)} was requested. It is not paid before ${at}.\n` +
     `If this was not you, open the site and cancel it in Wallet.`
   );
 }
 
-/** `id` and `vars`: the site says it in the user's language (src/components/security/alertText.ts). `text`: Telegram and email. */
+/** `id` and `vars`: the site says it in the user's language (src/components/security/alertText.ts). `text`: Telegram and email, always in English. */
 export interface UserAlert {
   id: string;
   vars?: string[];
@@ -72,7 +69,7 @@ export async function alertUser(
       .then(run)
       .catch((err: unknown) => console.error(`[security] user alert by ${way} failed`, (err as Error).message));
   const work = Promise.all([
-    attempt('Telegram', async () => Promise.all((await telegramIdsOf(uid, deps)).map((id) => send(id, text).catch(() => false)))),
+    attempt('Telegram', async () => Promise.all((await telegramIdsOf(uid, deps)).map((id) => send(id, withLink(text)).catch(() => false)))),
     attempt('bell', () => bell(uid, alert)),
     attempt('email', () => email(uid, text, deps)),
   ]);

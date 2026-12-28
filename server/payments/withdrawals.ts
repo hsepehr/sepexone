@@ -237,7 +237,7 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
           asset: asset.code,
           amount,
           action: `withdrawal:${network}:${asset.code}:${amount}:${destRaw}`,
-          message: `برداشت ${sum} به آدرس (${network})\nWithdrawal of ${sum} to (${network})\n\n${shownTo}`,
+          message: `Withdrawal of ${sum} to this address (${network}):\n\n${shownTo}`,
           withdrawal: { newWallet: wait },
         },
         prices,

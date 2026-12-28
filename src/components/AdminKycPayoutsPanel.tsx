@@ -59,6 +59,7 @@ interface BotStatus {
   configured: boolean;
   username: string | null;
   connected: boolean;
+  oldDomain: boolean;
   otherHost: string | null;
   lastError: string | null;
 }
@@ -263,9 +264,9 @@ export function AdminKycPayoutsPanel({ fa, part }: { fa: boolean; part: 'kyc' | 
             )}
             {bot.lastError && <span className="ms-2 text-rose-300">{bot.lastError}</span>}
           </span>
-          {!bot.connected && !bot.otherHost && (
+          {(bot.oldDomain || (!bot.connected && !bot.otherHost)) && (
             <button type="button" disabled={busy} onClick={() => void connectBot()} className={`ms-auto ${btn} bg-sky-700 hover:bg-sky-600`}>
-              {L('روشن کردن', 'Turn on')}
+              {bot.oldDomain ? L('انتقال به دامنه تازه', 'Move to the new domain') : L('روشن کردن', 'Turn on')}
             </button>
           )}
         </div>

@@ -348,7 +348,7 @@ export async function confirmPayout(uid: string, token: unknown, dir: UserDirect
     await guardSend(
       c,
       uid,
-      { asset: p.asset, amount: total, action: `payout:${p.nonce}`, message: `ارسال ${sum} به ${p.lines.length} گیرنده\nPayout of ${sum} to ${p.lines.length} recipient(s)` },
+      { asset: p.asset, amount: total, action: `payout:${p.nonce}`, message: `Payout of ${sum} to ${p.lines.length} recipient(s)` },
       prices,
       proof,
     );

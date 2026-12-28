@@ -29,6 +29,7 @@ env:
   - variable: CRON_SECRET
     secret: cron-secret
     availability: [RUNTIME]
+  # The site's address. Links in Telegram messages and emails come from it. A new domain: docs/DEPLOY_VERCEL_APPHOSTING.md
   - variable: APP_URL
     value: https://sepexone--sepex-one.us-central1.hosted.app
     availability: [RUNTIME]

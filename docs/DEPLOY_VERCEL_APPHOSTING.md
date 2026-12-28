@@ -23,6 +23,16 @@ domains. Then start a rollout (console → App Hosting → sepexone → Create r
 To change a setting later: Secret Manager → `sepex-server-env` → New version (edit the JSON), then Create rollout.
 Or rerun the script after changing Cloud Run.
 
+### Moving to a new domain
+
+Every link in a Telegram message or an email comes from `APP_URL` (`server/site.ts`), so the messages need one change.
+1. App Hosting → sepexone → Settings → Domains: add the domain and wait until it opens the site.
+2. Firebase Authentication → Settings → Authorized domains: add it, or signing in there is refused.
+3. `apphosting.yaml`: set `APP_URL` to the new address. Leave the old host in `TON_PROOF_DOMAINS`; the new one is
+   accepted by itself. The bot keeps working through the old host meanwhile, so do not remove that yet.
+4. After the rollout, press "Move to the new domain" in the identity verification part of the admin console, so that
+   Telegram calls the new address.
+
 Scheduled jobs: both services share the same database, so cron-job.org can keep calling Cloud Run until Cloud Run
 is turned off. Before turning it off, change the three job URLs to the hosted.app domain.
 The withdrawal signer stays on Cloud Run.

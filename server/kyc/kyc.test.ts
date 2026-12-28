@@ -590,12 +590,13 @@ describe('Telegram bot', () => {
     assert.equal(calls.length, count);
   });
 
-  test('the result arrives in the person\'s language', async () => {
-    await tap(9, 'lang:fa');
-    await tellResult(tg, '9', 'revoked', 'نام درست نیست', pool);
-    assert.match(last(), /لغو شد[\s\S]*نام درست نیست/);
-    await tellResult(tg, '9', 'rejected', 'عکس تار است', pool);
-    assert.match(last(), /قبول نشد[\s\S]*عکس تار است/);
+  test('the result arrives in English, whatever the phone\'s language is', async () => {
+    await handleUpdate({ update_id: ++n, message: { message_id: n, chat: { id: 9, type: 'private' }, from: { id: 9, language_code: 'fa' }, text: '/start' } }, deps);
+    assert.match(last(), /^Welcome to Sepex/);
+    await tellResult(tg, '9', 'revoked', 'The name is wrong');
+    assert.match(last(), /withdrawn[\s\S]*The name is wrong/);
+    await tellResult(tg, '9', 'rejected', 'The photo is blurred');
+    assert.match(last(), /not accepted[\s\S]*The photo is blurred/);
   });
 
   test('connecting never takes the bot away from another program', async () => {

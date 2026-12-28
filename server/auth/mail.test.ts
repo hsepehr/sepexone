@@ -1,10 +1,12 @@
 /** Security alerts by email. Needs no database: npm run test:mail */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import { beforeEach, describe, test } from 'node:test';
 import type { SecureRouteDeps } from '../secureRoutes.ts';
 import { alertHtml, emailAlert, sendMail } from './mail.ts';
+import { siteHosts } from '../site.ts';
+import { botStatus, connectBot, type Tg } from '../telegram/api.ts';
 import { alertUser, newWalletText } from './securityAlerts.ts';
 
 const noDeps = {} as SecureRouteDeps;
@@ -52,10 +54,59 @@ describe('email alerts', () => {
     assert.deepEqual(chats, ['44']);
   });
 
-  test('the page is right-to-left for Persian and keeps text as text', () => {
-    const html = alertHtml('سلام <b>\nخط دو\n\nHello', 'https://sepex.test');
-    assert.match(html, /<p dir="rtl"[^>]*>سلام &lt;b&gt;<br>خط دو<\/p><p dir="ltr"[^>]*>Hello<\/p>/);
-    assert.match(newWalletText('TON', 'UQabc'), /[\u0600-\u06FF][^]*\n\n[^\u0600-\u06FF]*$/);
+  test('the page keeps text as text and links to the site', () => {
+    const html = alertHtml('Hello <b>\nline two\n\nBye', 'https://sepex.test');
+    assert.match(html, /<p [^>]*>Hello &lt;b&gt;<br>line two<\/p><p [^>]*>Bye<\/p>/);
+    assert.match(html, /<a href="https:\/\/sepex\.test">/);
+    assert.match(newWalletText('TON', 'UQabc'), /^🔐 A new TON wallet/);
+  });
+
+  test('messages link to whatever domain the site has', async () => {
+    const none = { getAdminFirestoreDb: () => ({ collection: () => ({ where: () => ({ get: async () => ({ docs: [] }) }) }) }) } as never;
+    const nothing = async () => {};
+    const said: string[] = [];
+    const before = { APP_URL: process.env.APP_URL, TON_PROOF_DOMAINS: process.env.TON_PROOF_DOMAINS };
+    try {
+      process.env.TON_PROOF_DOMAINS = 'old.example.org';
+      for (const url of ['https://old.example.org', 'https://new.example.org/']) {
+        process.env.APP_URL = url;
+        await alertUser('tg_44', { id: 'pin_on', text: 'x' }, none, async (_id, text) => Boolean(said.push(text)), nothing, nothing);
+      }
+      assert.deepEqual(said, ['x\nhttps://old.example.org', 'x\nhttps://new.example.org']);
+      assert.deepEqual(siteHosts(), ['new.example.org', 'old.example.org']);
+
+      // the bot still calls the old domain: that is this server, so it stays connected and can be moved
+      process.env.TELEGRAM_BOT_TOKEN = '1:test';
+      let hook = 'https://old.example.org/api/telegram/webhook';
+      const tg = {
+        call: async (method: string, p?: Record<string, unknown>) => {
+          if (method === 'setWebhook') hook = String(p!.url);
+          return method === 'getWebhookInfo' ? { url: hook } : method === 'getMyCommands' ? [] : {};
+        },
+        file: async () => assert.fail(),
+      } as unknown as Tg;
+      const old = await botStatus(true, tg);
+      const moved = await connectBot(tg);
+      assert.deepEqual([old.connected, old.oldDomain, moved.connected, moved.oldDomain], [true, true, true, false]);
+      assert.equal(hook, 'https://new.example.org/api/telegram/webhook');
+      hook = 'https://someone.example.com/api/telegram/webhook';
+      const other = await botStatus(true, tg);
+      assert.deepEqual([other.connected, other.otherHost], [false, 'someone.example.com']);
+    } finally {
+      delete process.env.TELEGRAM_BOT_TOKEN;
+      for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+
+  test('the server and the backup job write in English only', () => {
+    const root = new URL('../../', import.meta.url);
+    const files = ['server', 'backup', 'scripts'].flatMap((d) => readdirSync(new URL(d, root), { recursive: true }).map((f) => `${d}/${f}`));
+    // letters, not digits: people may type Persian digits
+    const found = files
+      .filter((f) => /\.(ts|sh)$/.test(f) && !f.endsWith('.test.ts'))
+      .flatMap((f) => readFileSync(new URL(f, root), 'utf8').split('\n').map((line, i) => ({ at: `${f}:${i + 1}`, line })))
+      .filter(({ line }) => !/^\s*(\/\*|\*|\/\/)/.test(line) && /[\u0621-\u064A\u0671-\u06D3]/.test(line));
+    assert.deepEqual(found.map((x) => x.at), []);
   });
 
   test('the password is never sent to a server without encryption', async () => {
