@@ -28,6 +28,8 @@ const POLL_MS: Record<Interval, number> = { '1m': 5000, '5m': 8000, '15m': 10000
 /** GeckoTerminal allows ~30 calls a minute per visitor: DEX pairs refresh more slowly. */
 const DEX_MIN_POLL_MS = 30000;
 const INTERVAL_KEY = 'sepex_spot_tv_interval';
+const CHART_TYPE_KEY = 'sepex_spot_tv_chart_type';
+const CANDLES = 1;
 
 const pricescale = (dp: number) => 10 ** Math.min(12, Math.max(2, dp));
 
@@ -39,6 +41,32 @@ function savedInterval(): string {
     return '15';
   }
 }
+
+function savedChartType(): number {
+  try {
+    const v = Number(localStorage.getItem(CHART_TYPE_KEY) ?? CANDLES);
+    return Number.isInteger(v) && v >= 0 ? v : CANDLES;
+  } catch {
+    return CANDLES;
+  }
+}
+
+/** The site's green and red for the other bar and candle types too. */
+const typeColors = Object.fromEntries(
+  ['hollowCandleStyle', 'haStyle'].flatMap((s) => [
+    [`mainSeriesProperties.${s}.upColor`, UP],
+    [`mainSeriesProperties.${s}.downColor`, DOWN],
+    [`mainSeriesProperties.${s}.borderUpColor`, UP],
+    [`mainSeriesProperties.${s}.borderDownColor`, DOWN],
+    [`mainSeriesProperties.${s}.wickUpColor`, UP],
+    [`mainSeriesProperties.${s}.wickDownColor`, DOWN],
+  ]).concat(
+    ['barStyle', 'columnStyle'].flatMap((s) => [
+      [`mainSeriesProperties.${s}.upColor`, UP],
+      [`mainSeriesProperties.${s}.downColor`, DOWN],
+    ]),
+  ),
+);
 
 function timezone(): string {
   try {
@@ -189,6 +217,7 @@ export function TradingViewChart({
   wanted.current = market.symbol;
   const [failed, setFailed] = useState(false);
   const [resolution, setResolution] = useState(savedInterval);
+  const [chartType, setChartType] = useState(savedChartType);
 
   markets.current.set(market.symbol, { ...market, priceDp, livePrice });
   const datafeed = useRef<ReturnType<typeof makeDatafeed> | null>(null);
@@ -232,6 +261,8 @@ export function TradingViewChart({
           ],
           enabled_features: ['hide_left_toolbar_by_default'],
           overrides: {
+            'mainSeriesProperties.style': savedChartType(),
+            ...typeColors,
             'paneProperties.background': CHART_BG,
             'paneProperties.backgroundType': 'solid',
             'mainSeriesProperties.statusViewStyle.showExchange': false,
@@ -265,12 +296,20 @@ export function TradingViewChart({
         };
         whenReady(() => {
           ready.current = true;
-          // keep the chosen timeframe for the next visit
+          // keep the chosen timeframe and chart type for the next visit
           try {
             w.activeChart().onIntervalChanged().subscribe(null, (i) => {
               setResolution(i);
               try {
                 localStorage.setItem(INTERVAL_KEY, i);
+              } catch {
+                /* storage unavailable */
+              }
+            });
+            w.activeChart().onChartTypeChanged().subscribe(null, (t) => {
+              setChartType(t);
+              try {
+                localStorage.setItem(CHART_TYPE_KEY, String(t));
               } catch {
                 /* storage unavailable */
               }
@@ -315,6 +354,8 @@ export function TradingViewChart({
         <ChartToolbar
           resolution={resolution}
           onResolution={(r) => withChart((c) => c.setResolution(r))}
+          chartType={chartType}
+          onChartType={(t) => withChart((c) => c.setChartType(t))}
           onIndicators={() => withChart((c) => c.executeActionById('insertIndicator'))}
         />
       )}

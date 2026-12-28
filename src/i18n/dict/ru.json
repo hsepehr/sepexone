@@ -1105,5 +1105,19 @@
  "Max buy": "Макс. покупка",
  "Max sell": "Макс. продажа",
  "Order type": "Тип ордера",
- "Share of balance": "Доля баланса"
+ "Share of balance": "Доля баланса",
+ "Candles": "Свечи",
+ "Hollow candles": "Пустые свечи",
+ "Heikin Ashi": "Хейкен Аши",
+ "Bars": "Бары",
+ "HLC bars": "Бары HLC",
+ "High-low": "Макс.-мин.",
+ "Line": "Линия",
+ "Line + markers": "Линия с точками",
+ "Step line": "Ступенчатая",
+ "Area": "Область",
+ "HLC area": "Область HLC",
+ "Baseline": "Базовая линия",
+ "Columns": "Столбцы",
+ "Chart type": "Тип графика"
 }

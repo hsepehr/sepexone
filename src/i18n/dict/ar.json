@@ -1105,5 +1105,19 @@
  "Max buy": "أقصى شراء",
  "Max sell": "أقصى بيع",
  "Order type": "نوع الأمر",
- "Share of balance": "نسبة الرصيد"
+ "Share of balance": "نسبة الرصيد",
+ "Candles": "شموع",
+ "Hollow candles": "شموع مفرغة",
+ "Heikin Ashi": "هايكن آشي",
+ "Bars": "أعمدة سعرية",
+ "HLC bars": "أعمدة HLC",
+ "High-low": "أعلى-أدنى",
+ "Line": "خط",
+ "Line + markers": "خط مع نقاط",
+ "Step line": "خط متدرج",
+ "Area": "مساحة",
+ "HLC area": "مساحة HLC",
+ "Baseline": "خط الأساس",
+ "Columns": "أعمدة",
+ "Chart type": "نوع الرسم البياني"
 }

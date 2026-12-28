@@ -1105,5 +1105,19 @@
  "Max buy": "Achat max",
  "Max sell": "Vente max",
  "Order type": "Type d’ordre",
- "Share of balance": "Part du solde"
+ "Share of balance": "Part du solde",
+ "Candles": "Bougies",
+ "Hollow candles": "Bougies creuses",
+ "Heikin Ashi": "Heikin Ashi",
+ "Bars": "Barres",
+ "HLC bars": "Barres HLC",
+ "High-low": "Haut-bas",
+ "Line": "Ligne",
+ "Line + markers": "Ligne avec marqueurs",
+ "Step line": "Ligne en escalier",
+ "Area": "Aire",
+ "HLC area": "Aire HLC",
+ "Baseline": "Ligne de base",
+ "Columns": "Colonnes",
+ "Chart type": "Type de graphique"
 }

@@ -1105,5 +1105,19 @@
  "Max buy": "Maks. alış",
  "Max sell": "Maks. satış",
  "Order type": "Emir türü",
- "Share of balance": "Bakiye payı"
+ "Share of balance": "Bakiye payı",
+ "Candles": "Mumlar",
+ "Hollow candles": "İçi boş mumlar",
+ "Heikin Ashi": "Heikin Ashi",
+ "Bars": "Çubuklar",
+ "HLC bars": "HLC çubukları",
+ "High-low": "Yüksek-düşük",
+ "Line": "Çizgi",
+ "Line + markers": "İşaretli çizgi",
+ "Step line": "Basamak çizgi",
+ "Area": "Alan",
+ "HLC area": "HLC alanı",
+ "Baseline": "Taban çizgisi",
+ "Columns": "Sütunlar",
+ "Chart type": "Grafik türü"
 }
