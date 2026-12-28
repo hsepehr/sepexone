@@ -66,6 +66,29 @@
   display: none;
 }
 
+/* a long "Connect wallet" is cut on narrow phones instead of pushing the account button off the screen */
+.sepex-header-orderly,
+.sepex-header-orderly .oui-bottomNavBar > :first-child > :last-child,
+.sepex-header-orderly .oui-bottomNavBar > :first-child > :last-child > :last-child {
+  min-width: 0;
+}
+.sepex-header-orderly .oui-bottomNavBar > :first-child > :last-child > :not(:last-child) {
+  flex-shrink: 0;
+}
+@media (max-width: 399.98px) {
+  .sepex-header-orderly .oui-bottomNavBar > :first-child > :last-child {
+    gap: 4px;
+  }
+  .sepex-header-orderly .oui-bottomNavBar .oui-bg-primary-darken {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    padding-inline: 8px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 /* Portfolio on phones: the site has its own header and tab bar, so the SDK layout keeps only the page. */
 .sepex-futures-page .oui-scaffold-topNavbar,
 .sepex-futures-page .oui-scaffold-bottomNav {
