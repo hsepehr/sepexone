@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, ClipboardList, Gift, Layers } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ClipboardList, Layers } from 'lucide-react';
 import { useAccount } from '@orderly.network/hooks';
 import { useTranslation } from '@orderly.network/i18n';
 import { MarketsHomePage } from '@orderly.network/markets';
@@ -19,7 +19,7 @@ import { AccountStatusEnum, OrderStatus, type RouterAdapter } from '@orderly.net
 import { TabPanel, Tabs, useScreen } from '@orderly.network/ui';
 import { MobileOrderListWidget, TabType } from '@orderly.network/ui-orders';
 import { MobilePositionHistoryWidget, MobilePositionsWidget } from '@orderly.network/ui-positions';
-import { ScaffoldContext, SideBar, type SideMenuItem } from '@orderly.network/ui-scaffold';
+import { ScaffoldContext, SideBar } from '@orderly.network/ui-scaffold';
 import { tr } from '../../i18n';
 import { FuturesReferral } from './FuturesReferral';
 import { PATHS } from './futuresPaths';
@@ -46,6 +46,7 @@ export default function FuturesPages({ path, symbol, onNavigate }: PagesProps) {
   let page: React.ReactNode;
   if (path === PATHS.markets) page = <MarketsHomePage symbol={symbol} onSymbolChange={openMarket} comparisonProps={EXCHANGE} />;
   else if (isMobile) page = <MobilePortfolio path={path} router={router} onNavigate={onNavigate} openMarket={openMarket} />;
+  else if (path === PATHS.affiliate) page = <FuturesReferral />;
   else page = <DesktopPortfolio path={path} onNavigate={onNavigate} openMarket={openMarket} />;
 
   return (
@@ -81,16 +82,10 @@ function SharedPage({ path }: { path: string }) {
   }
 }
 
-/** The SDK's portfolio menu plus the referral page, which its own sites keep under Rewards. */
-function useMenu(path: string): SideMenuItem[] {
-  const { items } = usePortfolioLayoutScript({ current: path });
-  return [...items, { name: tr('رفرال', 'Referral'), href: PATHS.affiliate, icon: <Gift size={18} /> }];
-}
-
 function DesktopPortfolio({ path, onNavigate, openMarket }: { path: string; onNavigate: (p: string) => void; openMarket: OpenMarket }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(true);
-  const items = useMenu(path);
+  const { items } = usePortfolioLayoutScript({ current: path });
   return (
     <div className="flex items-start gap-3 p-3">
       <aside className={`shrink-0 rounded-xl border border-slate-800 oui-bg-base-9 p-4 ${open ? 'w-[200px]' : ''}`}>
@@ -136,7 +131,8 @@ function MobilePortfolio({
   onNavigate: (p: string) => void;
   openMarket: OpenMarket;
 }) {
-  const items = useMenu(path);
+  const { items } = usePortfolioLayoutScript({ current: path });
+  const title = path === PATHS.affiliate ? tr('رفرال', 'Referral') : items.find((i) => i.href === path)?.name;
   if (path === PATHS.portfolio) {
     return (
       <>
@@ -162,7 +158,7 @@ function MobilePortfolio({
         >
           <ChevronLeft className="h-5 w-5 rtl:rotate-180" />
         </button>
-        <h2 className="truncate text-base font-bold text-white">{items.find((i) => i.href === path)?.name}</h2>
+        <h2 className="truncate text-base font-bold text-white">{title}</h2>
       </div>
       <div className={path === PATHS.affiliate ? '' : 'px-3'}>
         {path === PATHS.positions ? (

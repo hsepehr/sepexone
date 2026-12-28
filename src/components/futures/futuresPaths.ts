@@ -15,8 +15,13 @@ export const PATHS = {
 
 const KNOWN = new Set<string>(Object.values(PATHS));
 
-export type FuturesTab = 'trade' | 'portfolio' | 'markets';
-export const tabOf = (path: string): FuturesTab => (path === PATHS.trade ? 'trade' : path === PATHS.markets ? 'markets' : 'portfolio');
+export type FuturesTab = 'trade' | 'portfolio' | 'markets' | 'affiliate';
+/** The referral has its own tab on desktop only; on phones it is a card in Portfolio. */
+export function tabOf(path: string, isMobile: boolean): FuturesTab {
+  if (path === PATHS.trade) return 'trade';
+  if (path === PATHS.markets) return 'markets';
+  return path === PATHS.affiliate && !isMobile ? 'affiliate' : 'portfolio';
+}
 
 /** "/perp/PERP_ETH_USDC", "/rewards/affiliate?tab=trader"… -> the view (and market) to show; null when we have no such page. */
 export function parseFuturesPath(href: string): { path: string; symbol?: string } | null {

@@ -1,18 +1,21 @@
 import React from 'react';
 import { useAccount } from '@orderly.network/hooks';
 import { AccountStatusEnum } from '@orderly.network/types';
+import { useScreen } from '@orderly.network/ui';
 import { SubAccountWidget } from '@orderly.network/ui-scaffold';
 import { textDir, tr } from '../../i18n';
 import { PATHS, tabOf, type FuturesTab } from './futuresPaths';
 
-/** Trade / Portfolio / Markets, and the account switch (main account and sub-accounts) once trading is enabled. */
+/** Trade / Portfolio / Markets (and Rewards on desktop), and the account switch (main account and sub-accounts) once trading is enabled. */
 export function FuturesTabs({ path, onNavigate }: { path: string; onNavigate: (path: string) => void }) {
   const { state } = useAccount();
-  const active = tabOf(path);
+  const { isMobile } = useScreen();
+  const active = tabOf(path, isMobile);
   const tabs: { id: FuturesTab; label: string }[] = [
     { id: 'trade', label: tr('معامله', 'Trade') },
     { id: 'portfolio', label: tr('پورتفولیو', 'Portfolio') },
     { id: 'markets', label: tr('مارکت', 'Markets') },
+    ...(isMobile ? [] : [{ id: 'affiliate' as const, label: tr('ریوارد', 'Rewards') }]),
   ];
   return (
     <div dir={textDir()} className="flex items-center gap-2 px-3 py-2 lg:px-4">
