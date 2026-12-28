@@ -1,22 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Check, Globe } from 'lucide-react';
+import { useDismiss } from '../hooks/useDismiss';
 import { LANGUAGES, tr, type Language } from '../i18n';
 
-/** Globe button with the list of page languages, each in its own name. */
-export function LanguageMenu({ language, onChange }: { language: Language; onChange: (l: Language) => void }) {
+/** Globe button with the list of page languages, each in its own name. `compact`: only the globe on narrow phones. */
+export function LanguageMenu({ language, onChange, compact }: { language: Language; onChange: (l: Language) => void; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    window.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, open, close);
 
   return (
     <div ref={ref} className="relative shrink-0">
@@ -29,7 +21,7 @@ export function LanguageMenu({ language, onChange }: { language: Language; onCha
         className="flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs font-medium text-slate-300 transition-colors hover:text-white"
       >
         <Globe className="h-4 w-4" />
-        <span dir="ltr">{language.toUpperCase()}</span>
+        <span dir="ltr" className={compact ? 'hidden min-[400px]:inline' : undefined}>{language.toUpperCase()}</span>
       </button>
       {open && (
         <div role="menu" className="absolute end-0 top-full z-50 mt-2 max-h-[70vh] w-48 overflow-y-auto rounded-2xl border border-slate-800 bg-[#111827] p-1.5 shadow-2xl shadow-black/50">

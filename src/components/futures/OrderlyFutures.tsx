@@ -12,6 +12,7 @@ import { HEADER_SLOT_ID } from '../TopBar';
 import { FuturesLoading } from './FuturesLoading';
 import { FuturesTabs } from './FuturesTabs';
 import { parseFuturesPath, PATHS } from './futuresPaths';
+import { useHeaderSlot } from './useHeaderSlot';
 import { WagmiWalletConnector } from './WagmiWalletConnector';
 import { textDir, tr, type Language } from '../../i18n';
 import './orderly.css';
@@ -256,15 +257,6 @@ function useSiteNavHeight() {
   return height;
 }
 
-/** The header's slot for page controls, while it is shown (phones). */
-function useHeaderSlot(active: boolean) {
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setSlot(active ? document.getElementById(HEADER_SLOT_ID) : null);
-  }, [active]);
-  return slot;
-}
-
 /**
  * On phones and tablets the SDK leaves the account bar to the host page (Orderly's own
  * sites put it in their layout). It holds Connect wallet / Create account / Enable
@@ -276,7 +268,7 @@ function MobileAccountBar() {
   const isMobile = useMediaQuery('(max-width: 1023.98px)');
   const isPhone = useMediaQuery('(max-width: 767.98px)');
   const navHeight = useSiteNavHeight();
-  const slot = useHeaderSlot(isPhone);
+  const slot = useHeaderSlot(HEADER_SLOT_ID, isPhone);
   if (!isMobile) return null;
   if (isPhone) {
     return slot
