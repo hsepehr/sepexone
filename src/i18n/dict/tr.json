@@ -1094,5 +1094,12 @@
  "Share your referral code with friends and earn commission from their trades.": "Referans kodunuzu arkadaşlarınızla paylaşın ve işlemlerinden komisyon kazanın.",
  "Earn commission from your friends’ trades.": "Arkadaşlarınızın işlemlerinden komisyon kazanın.",
  "Rewards": "Ödüller",
- "Sub-accounts": "Alt hesaplar"
+ "Sub-accounts": "Alt hesaplar",
+ "Chart": "Grafik",
+ "Trades": "İşlemler",
+ "Show or hide the chart": "Grafiği göster veya gizle",
+ "24h high": "24 sa en yüksek",
+ "24h low": "24 sa en düşük",
+ "More": "Daha fazla",
+ "Indicators": "Göstergeler"
 }

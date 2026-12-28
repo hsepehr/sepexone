@@ -1094,5 +1094,12 @@
  "Share your referral code with friends and earn commission from their trades.": "Делитесь реферальным кодом с друзьями и получайте комиссию с их сделок.",
  "Earn commission from your friends’ trades.": "Получайте комиссию со сделок ваших друзей.",
  "Rewards": "Награды",
- "Sub-accounts": "Субаккаунты"
+ "Sub-accounts": "Субаккаунты",
+ "Chart": "График",
+ "Trades": "Сделки",
+ "Show or hide the chart": "Показать или скрыть график",
+ "24h high": "Максимум за 24 ч",
+ "24h low": "Минимум за 24 ч",
+ "More": "Ещё",
+ "Indicators": "Индикаторы"
 }

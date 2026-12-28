@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Columns3, RefreshCw, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Columns3, RefreshCw, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
 import { useAutoRefresh, useIdle } from '../lib/autoRefresh';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
 import type { ChartFeed } from './spot/chartData';
+import { OrderBook } from './spot/OrderBook';
 import { TradingViewChart } from './spot/TradingViewChart';
 import { useAssetMeta } from './portfolio/assetMeta';
 import { TokenIcon } from './swap/TokenIcon';
@@ -152,6 +153,9 @@ export function SpotView() {
   const isDesktop = useIsDesktop();
   const meta = useAssetMeta();
   const [sideTab, setSideTab] = useState<'book' | 'trades'>('book');
+  /** phones: what the card above the order book shows, and whether it is folded */
+  const [topTab, setTopTab] = useState<'chart' | 'trades'>('chart');
+  const [topOpen, setTopOpen] = useState(true);
   const [formLeft, setFormLeft] = useState(() => {
     try {
       return localStorage.getItem(LAYOUT_KEY) === 'form-left';
@@ -439,9 +443,6 @@ export function SpotView() {
     );
   }
 
-  const maxAsk = book.asks.reduce((x, l) => (BigInt(l.base) > x ? BigInt(l.base) : x), 1n);
-  const maxBid = book.bids.reduce((x, l) => (BigInt(l.base) > x ? BigInt(l.base) : x), 1n);
-  const depthPct = (v: string, max: bigint) => Number((BigInt(v) * 100n) / max);
   const nowPrice = livePx && m && livePx.symbol === m.symbol && livePx.price ? livePx.price : (m?.price ?? null);
   const nowPriceNum = m && nowPrice ? Number(nowPrice) / 10 ** pdOf(m) : null;
   // the chart ends at the market price; without one, nowPrice is a last trade or an order in the book
@@ -512,10 +513,10 @@ export function SpotView() {
     </>
   );
 
-  const chartEl = chartMarket && <TradingViewChart market={chartMarket} priceDp={priceDp} livePrice={hasMarketPrice ? nowPriceNum : null} />;
+  const chartEl = chartMarket && <TradingViewChart market={chartMarket} priceDp={priceDp} livePrice={hasMarketPrice ? nowPriceNum : null} phone={!isDesktop} />;
 
   const formEl = (compact: boolean) => (
-    <div className={`rounded-xl border border-slate-800 bg-[#111827] ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}>
+    <div className={`rounded-xl bg-[#0f1420] ${compact ? 'p-3 space-y-2.5' : 'p-4 space-y-3'}`}>
       <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-900 p-1">
         {(['buy', 'sell'] as const).map((s) => (
           <button
@@ -662,54 +663,31 @@ export function SpotView() {
 
   );
 
-  const bookEl = (rows: number, compact: boolean, bare = false) => (
-    <div className={`text-xs ${bare ? '' : 'rounded-xl border border-slate-800 bg-[#111827]'} ${compact ? 'p-2 text-[11px]' : 'p-3'}`} dir="ltr">
-      <div className="mb-2 flex justify-between text-slate-500">
-        <span>{L('قیمت', 'Price')}{compact ? '' : ` (${m?.quote})`}</span>
-        <span>{L('مقدار', 'Amount')}{compact ? '' : ` (${m?.base})`}</span>
-      </div>
-      <div className="space-y-px">
-        {[...book.asks.slice(0, rows)].reverse().map((l) => (
-          <button
-            key={`a${l.price}`}
-            onClick={() => m && setPrice(toInput(BigInt(l.price), pdOf(m)))}
-            className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
-          >
-            <span className="absolute inset-y-0 right-0 bg-rose-500/10" style={{ width: `${depthPct(l.base, maxAsk)}%` }} />
-            <span className="relative text-rose-400">{fp(l.price)}</span>
-            <span className="relative text-slate-300">{fq(l.base)}</span>
-          </button>
-        ))}
-        {!book.asks.length && <div className="py-2 text-center text-slate-600">{L('فروشنده‌ای نیست', 'No asks')}</div>}
-      </div>
-      <div className="my-2 flex items-center justify-center gap-2 border-y border-slate-800 py-1.5">
-        <span className={`text-sm font-semibold ${tick === 'down' ? 'text-rose-400' : 'text-emerald-400'}`}>{fp(nowPrice)}</span>
-        {idle && (
-          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-            {L('متوقف؛ صفحه را لمس کنید', 'Paused, tap to resume')}
-          </span>
-        )}
-      </div>
-      <div className="space-y-px">
-        {book.bids.slice(0, rows).map((l) => (
-          <button
-            key={`b${l.price}`}
-            onClick={() => m && setPrice(toInput(BigInt(l.price), pdOf(m)))}
-            className="relative flex w-full justify-between px-1 py-0.5 hover:bg-slate-800/60"
-          >
-            <span className="absolute inset-y-0 right-0 bg-emerald-500/10" style={{ width: `${depthPct(l.base, maxBid)}%` }} />
-            <span className="relative text-emerald-400">{fp(l.price)}</span>
-            <span className="relative text-slate-300">{fq(l.base)}</span>
-          </button>
-        ))}
-        {!book.bids.length && <div className="py-2 text-center text-slate-600">{L('خریداری نیست', 'No bids')}</div>}
-      </div>
-    </div>
+  const bookRow = (l: Level) => ({ id: l.price, price: fp(l.price), amount: fq(l.base), size: Number(l.base) });
+  const bookEl = (rows: number, className: string) => (
+    <OrderBook
+      className={className}
+      asks={book.asks.slice(0, rows).map(bookRow)}
+      bids={book.bids.slice(0, rows).map(bookRow)}
+      base={m?.base ?? ''}
+      quote={m?.quote ?? ''}
+      onPick={(p) => m && setPrice(toInput(BigInt(p), pdOf(m)))}
+      middle={
+        <>
+          <span className={`text-sm ${tick === 'down' ? 'text-rose-400' : 'text-emerald-400'}`}>{fp(nowPrice)}</span>
+          {idle && (
+            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-300">
+              {L('متوقف؛ صفحه را لمس کنید', 'Paused, tap to resume')}
+            </span>
+          )}
+        </>
+      }
+    />
   );
 
   const tradesBox = (fill: boolean, bare = false) => (
     <div
-      className={`p-3 text-xs ${bare ? '' : 'rounded-xl border border-slate-800 bg-[#111827]'} ${fill ? 'flex min-h-0 flex-1 flex-col' : ''}`}
+      className={`p-3 text-xs ${bare ? '' : 'rounded-xl bg-[#0f1420]'} ${fill ? 'flex min-h-0 flex-1 flex-col' : ''}`}
       dir="ltr"
     >
       <div className="mb-2 flex justify-between text-slate-500">
@@ -731,7 +709,7 @@ export function SpotView() {
   );
 
   const ordersEl = (
-    <div className="rounded-xl border border-slate-800 bg-[#111827] p-3">
+    <div className="rounded-xl bg-[#0f1420] p-3">
       <div className="mb-2 flex items-center gap-4 text-sm">
         <button onClick={() => setTab('open')} className={tab === 'open' ? 'text-white font-semibold' : 'text-slate-400'}>
           {L('سفارش‌های باز', 'Open orders')} ({openOrders.length})
@@ -793,8 +771,8 @@ export function SpotView() {
   if (!isDesktop) {
     // phones / tablets: pair picker on top (opens a list), chart, then book | order form side by side
     return (
-      <div className="mx-auto max-w-3xl space-y-2 px-2 py-2 pb-24">
-        <div className="relative rounded-xl border border-slate-800 bg-[#111827] px-3 py-2.5" dir="ltr">
+      <div className="mx-auto max-w-3xl space-y-1 px-1 py-1 pb-24">
+        <div className="relative rounded-xl bg-[#0f1420] px-3 py-2.5" dir="ltr">
           <div className="flex items-center gap-2">
             <button onClick={() => setPickerOpen((v) => !v)} className="flex items-center gap-1.5 text-left" aria-expanded={pickerOpen}>
               {m && <TokenIcon symbol={m.base} logoUrl={meta.logo(m.base)} size={24} />}
@@ -818,15 +796,46 @@ export function SpotView() {
           )}
         </div>
 
-        <div className="h-[380px] overflow-hidden rounded-xl border border-slate-800 bg-[#111827]">{chartEl}</div>
+        <div className="overflow-hidden rounded-xl bg-[#0f1420]">
+          <div className="flex items-center gap-1 p-2 text-xs font-semibold" dir="ltr">
+            {(['chart', 'trades'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setTopTab(k);
+                  setTopOpen(true);
+                }}
+                aria-pressed={topTab === k}
+                className={`rounded-md px-3 py-1.5 ${topTab === k ? 'bg-[#242d40] text-white' : 'bg-[#151c2c] text-slate-500'}`}
+              >
+                {k === 'chart' ? L('چارت', 'Chart') : L('معاملات', 'Trades')}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setTopOpen((v) => !v)}
+              aria-expanded={topOpen}
+              aria-label={L('باز و بسته کردن چارت', 'Show or hide the chart')}
+              className="ms-auto px-4 py-1.5 text-slate-400"
+            >
+              <ChevronUp className={`h-3.5 w-3.5 transition-transform ${topOpen ? '' : 'rotate-180'}`} />
+            </button>
+          </div>
+          {/* folded, the chart stays loaded: opening it again is instant and keeps the drawings */}
+          <div className={topOpen && topTab === 'chart' ? 'h-[380px]' : 'hidden'}>{chartEl}</div>
+          {topOpen && topTab === 'trades' && tradesBox(false, true)}
+        </div>
 
-        <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] gap-2">
-          {bookEl(7, true)}
-          {formEl(true)}
+        {/* the book stays on the left in every language, as on Futures */}
+        <div className="grid grid-cols-[minmax(0,4fr)_minmax(0,6fr)] gap-1" dir="ltr">
+          {bookEl(8, 'rounded-xl bg-[#0f1420] p-2')}
+          <div dir={textDir()} className="[&>div]:h-full">
+            {formEl(true)}
+          </div>
         </div>
 
         {ordersEl}
-        {tradesBox(false)}
       </div>
     );
   }
@@ -834,7 +843,7 @@ export function SpotView() {
   return (
     <div className="mx-auto max-w-[1920px] space-y-3 px-3 py-3 pb-10">
       {m && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-slate-800 bg-[#111827] px-4 py-3" dir="ltr">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl bg-[#0f1420] px-4 py-3" dir="ltr">
           <div className="flex items-center gap-2">
             <TokenIcon symbol={m.base} logoUrl={meta.logo(m.base)} size={28} />
             <span className="text-lg font-bold text-white">{m.symbol}</span>
@@ -867,14 +876,14 @@ export function SpotView() {
         }`}
       >
         <div className={`relative min-h-[560px] ${formLeft ? 'order-3' : ''}`}>
-          <div className="absolute inset-0 flex flex-col rounded-xl border border-slate-800 bg-[#111827] p-2 text-xs">{pairList}</div>
+          <div className="absolute inset-0 flex flex-col rounded-xl bg-[#0f1420] p-2 text-xs">{pairList}</div>
         </div>
 
         <div className="order-2 min-w-0 space-y-3">
           {/* from 1280 px the order book sits next to the chart; on smaller laptops under it, so the chart keeps its width */}
           <div className="grid grid-cols-1 gap-3 xl:h-[560px] xl:grid-cols-[minmax(0,1fr)_250px] 2xl:grid-cols-[minmax(0,1fr)_280px]">
-            <div className="h-[460px] min-w-0 overflow-hidden rounded-xl border border-slate-800 bg-[#111827] xl:h-auto">{chartEl}</div>
-            <div className="flex h-[420px] min-h-0 flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#111827] xl:h-auto">
+            <div className="h-[460px] min-w-0 overflow-hidden rounded-xl bg-[#0f1420] xl:h-auto">{chartEl}</div>
+            <div className="flex h-[420px] min-h-0 flex-col overflow-hidden rounded-xl bg-[#0f1420] xl:h-auto">
               <div className="flex gap-1 border-b border-slate-800 p-1.5 text-xs">
                 {(['book', 'trades'] as const).map((k) => (
                   <button
@@ -887,7 +896,7 @@ export function SpotView() {
                 ))}
               </div>
               <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                {sideTab === 'book' ? bookEl(10, false, true) : tradesBox(true, true)}
+                {sideTab === 'book' ? bookEl(10, 'flex-1 p-3') : tradesBox(true, true)}
               </div>
             </div>
           </div>

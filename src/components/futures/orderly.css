@@ -142,3 +142,36 @@
 .sepex-referral .oui-affiliate-referralInfo > .oui-text-left {
   text-align: start;
 }
+
+/* 24 hour high, low and volume under the change in % on the phone symbol bar (FuturesDayStats.tsx) */
+.oui-symbol-info-bar-mobile > :has(> .sepex-day-stats) {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+}
+.oui-symbol-info-bar-mobile > :has(> .sepex-day-stats) > :nth-child(-n + 2) {
+  grid-row: 1 / 3;
+}
+.sepex-day-stats {
+  grid-area: 2 / 3;
+  display: flex;
+  gap: 6px;
+  overflow: hidden;
+  font-size: 10px;
+  white-space: nowrap;
+  color: rgb(255 255 255 / 0.8);
+}
+.sepex-day-stats i {
+  font-style: normal;
+  color: rgb(255 255 255 / 0.36);
+}
+@media (max-width: 399.98px) {
+  .oui-symbol-info-bar-mobile > :has(> .sepex-day-stats) {
+    column-gap: 8px;
+  }
+  .sepex-day-stats {
+    gap: 4px;
+    font-size: 9px;
+  }
+}

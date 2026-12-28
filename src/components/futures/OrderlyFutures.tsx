@@ -6,9 +6,10 @@ import { BottomNavBarWidget, TradingPage } from '@orderly.network/trading';
 import { useMediaQuery } from '@orderly.network/hooks';
 import type { NetworkId, RouteOption } from '@orderly.network/types';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
-import { FUTURES_CHART_BG as CHART_BG, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
+import { CHART_BG, keepDrawingToolbar, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
 import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
+import { dayStatsPlugin } from './FuturesDayStats';
 import { FuturesLoading } from './FuturesLoading';
 import { FuturesTabs } from './FuturesTabs';
 import { parseFuturesPath, PATHS } from './futuresPaths';
@@ -115,7 +116,7 @@ const TRADING_VIEW_CONFIG = {
   scriptSRC: `${TRADINGVIEW_LIBRARY_PATH}charting_library.js`,
   theme: 'dark' as const,
   colorConfig: { chartBG: CHART_BG },
-  customCssUrl: '/tradingview-theme-futures.css',
+  customCssUrl: '/tradingview-theme.css',
   overrides: {
     'paneProperties.background': CHART_BG,
     'paneProperties.backgroundType': 'solid',
@@ -142,6 +143,7 @@ function hideExchangeInSavedCharts() {
   }
 }
 hideExchangeInSavedCharts();
+keepDrawingToolbar();
 
 const CHAIN_FILTER = { mainnet: MAINNET_CHAINS };
 const APP_ICONS = { main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-icon.svg' } };
@@ -149,6 +151,7 @@ const APP_ICONS = { main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-
 const WIDGET_CONFIGS = { announcement: { excludeOfficial: true } };
 /** Prediction markets are still "coming soon" in the site menu. */
 const FEATURES = { prediction: false };
+const PLUGINS = [dayStatsPlugin];
 
 // Portfolio, Markets and referral load when one of them is opened first.
 const FuturesPages = lazy(() => import('./FuturesPages'));
@@ -209,6 +212,7 @@ export default function OrderlyFutures() {
             appIcons={APP_ICONS}
             widgetConfigs={WIDGET_CONFIGS}
             features={FEATURES}
+            plugins={PLUGINS}
             onRouteChange={onRouteChange}
           >
             <FuturesTabs path={path} onNavigate={navigate} />
