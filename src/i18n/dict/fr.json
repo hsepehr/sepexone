@@ -1101,5 +1101,9 @@
  "24h high": "Plus haut 24 h",
  "24h low": "Plus bas 24 h",
  "More": "Plus",
- "Indicators": "Indicateurs"
+ "Indicators": "Indicateurs",
+ "Max buy": "Achat max",
+ "Max sell": "Vente max",
+ "Order type": "Type d’ordre",
+ "Share of balance": "Part du solde"
 }

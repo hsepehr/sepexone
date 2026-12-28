@@ -1101,5 +1101,9 @@
  "24h high": "Tertinggi 24 jam",
  "24h low": "Terendah 24 jam",
  "More": "Lainnya",
- "Indicators": "Indikator"
+ "Indicators": "Indikator",
+ "Max buy": "Maks. beli",
+ "Max sell": "Maks. jual",
+ "Order type": "Jenis order",
+ "Share of balance": "Porsi saldo"
 }

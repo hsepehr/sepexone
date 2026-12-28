@@ -1101,5 +1101,9 @@
  "24h high": "24 sa en yüksek",
  "24h low": "24 sa en düşük",
  "More": "Daha fazla",
- "Indicators": "Göstergeler"
+ "Indicators": "Göstergeler",
+ "Max buy": "Maks. alış",
+ "Max sell": "Maks. satış",
+ "Order type": "Emir türü",
+ "Share of balance": "Bakiye payı"
 }
