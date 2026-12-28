@@ -50,6 +50,7 @@ interface Secret {
 }
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const isOffered = (d: CardsData) => d.enabled || d.cards.length > 0 || d.orders.length > 0;
 const isOpen = (o: Order) => o.status === 'pending' || o.status === 'processing';
 const brand = (c: MyCard) => (c.network?.includes('visa') ? 'Visa' : 'Mastercard');
 const newKey = () => crypto.randomUUID();
@@ -96,7 +97,7 @@ function CardFace({ card, holder, hidden, secret, actions }: { card: MyCard; hol
       <span className="text-xl font-bold tracking-wide text-amber-400">Sepex {name}</span>
       <div>
         <div className="flex items-center gap-1.5">
-          <span className="font-mono-num text-lg font-semibold tracking-widest whitespace-nowrap">
+          <span className="font-mono-num text-[15px] font-semibold whitespace-nowrap min-[400px]:text-lg min-[400px]:tracking-wider">
             {secret ? secret.number.replace(/(.{4})/g, '$1 ').trim() : `•••• •••• •••• ${card.last4 ?? '••••'}`}
           </span>
           {actions}
@@ -347,21 +348,45 @@ function StatementSheet({ card, data, holder, onClose, onSynced }: { card: MyCar
   );
 }
 
-export function VirtualCards({ funds, hidden }: { funds: ExchangeFunds; hidden: boolean }) {
+const OFFERED_KEY = 'sepex_cards_on';
+const SEEN_KEY = 'sepex_card_refusal_seen';
+const stored = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const store = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage blocked */
+  }
+};
+
+/** The signed-in user's cards and card orders, kept fresh for the Card button and its sheet. */
+export function useVirtualCards(funds: ExchangeFunds) {
   const { user } = useAuthBridge();
-  const [data, setData] = useState<CardsData | null>(null);
-  const [managing, setManaging] = useState(false);
-  const [openId, setOpenId] = useState('');
-  const { loaded, balances, load: reloadFunds } = funds;
+  const uid = user?.uid;
+  const [mine, setMine] = useState<{ uid: string; data: CardsData } | null>(null);
+  const [seen, setSeen] = useState(() => stored(SEEN_KEY));
+  // The last answer is kept, so the button does not appear late and move the ones beside it.
+  const [wasOffered] = useState(() => stored(OFFERED_KEY) === '1');
+  const { loaded, balances } = funds;
 
   const load = useCallback(async () => {
+    if (!uid) return;
     const r = await authedGet<CardsData>('/api/cards').catch(() => null);
-    if (r?.ok) setData(r.data);
-  }, []);
-  // Again whenever the balances were read again, so the refresh button covers this card too.
+    if (!r?.ok) return;
+    setMine({ uid, data: r.data });
+    store(OFFERED_KEY, isOffered(r.data) ? '1' : '0');
+  }, [uid]);
+  // Again whenever the balances were read again, so the refresh button covers the cards too.
   useEffect(() => {
     if (loaded) void load();
   }, [loaded, balances, load]);
+  const data = mine && mine.uid === uid ? mine.data : null;
   const waiting = data?.orders.some(isOpen) ?? false;
   useEffect(() => {
     if (!waiting) return;
@@ -369,58 +394,87 @@ export function VirtualCards({ funds, hidden }: { funds: ExchangeFunds; hidden: 
     return () => clearInterval(t);
   }, [waiting, load]);
 
-  if (!data || (!data.enabled && !data.cards.length && !data.orders.length)) return null;
+  const last = data?.orders[0];
+  const refused = last?.status === 'refunded' && Date.now() - new Date(last.createdAt).getTime() < 7 * 86_400_000 ? last : null;
+  const markSeen = useCallback(() => {
+    if (!refused) return;
+    store(SEEN_KEY, refused.id);
+    setSeen(refused.id);
+  }, [refused]);
+
+  return {
+    data,
+    load,
+    waiting,
+    refused,
+    markSeen,
+    /** whether this person gets a Card button at all */
+    offered: Boolean(uid) && (data ? isOffered(data) : wasOffered),
+    /** what the dot on the Card button says while the sheet is closed */
+    alert: refused && refused.id !== seen ? ('refused' as const) : waiting ? ('waiting' as const) : null,
+  };
+}
+
+/** Opened with the Card button in Wallet: the user's cards, and from there top-up, a new card and the statement. */
+export function VirtualCardsSheet({ cards, funds, hidden, onClose }: { cards: ReturnType<typeof useVirtualCards>; funds: ExchangeFunds; hidden: boolean; onClose: () => void }) {
+  const { user } = useAuthBridge();
+  const [managing, setManaging] = useState(false);
+  const [openId, setOpenId] = useState('');
+  const { data, load, waiting, refused, markSeen } = cards;
+  useEffect(() => markSeen(), [markSeen]);
+
   const holder = user?.displayName || 'Sepex User';
-  const opened = data.cards.find((c) => c.id === openId);
-  const last = data.orders[0];
-  const refused = last?.status === 'refunded' && Date.now() - new Date(last.createdAt).getTime() < 7 * 86_400_000;
+  const opened = data?.cards.find((c) => c.id === openId);
+  // One sheet at a time: closing the top-up or the statement comes back to the list.
+  if (data && managing) {
+    return (
+      <ManageSheet
+        data={data}
+        onClose={() => setManaging(false)}
+        onDone={() => {
+          setManaging(false);
+          void funds.load();
+          void load();
+        }}
+      />
+    );
+  }
+  if (data && opened) return <StatementSheet key={opened.id} card={opened} data={data} holder={holder} onClose={() => setOpenId('')} onSynced={load} />;
+
   return (
-    <section className="space-y-4 rounded-[28px] border border-slate-800/90 bg-[#0d1424]/90 p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-base font-bold text-white">
-          <CreditCard className="h-5 w-5 text-cyan-400" />
-          {L('کارت‌های مجازی من', 'My virtual cards')}
-        </h2>
-        {data.enabled && (
-          <button type="button" onClick={() => setManaging(true)} className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-cyan-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-cyan-500 cursor-pointer">
-            <PlusCircle className="h-4 w-4" />
-            {data.cards.length ? L('شارژ کارت', 'Top up card') : L('گرفتن کارت', 'Get a card')}
-          </button>
-        )}
-      </div>
+    <Sheet open onClose={onClose} title={L('کارت‌های مجازی من', 'My virtual cards')} icon={<CreditCard className="h-5 w-5 text-cyan-400" />}>
+      {!data ? (
+        <div className="flex justify-center py-12">
+          <Loader2 className="h-6 w-6 animate-spin text-slate-500" />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {data.orders.filter(isOpen).map((o) => (
+            <Notice key={o.id} kind="warn">
+              {o.kind === 'issue'
+                ? L('کارت جدید {0} دلاری شما در حال آماده شدن است…', 'Your new ${0} card is being prepared…', (o.cardCents / 100).toFixed(2))
+                : L('شارژ {0} دلاری کارت شما در جریان است…', 'Your ${0} top-up is in progress…', (o.cardCents / 100).toFixed(2))}
+            </Notice>
+          ))}
+          {refused && (
+            <Notice kind="error">{L('آخرین درخواست کارت رد شد و پول به موجودی شما برگشت. دلیل: {0}', 'Your last card request was refused and the money is back in your balance. Reason: {0}', refused.reason)}</Notice>
+          )}
 
-      {data.orders.filter(isOpen).map((o) => (
-        <Notice key={o.id} kind="warn">
-          {o.kind === 'issue'
-            ? L('کارت جدید {0} دلاری شما در حال آماده شدن است…', 'Your new ${0} card is being prepared…', (o.cardCents / 100).toFixed(2))
-            : L('شارژ {0} دلاری کارت شما در جریان است…', 'Your ${0} top-up is in progress…', (o.cardCents / 100).toFixed(2))}
-        </Notice>
-      ))}
-      {refused && (
-        <Notice kind="error">{L('آخرین درخواست کارت رد شد و پول به موجودی شما برگشت. دلیل: {0}', 'Your last card request was refused and the money is back in your balance. Reason: {0}', last.reason)}</Notice>
+          {data.cards.map((c) => (
+            <button key={c.id} type="button" onClick={() => setOpenId(c.id)} aria-label={L('صورتحساب کارت', 'Card statement')} className="block w-full cursor-pointer transition-transform active:scale-[0.99]">
+              <CardFace card={c} holder={holder} hidden={hidden} />
+            </button>
+          ))}
+          {!data.cards.length && !waiting && (
+            <p className="text-sm leading-6 text-slate-400">{L('با تتر خود یک کارت مجازی دلاری بگیرید و با آن آنلاین خرید کنید.', 'Get a virtual dollar card with your USDT and shop online with it.')}</p>
+          )}
+          {data.enabled && (
+            <PrimaryButton type="button" onClick={() => setManaging(true)}>
+              {data.cards.length ? L('شارژ کارت', 'Top up card') : L('گرفتن کارت', 'Get a card')}
+            </PrimaryButton>
+          )}
+        </div>
       )}
-
-      {data.cards.map((c) => (
-        <button key={c.id} type="button" onClick={() => setOpenId(c.id)} aria-label={L('صورتحساب کارت', 'Card statement')} className="block w-full cursor-pointer transition-transform hover:scale-[1.01]">
-          <CardFace card={c} holder={holder} hidden={hidden} />
-        </button>
-      ))}
-      {!data.cards.length && !waiting && (
-        <p className="text-sm leading-6 text-slate-400">{L('با تتر خود یک کارت مجازی دلاری بگیرید و با آن آنلاین خرید کنید.', 'Get a virtual dollar card with your USDT and shop online with it.')}</p>
-      )}
-
-      {managing && (
-        <ManageSheet
-          data={data}
-          onClose={() => setManaging(false)}
-          onDone={() => {
-            setManaging(false);
-            void reloadFunds();
-            void load();
-          }}
-        />
-      )}
-      {opened && <StatementSheet key={opened.id} card={opened} data={data} holder={holder} onClose={() => setOpenId('')} onSynced={load} />}
-    </section>
+    </Sheet>
   );
 }

@@ -7,6 +7,7 @@ import type { StakeReward, StakeSummary } from '../staking/types';
 import { TokenIcon } from '../swap/TokenIcon';
 import { useAssetMeta } from './assetMeta';
 import type { ExchangeFunds } from './useExchangeFunds';
+import { WalletCard, WalletCardHeader } from './WalletCard';
 
 /** The token of the old positions, which were deposited from a wallet and live in Firestore. */
 const OLD_ASSET = 'PAISA';
@@ -88,26 +89,20 @@ export function StakingRewardsCard({ funds, show }: { funds: ExchangeFunds; show
   const tokens = useStakingRewards(funds);
   if (!tokens.length) return null;
   return (
-    <section className="p-2 bg-[#0d1424]/90 border border-slate-800/90 rounded-[28px]">
-      <div className="p-4 bg-[#0B0F19] rounded-[22px]">
-        <div className="flex items-center gap-2">
-          <span className="w-8 h-8 rounded-full bg-emerald-500/15 flex items-center justify-center">
-            <Coins className="w-4 h-4 text-emerald-400" />
-          </span>
-          <h2 className="text-sm font-bold text-white">{L('سود استیکینگ', 'Staking rewards')}</h2>
-        </div>
-        <p className="mt-2 text-[11px] text-slate-400">
-          {L('هر روز ساعت ۰۰:۰۵ UTC خودکار به حساب صرافی واریز می‌شود.', 'Credited to your exchange account daily at 00:05 UTC.')}
-        </p>
-        <div className="divide-y divide-white/[0.06]">
-          {tokens.map((t) => (
-            <React.Fragment key={t.asset}>
-              <TokenBlock token={t} show={show} />
-            </React.Fragment>
-          ))}
-        </div>
+    <WalletCard className="p-4 sm:p-5">
+      <WalletCardHeader
+        icon={<Coins />}
+        title={L('سود استیکینگ', 'Staking rewards')}
+        subtitle={L('هر روز ساعت ۰۰:۰۵ UTC خودکار به حساب صرافی واریز می‌شود.', 'Credited to your exchange account daily at 00:05 UTC.')}
+      />
+      <div className="mt-1 divide-y divide-white/[0.06]">
+        {tokens.map((t) => (
+          <React.Fragment key={t.asset}>
+            <TokenBlock token={t} show={show} />
+          </React.Fragment>
+        ))}
       </div>
-    </section>
+    </WalletCard>
   );
 }
 
@@ -123,17 +118,17 @@ function TokenBlock({ token: t, show }: { token: TokenRewards; show: (n: number)
     <div className="py-4 last:pb-0 space-y-3">
       <div className="flex items-center gap-2.5">
         <TokenIcon symbol={t.asset} logoUrl={meta.logo(t.asset)} size={32} />
-        <span className="flex-1 text-sm font-bold text-white">{t.asset}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-bold text-white">{t.asset}</span>
         <div className="text-end">
           <div className="text-[11px] text-slate-500">{L('کل سود دریافتی', 'Total earned')}</div>
           <div dir="ltr" className="text-lg leading-tight font-bold text-emerald-400 font-mono-num">{show(t.earned)}</div>
         </div>
       </div>
-      <div className="grid grid-cols-3 gap-2 text-center">
+      <div className="grid grid-cols-[repeat(3,auto)] gap-2 text-center">
         {stats.map(([label, value, color]) => (
-          <div key={label} className="py-2.5 rounded-2xl bg-white/[0.03]">
+          <div key={label} className="min-w-0 px-1.5 py-2.5 rounded-2xl bg-white/[0.03]">
             <div className="text-[11px] text-slate-500">{label}</div>
-            <div dir="ltr" className={`text-sm font-semibold font-mono-num ${color}`}>{show(value)}</div>
+            <div dir="ltr" className={`break-all text-[13px] sm:text-sm font-semibold font-mono-num ${color}`}>{show(value)}</div>
           </div>
         ))}
       </div>
