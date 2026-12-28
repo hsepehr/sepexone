@@ -65,3 +65,57 @@
 .sepex-header-orderly .oui-bottomNavBar > :last-child {
   display: none;
 }
+
+/* Portfolio on phones: the site has its own header and tab bar, so the SDK layout keeps only the page. */
+.sepex-futures-page .oui-scaffold-topNavbar,
+.sepex-futures-page .oui-scaffold-bottomNav {
+  display: none;
+}
+.sepex-futures-page .oui-scaffold-container {
+  min-height: 0 !important;
+  padding-bottom: 0 !important;
+}
+/* the referral page leaves room for a site header of its own */
+.sepex-referral .oui-multiLevel-affiliate-page {
+  height: auto;
+  padding: 20px 0 24px;
+}
+/* same touch size as the tabs beside it */
+.sepex-sub-account > .oui-rounded-md {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+/* the SDK gives these no side space on phones */
+.sepex-referral #oui-affiliate-dashboard-page {
+  padding: 12px 12px 0;
+}
+@media (max-width: 1023.98px) {
+  .sepex-referral .oui-stepCard {
+    padding: 20px;
+  }
+}
+/* the language is chosen in the site header; the SDK's switch would only change this page */
+.sepex-setting :has(> #language-switcher-icon) {
+  display: none;
+}
+/* an arrow the SDK does not turn around for right-to-left languages */
+[dir='rtl'] .sepex-futures-page .oui-bg-primary-darken > .oui-absolute svg {
+  transform: scaleX(-1);
+}
+/* the invite link is long: wrap it instead of pushing its Copy button out of the box */
+.sepex-referral .oui-referralInfo-link {
+  gap: 12px;
+}
+.sepex-referral .oui-referralInfo-link > :first-child {
+  min-width: 0;
+  direction: ltr;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.sepex-referral .oui-referralInfo-link > :last-child {
+  flex-shrink: 0;
+}
+.sepex-referral .oui-affiliate-referralInfo > .oui-text-left {
+  text-align: start;
+}

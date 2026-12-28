@@ -1085,5 +1085,12 @@
  "Card topped up": "Saldo kartu terisi",
  "${0} was added to your virtual card.": "${0} ditambahkan ke kartu virtual Anda.",
  "Card order not completed": "Pesanan kartu tidak selesai",
- "{0} USDT is back in your balance. Reason: {1}": "{0} USDT kembali ke saldo Anda. Alasan: {1}"
+ "{0} USDT is back in your balance. Reason: {1}": "{0} USDT kembali ke saldo Anda. Alasan: {1}",
+ "Telegram invite link": "Tautan undangan Telegram",
+ "Portfolio": "Portofolio",
+ "Markets": "Pasar",
+ "Futures pages": "Halaman futures",
+ "Accounts": "Akun",
+ "Share your referral code with friends and earn commission from their trades.": "Bagikan kode referral Anda kepada teman dan dapatkan komisi dari trading mereka.",
+ "Earn commission from your friends’ trades.": "Dapatkan komisi dari trading teman Anda."
 }

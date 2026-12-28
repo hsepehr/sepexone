@@ -17,6 +17,7 @@ import { SecondFactorDialog } from './components/security/SecondFactor';
 import { KycNotice } from './components/kyc/KycNotice';
 import { ReceivedTransfersNotice } from './components/ReceivedTransfersNotice';
 import { TelegramBrowserNotice } from './components/TelegramBrowserNotice';
+import { captureFuturesReferral } from './lib/futuresReferral';
 import { isTelegramMiniApp } from './lib/telegram';
 
 const SECTIONS: NavSection[] = ['swap', 'spot', 'futures', 'pools', 'staking', 'portfolio', 'profile', 'admin'];
@@ -41,6 +42,9 @@ function sectionFromUrl(): NavSection | null {
   return null;
 }
 
+/** The page this visit was sent to: an invite link opens Futures. */
+const LINKED_SECTION: NavSection | null = captureFuturesReferral() ? 'futures' : sectionFromUrl();
+
 /** Home page: Wallet for signed-in people (balances first), Swap for visitors. */
 const homeFor = (member: boolean): NavSection => (member ? 'portfolio' : 'swap');
 
@@ -50,10 +54,10 @@ const OrderlyFutures = lazy(() => import('./components/futures/OrderlyFutures'))
 function ExchangeShell() {
   const { authReady, accountKind, language } = useAuthBridge();
   const member = accountKind === 'member';
-  const [activeSection, setActive] = useState<NavSection>(() => sectionFromUrl() || homeFor(memberHint()));
+  const [activeSection, setActive] = useState<NavSection>(() => LINKED_SECTION || homeFor(memberHint()));
   // Until the person picks a page, the start page follows sign-in: signing in opens Wallet,
   // signing out (or a stale hint) goes back to Swap.
-  const pickedRef = useRef(Boolean(sectionFromUrl()));
+  const pickedRef = useRef(Boolean(LINKED_SECTION));
   const setActiveSection = (s: NavSection) => {
     pickedRef.current = true;
     setActive(s);

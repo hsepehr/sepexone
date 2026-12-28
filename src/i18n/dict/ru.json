@@ -1085,5 +1085,12 @@
  "Card topped up": "Карта пополнена",
  "${0} was added to your virtual card.": "На вашу виртуальную карту зачислено ${0}.",
  "Card order not completed": "Заказ карты не выполнен",
- "{0} USDT is back in your balance. Reason: {1}": "{0} USDT вернулись на ваш баланс. Причина: {1}"
+ "{0} USDT is back in your balance. Reason: {1}": "{0} USDT вернулись на ваш баланс. Причина: {1}",
+ "Telegram invite link": "Ссылка-приглашение Telegram",
+ "Portfolio": "Портфель",
+ "Markets": "Рынки",
+ "Futures pages": "Разделы фьючерсов",
+ "Accounts": "Счета",
+ "Share your referral code with friends and earn commission from their trades.": "Делитесь реферальным кодом с друзьями и получайте комиссию с их сделок.",
+ "Earn commission from your friends’ trades.": "Получайте комиссию со сделок ваших друзей."
 }

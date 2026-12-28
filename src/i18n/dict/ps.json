@@ -1480,5 +1480,12 @@
  "Card topped up": "کارت چارج شو",
  "${0} was added to your virtual card.": "ستاسو مجازي کارت ته {0} ډالر ورزیات شول.",
  "Card order not completed": "د کارت غوښتنه بشپړه نه شوه",
- "{0} USDT is back in your balance. Reason: {1}": "{0} USDT بېرته ستاسو بیلانس ته راغلل. دلیل: {1}"
+ "{0} USDT is back in your balance. Reason: {1}": "{0} USDT بېرته ستاسو بیلانس ته راغلل. دلیل: {1}",
+ "Telegram invite link": "د ټلګرام د بلنې لېنک",
+ "Portfolio": "پورټفولیو",
+ "Markets": "مارکېټونه",
+ "Futures pages": "د فیوچرز پاڼې",
+ "Accounts": "حسابونه",
+ "Share your referral code with friends and earn commission from their trades.": "د بلنې کوډ مو له ملګرو سره شریک کړئ او د هغوی له معاملو کمېشن ترلاسه کړئ.",
+ "Earn commission from your friends’ trades.": "د خپلو ملګرو له معاملو کمېشن ترلاسه کړئ."
 }
