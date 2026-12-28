@@ -40,7 +40,7 @@ export function heldWithdrawalText(amount: string, asset: string, address: strin
   );
 }
 
-/** `id` and `vars`: the site says it in the user's language (src/components/security/alertText.ts). `text`: Telegram and email, always in English. */
+/** `id` and `vars`: the site's own shorter wording (src/components/security/alertText.ts). `text`: Telegram and email. All in English. */
 export interface UserAlert {
   id: string;
   vars?: string[];

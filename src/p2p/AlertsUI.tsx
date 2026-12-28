@@ -64,8 +64,8 @@ export function AlertBell({ alerts, onOpen, onReadAll }: { alerts: Alerts | null
                 >
                   <span className={cx('mt-1.5 h-2 w-2 flex-none rounded-full', a.read ? 'bg-slate-700' : tone[a.kind])} />
                   <span className="min-w-0 flex-1">
-                    <span className={cx('block text-sm', a.read ? 'text-slate-300' : 'font-bold text-white')}>{t.title}</span>
-                    <span className="mt-0.5 block truncate text-xs text-slate-400">{t.body}</span>
+                    <span dir="auto" className={cx('block text-sm', a.read ? 'text-slate-300' : 'font-bold text-white')}>{t.title}</span>
+                    <span dir="auto" className="mt-0.5 block truncate text-xs text-slate-400">{t.body}</span>
                     <span className="mt-1 block text-[11px] text-slate-500">
                       #{a.order} · {when(a.createdAt)}
                     </span>
@@ -132,8 +132,8 @@ export function AlertToast({ alert, onOpen, onClose }: { alert: Alert | null; on
       <div className="flex gap-3 rounded-2xl border border-emerald-500/30 bg-[#0e1a24] p-4 shadow-2xl shadow-black/50">
         <span className={cx('mt-1.5 h-2.5 w-2.5 flex-none animate-pulse rounded-full', tone[alert.kind])} />
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-bold">{t.title}</div>
-          <div className="mt-1 text-xs leading-5 text-slate-300">{t.body}</div>
+          <div dir="auto" className="text-sm font-bold">{t.title}</div>
+          <div dir="auto" className="mt-1 text-xs leading-5 text-slate-300">{t.body}</div>
           <button
             onClick={() => {
               onOpen(alert.order);

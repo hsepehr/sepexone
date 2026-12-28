@@ -1820,7 +1820,7 @@ export async function readAlerts(uid: string, publicId: string | null, pool: pg.
   }
 }
 
-/** English text for Telegram (the app shows its own translated text). */
+/** Text for Telegram. The app has its own shorter one, also in English: src/p2p/alertsCore.ts. */
 export function alertText(kind: AlertKind, d: Record<string, string>): string {
   const trade = `${d.amount} ${d.asset} for ${d.fiatAmount} ${d.fiat}`;
   switch (kind) {

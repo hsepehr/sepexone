@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { auth } from '../firebase';
 import { startAutoRefresh } from '../lib/autoRefresh';
-import { trEn } from '../i18n';
 
 export type AlertKind = 'order_new' | 'paid' | 'released' | 'cancelled' | 'appeal' | 'resolved' | 'message';
 export interface Alert {
@@ -22,49 +21,28 @@ export interface Alerts {
   items: Alert[];
 }
 
-/** Title and body in the user's language. */
+/** Title and body, in English like the same alert on Telegram, whatever the site language is. */
 export function alertText(a: Pick<Alert, 'kind' | 'data'>): { title: string; body: string } {
   const d = a.data;
-  const L = trEn;
-  const trade = L('{0} {1} for {2} {3}', '{0} {1} به {2} {3}', d.amount, d.asset, d.fiatAmount, d.fiat);
-  const from = d.from === 'Support' ? L('Support', 'پشتیبانی') : d.from;
+  const crypto = `${d.amount} ${d.asset}`;
+  const money = `${d.fiatAmount} ${d.fiat}`;
   switch (a.kind) {
     case 'order_new':
       return d.role === 'seller'
-        ? {
-            title: L('New order: {0} is buying', 'سفارش جدید: {0} می‌خرد', from),
-            body: L('{0}. Stay online and release once the money is in your account.', '{0}. آنلاین بمانید و بعد از رسیدن پول، رمزارز را آزاد کنید.', trade),
-          }
-        : {
-            title: L('New order: {0} is selling to you', 'سفارش جدید: {0} به شما می‌فروشد', from),
-            body: L('{0}. Pay within {1} minutes, then mark as paid.', '{0}. ظرف {1} دقیقه پرداخت کنید و «پرداخت کردم» را بزنید.', trade, d.window || 15),
-          };
+        ? { title: `New order: ${d.from} is buying`, body: `${crypto} for ${money}. Stay online and release once the money is in your account.` }
+        : { title: `New order: ${d.from} is selling to you`, body: `${crypto} for ${money}. Pay within ${d.window || 15} minutes, then mark as paid.` };
     case 'paid':
-      return {
-        title: L('{0} marked the order as paid', '{0} سفارش را پرداخت‌شده علامت زد', from),
-        body: d.method
-          ? L('{0} {1} via {2}. Check your own account, then release {3} {4}.', '{0} {1} با {2}. حساب خود را بررسی کنید و {3} {4} را آزاد کنید.', d.fiatAmount, d.fiat, d.method, d.amount, d.asset)
-          : L('{0} {1}. Check your own account, then release {2} {3}.', '{0} {1}. حساب خود را بررسی کنید و {2} {3} را آزاد کنید.', d.fiatAmount, d.fiat, d.amount, d.asset),
-      };
+      return { title: `${d.from} marked the order as paid`, body: `${money}${d.method ? ` via ${d.method}` : ''}. Check your own account, then release ${crypto}.` };
     case 'released':
-      return { title: L('Crypto received', 'رمزارز دریافت شد'), body: L('{0} {1} is in your Sepex wallet.', '{0} {1} به کیف پول سیپیکس شما رسید.', d.amount, d.asset) };
+      return { title: 'Crypto received', body: `${crypto} is in your Sepex wallet.` };
     case 'cancelled':
-      return {
-        title: L('Order cancelled', 'سفارش لغو شد'),
-        body:
-          d.reason === 'timeout'
-            ? L('The payment time ran out. The crypto went back to the seller.', 'زمان پرداخت تمام شد. رمزارز به فروشنده برگشت.')
-            : L('{0} cancelled the order.', '{0} سفارش را لغو کرد.', from),
-      };
+      return { title: 'Order cancelled', body: d.reason === 'timeout' ? 'The payment time ran out. The crypto went back to the seller.' : `${d.from} cancelled the order.` };
     case 'appeal':
-      return { title: L('Appeal opened', 'اعتراض ثبت شد'), body: L('{0} opened an appeal. Add your proof in the chat.', '{0} اعتراض ثبت کرد. مدارک خود را در چت بفرستید.', from) };
+      return { title: 'Appeal opened', body: `${d.from} opened an appeal. Add your proof in the chat.` };
     case 'resolved':
-      return {
-        title: L('Support decided the order', 'پشتیبانی درباره سفارش تصمیم گرفت'),
-        body: d.decision === 'release' ? L('The crypto was released to the buyer.', 'رمزارز به خریدار آزاد شد.') : L('The crypto was returned to the seller.', 'رمزارز به فروشنده برگشت.'),
-      };
+      return { title: 'Support decided the order', body: d.decision === 'release' ? 'The crypto was released to the buyer.' : 'The crypto was returned to the seller.' };
     case 'message':
-      return { title: L('Message from {0}', 'پیام از {0}', from), body: d.text || (d.image ? L('📷 Image', '📷 تصویر') : '') };
+      return { title: `Message from ${d.from}`, body: d.text || (d.image ? '📷 Image' : '') };
   }
 }
 
