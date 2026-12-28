@@ -1094,5 +1094,16 @@
  "Share your referral code with friends and earn commission from their trades.": "شارك رمز الإحالة مع أصدقائك واكسب عمولة من تداولاتهم.",
  "Earn commission from your friends’ trades.": "اكسب عمولة من تداولات أصدقائك.",
  "Rewards": "المكافآت",
- "Sub-accounts": "الحسابات الفرعية"
+ "Sub-accounts": "الحسابات الفرعية",
+ "Chart": "الرسم البياني",
+ "Trades": "الصفقات",
+ "Show or hide the chart": "إظهار الرسم البياني أو إخفاؤه",
+ "24h high": "أعلى سعر خلال 24 ساعة",
+ "24h low": "أدنى سعر خلال 24 ساعة",
+ "More": "المزيد",
+ "Indicators": "المؤشرات",
+ "Max buy": "أقصى شراء",
+ "Max sell": "أقصى بيع",
+ "Order type": "نوع الأمر",
+ "Share of balance": "نسبة الرصيد"
 }

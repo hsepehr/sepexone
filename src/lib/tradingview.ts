@@ -7,17 +7,20 @@
  */
 export const TRADINGVIEW_LIBRARY_PATH = (import.meta.env.VITE_TRADINGVIEW_LIBRARY_PATH || '/charting_library/').trim().replace(/\/?$/, '/');
 
-/** Chart backgrounds: the same colour as the panels around each chart, so the chart blends in. */
-export const SPOT_CHART_BG = '#111827';
-/** Futures panels (the SDK's base-9 colour, see orderly.css). */
-export const FUTURES_CHART_BG = '#0F1420';
+/** Chart background: the colour of the Spot and Futures panels (the SDK's base-9, see orderly.css), so the chart blends in. */
+export const CHART_BG = '#0F1420';
 
 export const TRADINGVIEW_ATTRIBUTION_URL = 'https://www.tradingview.com';
 
 /** The minimal part of the library's API this site uses. */
 export interface TvWidget {
   onChartReady(cb: () => void): void;
-  activeChart(): { setSymbol(symbol: string, cb?: () => void): void };
+  activeChart(): {
+    setSymbol(symbol: string, cb?: () => void): void;
+    setResolution(resolution: string): void;
+    executeActionById(action: string): void;
+    onIntervalChanged(): { subscribe(owner: null, cb: (resolution: string) => void): void };
+  };
   remove(): void;
 }
 export interface TvGlobal {
@@ -70,4 +73,31 @@ export function loadTradingView(): Promise<TvGlobal> {
     });
   }
   return loading;
+}
+
+const patched = new WeakSet<TvGlobal>();
+
+/**
+ * The Futures SDK switches TradingView's drawing toolbar (trend lines, Fibonacci, ...) off on phones and has no
+ * setting for it. It creates its charts right after its own copy of the library has loaded, so this runs just
+ * before that and takes "left_toolbar" out of the switched-off features. The toolbar starts folded, behind the
+ * small handle on the chart's left edge, as on Spot.
+ */
+export function keepDrawingToolbar(): void {
+  document.addEventListener(
+    'load',
+    (e) => {
+      const TV = window.TradingView;
+      if (!(e.target instanceof HTMLScriptElement) || !TV?.widget || patched.has(TV)) return;
+      patched.add(TV);
+      const Original = TV.widget;
+      TV.widget = class extends Original {
+        constructor(options: Record<string, unknown>) {
+          const off = options.disabled_features;
+          super(Array.isArray(off) ? { ...options, disabled_features: off.filter((f) => f !== 'left_toolbar') } : options);
+        }
+      };
+    },
+    true, // "load" does not bubble; capturing also runs before the SDK's own handler
+  );
 }

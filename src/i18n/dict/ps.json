@@ -1489,5 +1489,16 @@
  "Share your referral code with friends and earn commission from their trades.": "د بلنې کوډ مو له ملګرو سره شریک کړئ او د هغوی له معاملو کمېشن ترلاسه کړئ.",
  "Earn commission from your friends’ trades.": "د خپلو ملګرو له معاملو کمېشن ترلاسه کړئ.",
  "Rewards": "انعامونه",
- "Sub-accounts": "فرعي حسابونه"
+ "Sub-accounts": "فرعي حسابونه",
+ "Chart": "چارټ",
+ "Trades": "معاملې",
+ "Show or hide the chart": "چارټ ښکاره یا پټ کړئ",
+ "24h high": "د ۲۴ ساعتونو لوړه بیه",
+ "24h low": "د ۲۴ ساعتونو ټیټه بیه",
+ "More": "نور",
+ "Indicators": "اندېکېټرونه",
+ "Max buy": "اعظمي پېرود",
+ "Max sell": "اعظمي پلور",
+ "Order type": "د فرمایش ډول",
+ "Share of balance": "د موجودي سلنه"
 }
