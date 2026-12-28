@@ -18,6 +18,9 @@ export interface TvWidget {
   activeChart(): {
     setSymbol(symbol: string, cb?: () => void): void;
     setResolution(resolution: string): void;
+    chartType(): number;
+    setChartType(type: number): void;
+    onChartTypeChanged(): { subscribe(owner: null, cb: (type: number) => void): void };
     executeActionById(action: string): void;
     onIntervalChanged(): { subscribe(owner: null, cb: (resolution: string) => void): void };
   };
@@ -75,15 +78,36 @@ export function loadTradingView(): Promise<TvGlobal> {
   return loading;
 }
 
+export interface SdkChart {
+  /** differs for every chart the SDK builds */
+  id: number;
+  widget: TvWidget;
+  container: HTMLElement;
+}
+let sdkChart: SdkChart | null = null;
+let sdkCharts = 0;
+const sdkChartListeners = new Set<() => void>();
+function setSdkChart(chart: SdkChart | null) {
+  sdkChart = chart;
+  sdkChartListeners.forEach((f) => f());
+}
+/** The chart the Futures SDK shows now, for useSyncExternalStore. */
+export const currentSdkChart = () => sdkChart;
+export function onSdkChart(listener: () => void): () => void {
+  sdkChartListeners.add(listener);
+  return () => sdkChartListeners.delete(listener);
+}
+
 const patched = new WeakSet<TvGlobal>();
 
 /**
- * The Futures SDK switches TradingView's drawing toolbar (trend lines, Fibonacci, ...) off on phones and has no
- * setting for it. It creates its charts right after its own copy of the library has loaded, so this runs just
- * before that and takes "left_toolbar" out of the switched-off features. The toolbar starts folded, behind the
- * small handle on the chart's left edge, as on Spot.
+ * Two things the Futures SDK has no setting for on phones. It creates its charts right after its own copy of the
+ * library has loaded, so this wraps the chart class just before that, to
+ * - keep TradingView's drawing toolbar (trend lines, Fibonacci, ...), which the SDK always switches off there. It
+ *   starts folded, behind the small handle on the chart's left edge, as on Spot;
+ * - hand out the chart, for the chart type button (the SDK's own "chart ready" signal does not always come).
  */
-export function keepDrawingToolbar(): void {
+export function hookSdkCharts(): void {
   document.addEventListener(
     'load',
     (e) => {
@@ -95,6 +119,11 @@ export function keepDrawingToolbar(): void {
         constructor(options: Record<string, unknown>) {
           const off = options.disabled_features;
           super(Array.isArray(off) ? { ...options, disabled_features: off.filter((f) => f !== 'left_toolbar') } : options);
+          if (options.container instanceof HTMLElement) setSdkChart({ id: ++sdkCharts, widget: this, container: options.container });
+        }
+        remove() {
+          if (sdkChart?.widget === this) setSdkChart(null);
+          super.remove();
         }
       };
     },

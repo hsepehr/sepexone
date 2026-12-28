@@ -175,3 +175,26 @@
     font-size: 9px;
   }
 }
+
+/* the chart type button in the SDK's phone chart toolbar (FuturesChartType.tsx): before the indicators, all on one line */
+.top-toolbar > div > .sepex-chart-type {
+  order: 1;
+}
+.top-toolbar > div:has(> .sepex-chart-type) > :nth-child(n + 2):not(.sepex-chart-type) {
+  order: 2;
+  flex-shrink: 0;
+}
+.top-toolbar > div:has(> .sepex-chart-type) > :first-child {
+  gap: 4px;
+}
+.top-toolbar > div:has(> .sepex-chart-type) > :first-child > :first-child {
+  margin-inline-end: 4px;
+}
+@media (max-width: 419.98px) {
+  .top-toolbar > div:has(> .sepex-chart-type) > :first-child > :first-child {
+    gap: 0;
+  }
+  .top-toolbar > div:has(> .sepex-chart-type) > :first-child > :first-child > div {
+    padding-inline: 5px;
+  }
+}

@@ -1500,5 +1500,19 @@
  "Max buy": "اعظمي پېرود",
  "Max sell": "اعظمي پلور",
  "Order type": "د فرمایش ډول",
- "Share of balance": "د موجودي سلنه"
+ "Share of balance": "د موجودي سلنه",
+ "Candles": "شمعې",
+ "Hollow candles": "تشې شمعې",
+ "Heikin Ashi": "هیکن آشي",
+ "Bars": "میلې",
+ "HLC bars": "HLC میلې",
+ "High-low": "لوړ-ټیټ",
+ "Line": "کرښه",
+ "Line + markers": "کرښه له نښو سره",
+ "Step line": "پوړیزه کرښه",
+ "Area": "ساحه",
+ "HLC area": "HLC ساحه",
+ "Baseline": "بنسټیزه کرښه",
+ "Columns": "ستنې",
+ "Chart type": "د چارټ ډول"
 }

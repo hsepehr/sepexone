@@ -1105,5 +1105,19 @@
  "Max buy": "زیادہ سے زیادہ خرید",
  "Max sell": "زیادہ سے زیادہ فروخت",
  "Order type": "آرڈر کی قسم",
- "Share of balance": "بیلنس کا حصہ"
+ "Share of balance": "بیلنس کا حصہ",
+ "Candles": "کینڈلز",
+ "Hollow candles": "کھوکھلی کینڈلز",
+ "Heikin Ashi": "ہیکن آشی",
+ "Bars": "بارز",
+ "HLC bars": "HLC بارز",
+ "High-low": "بلند-کم",
+ "Line": "لائن",
+ "Line + markers": "نشانات والی لائن",
+ "Step line": "سیڑھی نما لائن",
+ "Area": "ایریا",
+ "HLC area": "HLC ایریا",
+ "Baseline": "بیس لائن",
+ "Columns": "کالم",
+ "Chart type": "چارٹ کی قسم"
 }

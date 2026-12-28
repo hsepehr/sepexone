@@ -1105,5 +1105,19 @@
  "Max buy": "Maks. beli",
  "Max sell": "Maks. jual",
  "Order type": "Jenis order",
- "Share of balance": "Porsi saldo"
+ "Share of balance": "Porsi saldo",
+ "Candles": "Candle",
+ "Hollow candles": "Candle kosong",
+ "Heikin Ashi": "Heikin Ashi",
+ "Bars": "Bar",
+ "HLC bars": "Bar HLC",
+ "High-low": "Tinggi-rendah",
+ "Line": "Garis",
+ "Line + markers": "Garis dengan penanda",
+ "Step line": "Garis tangga",
+ "Area": "Area",
+ "HLC area": "Area HLC",
+ "Baseline": "Garis dasar",
+ "Columns": "Kolom",
+ "Chart type": "Jenis grafik"
 }

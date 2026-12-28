@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { tr } from '../../i18n';
+import { ChartTypeButton, ChartTypePanel } from './ChartTypeMenu';
 
 /** TradingView resolutions, laid out as on the Futures chart: the common ones in the row, the rest under "More". */
 const MAIN = [
@@ -25,20 +26,24 @@ const MORE = [
 /** Every timeframe the chart offers; the library builds the ones the datafeed lacks from smaller candles. */
 export const SPOT_RESOLUTIONS = ['1', '3', '5', '15', '30', '60', '120', '240', '360', '720', '1D', '3D', '1W', '1M'];
 
-/** The phone chart's own top row (timeframes and indicators), in place of TradingView's. */
+/** The phone chart's own top row (timeframes, chart type and indicators), in place of TradingView's. */
 export function ChartToolbar({
   resolution,
   onResolution,
+  chartType,
+  onChartType,
   onIndicators,
 }: {
   resolution: string;
   onResolution: (r: string) => void;
+  chartType: number;
+  onChartType: (type: number) => void;
   onIndicators: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'more' | 'type' | null>(null);
   const more = MORE.find(([r]) => r === resolution);
   const pick = (r: string) => {
-    setOpen(false);
+    setOpen(null);
     onResolution(r);
   };
 
@@ -59,13 +64,14 @@ export function ChartToolbar({
       </div>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className={`flex items-center gap-0.5 whitespace-nowrap py-1 ${more || open ? 'text-slate-200' : ''}`}
+        onClick={() => setOpen((v) => (v === 'more' ? null : 'more'))}
+        aria-expanded={open === 'more'}
+        className={`flex items-center gap-0.5 whitespace-nowrap py-1 ${more || open === 'more' ? 'text-slate-200' : ''}`}
       >
         {more ? more[1] : tr('بیشتر', 'More')}
-        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open === 'more' ? 'rotate-180' : ''}`} />
       </button>
+      <ChartTypeButton type={chartType} open={open === 'type'} onClick={() => setOpen((v) => (v === 'type' ? null : 'type'))} />
       <button
         type="button"
         onClick={onIndicators}
@@ -75,10 +81,21 @@ export function ChartToolbar({
         f<span className="text-[10px]">x</span>
       </button>
 
-      {open && (
+      {open === 'type' && (
+        <ChartTypePanel
+          type={chartType}
+          onClose={() => setOpen(null)}
+          onPick={(t) => {
+            setOpen(null);
+            onChartType(t);
+          }}
+          className="top-full"
+        />
+      )}
+      {open === 'more' && (
         <>
           {/* a tap on the chart (an iframe) never reaches the page, so this catches it */}
-          <div className="fixed inset-0" onClick={() => setOpen(false)} />
+          <div className="fixed inset-0" onClick={() => setOpen(null)} />
           <div className="absolute inset-x-0 top-full grid grid-cols-4 gap-2 bg-[#0f1420] p-3 shadow-2xl">
             {MORE.map(([r, label]) => (
               <button
