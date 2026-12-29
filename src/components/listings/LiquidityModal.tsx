@@ -10,7 +10,9 @@ export interface LiquidityInfo {
   name: string;
   market: string;
   primary?: boolean;
-  markets?: { market: string; quote: string; primary: boolean; phase: 'active' | 'sell_only' | 'exited'; botOn: boolean; linkedPrice: boolean }[];
+  markets?: { market: string; quote: string; primary: boolean; phase: 'active' | 'sell_only' | 'exited'; botOn: boolean; linkedPrice: boolean; routedVia?: string | null }[];
+  routedVia?: string | null;
+  bridge?: string | null;
   allocation?: { askBudgetBase: string; bidBudgetQuote: string };
   base: string;
   quote: string;
@@ -168,7 +170,7 @@ export function LiquidityModal({ listingId, owner, onClose }: { listingId: strin
                         act(
                           'markets',
                           { quote: q },
-                          tr('جفت {0}/{1} اضافه شد. حالا {1} و {0} را برای این بازار تعیین کنید.', '{0}/{1} added. Now set the {1} and {0} for this market.', info.base, q),
+                          tr('جفت {0}/{1} اضافه شد.', '{0}/{1} added.', info.base, q),
                         )
                       }
                       className="rounded-lg border border-dashed border-emerald-500/50 px-3 py-1.5 text-emerald-200 hover:bg-emerald-500/10 cursor-pointer"
@@ -178,12 +180,23 @@ export function LiquidityModal({ listingId, owner, onClose }: { listingId: strin
                   ))}
               </div>
             )}
-            {info.markets && info.markets.find((x) => x.market === info.market)?.linkedPrice && (
+            {info.routedVia && (
+              <p className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs leading-5 text-sky-100">
+                {tr(
+                  'این جفت استخر و پول جدا ندارد: از همان استخر {0} معامله می‌کند و {1} از راه استخر {2} صرافی تبدیل می‌شود. اینجا لازم نیست چیزی واریز یا تنظیم کنید؛ نقدینگی را در {0} مدیریت کنید.',
+                  'This pair has no pool or funds of its own: it trades from the {0} pool, and {1} is converted through the exchange\'s {2} pool. Nothing to move in or set here; manage the liquidity in {0}.',
+                  info.routedVia,
+                  info.quote,
+                  info.bridge || '',
+                )}
+              </p>
+            )}
+            {!info.routedVia && info.markets && info.markets.find((x) => x.market === info.market)?.linkedPrice && (
               <p className="text-[11px] leading-5 text-sky-200/80">
                 {tr('قیمت این جفت خودکار از جفت اصلی و نرخ زنده گرام/تتر حساب می‌شود؛ لازم نیست جدا تنظیم کنید.', 'This pair is priced automatically from the main pair and the live GRAM/USDT rate; nothing to set.')}
               </p>
             )}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            {!info.routedVia && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               {info.balances.map((b) => (
                 <div key={b.asset} className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
                   <div className="text-slate-400">{tr('موجودی {0}', '{0} held', b.asset)}</div>
@@ -208,7 +221,7 @@ export function LiquidityModal({ listingId, owner, onClose }: { listingId: strin
                   {info.botOn ? (tr('ربات روشن', 'Bot on')) : tr('ربات خاموش', 'Bot off')}
                 </div>
               </div>
-            </div>
+            </div>}
 
             {info.phase === 'sell_only' && info.sellOnlyUntil && (
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-100">
@@ -231,7 +244,7 @@ export function LiquidityModal({ listingId, owner, onClose }: { listingId: strin
               </div>
             </div>
 
-            {owner && info.ownerBalances && (
+            {owner && info.ownerBalances && !info.routedVia && (
               <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 space-y-3">
                 <div className="flex flex-wrap gap-2">
                   {(['in', 'out'] as const).map((d) => (

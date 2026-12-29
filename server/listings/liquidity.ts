@@ -201,6 +201,12 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
     `SELECT market, enabled, price_source, ask_budget_base::text, bid_budget_quote::text FROM mm_markets WHERE market = ANY($1::text[])`,
     [all.map((x) => x.market)],
   );
+  // pairs that trade from another market's pool (KAFN/GRAM through KAFN/USDT): nothing to fund or set there
+  const routedRows = await pool.query<{ market: string; route_market: string; bridge_market: string }>(
+    'SELECT market, route_market, bridge_market FROM amm_pools WHERE market = ANY($1::text[]) AND route_market IS NOT NULL',
+    [all.map((x) => x.market)],
+  );
+  const routeOf = (market: string) => routedRows.rows.find((r) => r.market === market) ?? null;
   const l = await loadListing(pool, listingId);
   const m = await loadMarket(pool, row.market);
   const dec = (asset: string) => (asset === m.base_asset ? m.base_decimals : m.quote_decimals);
@@ -269,6 +275,7 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
         phase: liquidityPhase(x),
         botOn: Boolean(mm?.enabled),
         linkedPrice: mm?.price_source === 'linked',
+        routedVia: routeOf(x.market)?.route_market ?? null,
       };
     }),
     // what the bot may use in this market: token to sell, quote to buy with (0 = nothing)
@@ -279,6 +286,9 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
         bidBudgetQuote: toWhole(BigInt(mm?.bid_budget_quote ?? 0), m.quote_decimals),
       };
     })(),
+    /** this pair trades from this market's pool, converted through `bridge` (no funds of its own) */
+    routedVia: routeOf(row.market)?.route_market ?? null,
+    bridge: routeOf(row.market)?.bridge_market ?? null,
     poolAddress: l.pool_address,
     tokenAddress: l.token_address,
     phase: liquidityPhase(row),

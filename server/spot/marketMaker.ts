@@ -23,7 +23,7 @@ import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { postTransactionInClient, toLedgerError, userAccount, type AccountRef } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
-import { loadPool, spotPrice } from './amm.ts';
+import { displayPool, spotPrice } from './amm.ts';
 import {
   cancelOrder,
   getMarket,
@@ -387,7 +387,7 @@ export const defaultPriceFn: PriceFn = async (m, cfg, db) => {
     return cfg.manualPrice;
   }
   if (cfg.priceSource === 'amm') {
-    const p = await loadPool(db, m.symbol);
+    const p = await displayPool(db, m.symbol);
     if (!p?.enabled) throw new Error('The virtual pool of this market is off');
     if (p.priceMode !== 'oracle') return spotPrice(p, m.price_base_decimals);
   }

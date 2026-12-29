@@ -197,16 +197,13 @@ export const defaultQuoteUsd: QuoteUsdFn = async (code, db) => {
     [code],
   );
   if (!r.rowCount) throw new SpotError(409, `${code} is not listed on the exchange`);
+  // a project token: the price its own pool on this exchange trades at (the only price a token without a DEX
+  // pool has; a pool that follows the DEX sits at the DEX price)
+  const { ownPoolPrice } = await import('../spot/amm.ts');
+  const own = await ownPoolPrice(db, code).catch(() => null);
+  if (own && own.quote !== code) return own.price * (await defaultQuoteUsd(own.quote, db));
   const { usdPrice } = await import('../spot/mmPrices.ts');
-  try {
-    return await usdPrice(r.rows[0]);
-  } catch (err) {
-    // no outside price (a token without a DEX pool): its own pool's price on this exchange
-    const { ownPoolPrice } = await import('../spot/amm.ts');
-    const own = await ownPoolPrice(db, code).catch(() => null);
-    if (!own || own.quote === code) throw err;
-    return own.price * (await defaultQuoteUsd(own.quote, db));
-  }
+  return usdPrice(r.rows[0]);
 };
 
 /* ------------------------------------------------------------------------------------------ */
