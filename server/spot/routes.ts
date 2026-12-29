@@ -26,6 +26,7 @@ import {
   cancelOrder,
   getCandles,
   getMarket,
+  getOwnerOrder,
   getOrderBook,
   getRecentTrades,
   getTickers,
@@ -426,6 +427,30 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       res.json({ orders: rows.map(orderView) });
     } catch (err) {
       fail(res, err, 'Could not load orders');
+    }
+  });
+
+  /** One order with its fills. Only the owner's side: never who was on the other side. */
+  app.get('/api/spot/orders/:id', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const found = await getOwnerOrder({ type: 'user', id: user.uid }, String(req.params.id));
+      if (!found) throw new SpotError(404, 'Order not found');
+      res.json({
+        order: orderView(found.order),
+        trades: found.trades.map((t) => ({
+          id: t.id,
+          role: t.role,
+          price: t.price,
+          base: t.base_amount,
+          quote: t.quote_amount,
+          fee: t.fee,
+          createdAt: t.created_at,
+        })),
+      });
+    } catch (err) {
+      fail(res, err, 'Could not load order');
     }
   });
 

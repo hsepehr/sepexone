@@ -10,7 +10,7 @@ import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import { createAsset, createMarket, updateMarket } from './admin.ts';
-import { cancelOrder, getOrderBook, placeOrder, spotHealth, SpotError, type PlaceOrderInput } from './engine.ts';
+import { cancelOrder, getOrderBook, getOwnerOrder, placeOrder, spotHealth, SpotError, type PlaceOrderInput } from './engine.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -341,6 +341,36 @@ describe('safety', () => {
     const m = await pool.query('SELECT status, filled_base::text FROM orders WHERE id = $1', [sell.order.id]);
     assert.deepEqual(m.rows[0], { status: 'filled', filled_base: (5_000n * PAISA).toString() });
     await healthy();
+  });
+
+  test('an order shows its own fills and fees to its owner only', async () => {
+    await clearBook();
+    const [s1, s2, b, other] = ['ds1', 'ds2', 'db', 'dx'].map(fresh);
+    await fund(s1, 'PAISA', 10_000n * PAISA);
+    await fund(s2, 'PAISA', 10_000n * PAISA);
+    await fund(b, 'USDT', 100n * USDT);
+    const sell = await order(s1, { side: 'sell', type: 'limit', price: P(0.001), baseQty: 1_000n * PAISA });
+    await order(s2, { side: 'sell', type: 'limit', price: P(0.002), baseQty: 1_000n * PAISA });
+    const buy = await order(b, { side: 'buy', type: 'limit', price: P(0.002), baseQty: 1_500n * PAISA });
+    const view = (uid: string, id: string) => getOwnerOrder({ type: 'user', id: uid }, id, pool);
+
+    const d = await view(b, buy.order.public_id);
+    assert.deepEqual(d!.trades.map((t) => [t.price, t.base_amount, t.role]), [
+      [P(0.001).toString(), (1_000n * PAISA).toString(), 'taker'],
+      [P(0.002).toString(), (500n * PAISA).toString(), 'taker'],
+    ]);
+    const sum = (f: (t: { base_amount: string; quote_amount: string; fee: string }) => string) => d!.trades.reduce((n, t) => n + BigInt(f(t)), 0n).toString();
+    assert.equal(sum((t) => t.base_amount), d!.order.filled_base);
+    assert.equal(sum((t) => t.quote_amount), d!.order.filled_quote);
+    assert.equal(sum((t) => t.fee), d!.order.fee_paid);
+
+    // the maker sees the same trade from its own side, with its own fee
+    const mk = await view(s1, sell.order.public_id);
+    assert.deepEqual(mk!.trades.map((t) => [t.id, t.role, t.fee]), [[d!.trades[0].id, 'maker', mk!.order.fee_paid]]);
+
+    assert.equal(await view(other, buy.order.public_id), null);
+    assert.equal(await view(b, crypto.randomUUID()), null);
+    assert.equal(await view(b, '1'), null);
   });
 
   test('random order flow keeps every invariant', async () => {

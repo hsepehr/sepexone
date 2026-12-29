@@ -1367,6 +1367,24 @@ export async function listOwnerTrades(owner: Owner, opts: { market?: string; lim
   return r.rows;
 }
 
+/** One of the owner's orders with every fill it got, oldest first. Null when it is not theirs. */
+export async function getOwnerOrder(owner: Owner, publicId: string, pool: pg.Pool = getPool()) {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(publicId)) return null;
+  const o = await pool.query<OrderRow>(`SELECT ${ORDER_COLS} FROM orders WHERE public_id = $1 AND owner_type = $2 AND owner_id = $3`, [
+    publicId,
+    owner.type,
+    owner.id,
+  ]);
+  const order = o.rows[0];
+  if (!order) return null;
+  const trades = (await tradesOfOrder(pool, order.id)).map((t) => ({
+    ...t,
+    role: t.maker_order_id === order.id ? ('maker' as const) : ('taker' as const),
+    fee: order.side === 'buy' ? t.buyer_fee : t.seller_fee,
+  }));
+  return { order, trades };
+}
+
 export async function spotHealth(pool: pg.Pool = getPool()) {
   const [drift, crossed] = await Promise.all([
     pool.query('SELECT owner_type, owner_id, asset, orders_hold::text, locked_balance::text FROM spot_lock_drift'),

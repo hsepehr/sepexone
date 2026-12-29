@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Columns3, RefreshCw, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, Columns3, RefreshCw, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
 import { useAutoRefresh, useIdle } from '../lib/autoRefresh';
@@ -7,11 +7,12 @@ import { formatUnits, parseUnits, toInput } from '../lib/units';
 import type { ChartFeed } from './spot/chartData';
 import { OrderBook } from './spot/OrderBook';
 import { ImpactLimit, pctText, useImpactLimit } from './spot/ImpactLimit';
+import { OrderDetailSheet, orderStatus } from './spot/OrderDetailSheet';
 import { OrderField, OrderFieldGroup, OrderTypeSelect, PercentSlider } from './spot/OrderFields';
 import { TradingViewChart } from './spot/TradingViewChart';
 import { useAssetMeta } from './portfolio/assetMeta';
 import { TokenIcon } from './swap/TokenIcon';
-import { textDir, tr } from '../i18n';
+import { dateLocale, textDir, tr } from '../i18n';
 
 interface Ticker {
   last: string | null;
@@ -22,7 +23,7 @@ interface Ticker {
   bestBid: string | null;
   bestAsk: string | null;
 }
-interface Market {
+export interface Market {
   symbol: string;
   /** false = nobody to trade with yet (no pool, no orders): listed for its price, the form shows a notice */
   tradable?: boolean;
@@ -78,7 +79,7 @@ interface PublicTrade {
   taker_side: 'buy' | 'sell';
   created_at: string;
 }
-interface Order {
+export interface Order {
   id: string;
   market: string;
   side: 'buy' | 'sell';
@@ -88,6 +89,7 @@ interface Order {
   quoteAmount: string | null;
   filled: string;
   filledQuote: string;
+  fee: string;
   status: string;
   cancelReason: string | null;
   createdAt: string;
@@ -113,9 +115,9 @@ function useIsDesktop() {
 }
 
 /** 24 h change: the outside market's when the pair follows one, else this exchange's own trades. */
-const pdOf = (x: Market) => x.priceDecimals ?? x.quoteDecimals;
+export const pdOf = (x: Market) => x.priceDecimals ?? x.quoteDecimals;
 /** decimals that turn price x base units into quote units */
-const pbdOf = (x: Market) => x.baseDecimals + pdOf(x) - x.quoteDecimals;
+export const pbdOf = (x: Market) => x.baseDecimals + pdOf(x) - x.quoteDecimals;
 
 function marketChange(x: Market, priceUnits?: string | null): number | null {
   const p = priceUnits ?? x.price;
@@ -130,7 +132,7 @@ function changePct(t: Ticker | null): number | null {
 }
 
 /** Decimal places implied by a step in smallest units, e.g. tick 100 with 6 decimals -> 4. */
-function stepDecimals(step: string, decimals: number): number {
+export function stepDecimals(step: string, decimals: number): number {
   let s = BigInt(step);
   let zeros = 0;
   while (s % 10n === 0n && s > 0n) {
@@ -152,6 +154,8 @@ export function SpotView() {
   const [openOrders, setOpenOrders] = useState<Order[]>([]);
   const [history, setHistory] = useState<Order[]>([]);
   const [tab, setTab] = useState<'open' | 'history'>('open');
+  /** the order whose details are open */
+  const [detail, setDetail] = useState<Order | null>(null);
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -337,6 +341,9 @@ export function SpotView() {
     setQuoteIn(v);
   };
 
+  /** for an older order: the limit may have been another one then, so no number */
+  const pastReasonText = (r: string | null) =>
+    r === 'band' ? L('قیمت به حد تغییر قیمت رسید؛ باقی لغو شد', 'The price impact limit was reached; the rest was cancelled') : reasonText(r);
   const reasonText = (r: string | null) =>
     r === 'band'
       ? L('قیمت بیش از {0}٪ حرکت می‌کرد؛ باقی لغو شد', 'Price would move more than {0}%; the rest was cancelled', pctText(impactLimit))
@@ -448,6 +455,8 @@ export function SpotView() {
     void loadMine();
     void loadMarketData(true);
   };
+
+  const closeDetail = useCallback(() => setDetail(null), []);
 
   // every hook runs before this early return (React needs the same hooks on each render)
   const chartMarket = useMemo(
@@ -751,6 +760,11 @@ export function SpotView() {
     </div>
   );
 
+  /** quote per whole base over everything the order filled */
+  const avgPrice = (o: Order) =>
+    m && BigInt(o.filled) > 0n ? ((BigInt(o.filledQuote) * 10n ** BigInt(pbdOf(m))) / BigInt(o.filled)).toString() : null;
+  const detailMarket = detail && markets.find((x) => x.symbol === detail.market);
+
   const ordersEl = (
     <div className="rounded-xl bg-[#0f1420] p-3">
       <div className="mb-2 flex items-center gap-4 text-sm">
@@ -781,23 +795,48 @@ export function SpotView() {
             </thead>
             <tbody>
               {(tab === 'open' ? openOrders : history).map((o) => (
-                <tr key={o.id} className="border-t border-slate-800/70 text-slate-300">
+                <tr
+                  key={o.id}
+                  onClick={() => setDetail(o)}
+                  className="cursor-pointer border-t border-slate-800/70 text-slate-300 hover:bg-white/[0.03]"
+                >
                   <td className={`py-1.5 pr-2 ${o.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    {o.side} {o.type}
+                    <span className="block whitespace-nowrap">
+                      {o.side === 'buy' ? L('خرید', 'Buy') : L('فروش', 'Sell')} · {o.type === 'limit' ? L('محدود (Limit)', 'Limit') : L('بازار (Market)', 'Market')}
+                    </span>
+                    <span className="block whitespace-nowrap text-[10px] text-slate-500">
+                      {new Date(o.createdAt).toLocaleString(dateLocale('fa-IR', 'en-GB'), { dateStyle: 'short', timeStyle: 'short' })}
+                    </span>
                   </td>
-                  <td className="pr-2">{o.price ? fp(o.price) : 'market'}</td>
+                  <td className="pr-2">{o.price ? fp(o.price) : fp(avgPrice(o))}</td>
                   <td className="pr-2">{o.quantity ? fq(o.quantity) : `${fQuote(o.quoteAmount)} ${m?.quote}`}</td>
                   <td className="pr-2">{fq(o.filled)}</td>
                   <td className="pr-2">
-                    {o.status}
-                    {o.cancelReason && o.cancelReason !== 'user' ? ` (${o.cancelReason})` : ''}
+                    {orderStatus(o).name}
                   </td>
-                  <td className="text-right">
+                  <td className="whitespace-nowrap text-right">
                     {tab === 'open' && (
-                      <button onClick={() => void cancel(o.id)} className="text-slate-400 hover:text-rose-400" aria-label={L('لغو', 'Cancel')}>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void cancel(o.id);
+                        }}
+                        className="p-1 text-slate-400 hover:text-rose-400"
+                        aria-label={L('لغو', 'Cancel')}
+                      >
                         <X className="h-4 w-4" />
                       </button>
                     )}
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDetail(o);
+                      }}
+                      className="p-1 text-slate-500"
+                      aria-label={L('جزئیات سفارش', 'Order details')}
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -807,6 +846,9 @@ export function SpotView() {
             <div className="py-4 text-center text-xs text-slate-600">{L('چیزی نیست', 'Nothing here')}</div>
           )}
         </div>
+      )}
+      {detail && detailMarket && (
+        <OrderDetailSheet order={detail} market={detailMarket} reasonText={pastReasonText} onClose={closeDetail} />
       )}
     </div>
   );
