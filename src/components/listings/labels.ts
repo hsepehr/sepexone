@@ -26,6 +26,7 @@ export type CheckCode =
   | 'proxy_contract'
   | 'owner_can_change_balance'
   | 'security_unavailable'
+  | 'symbol_taken'
   | 'taxable'
   | 'suspicious'
   | 'low_liquidity'
@@ -62,6 +63,7 @@ const FA: Record<CheckCode, string> = {
   proxy_contract: 'قرارداد قابل تغییر (proxy) است.',
   owner_can_change_balance: 'مالک قرارداد می‌تواند موجودی والت‌ها را تغییر دهد.',
   security_unavailable: 'بررسی امنیتی GoPlus الان جواب نداد. ادمین آن را دستی بررسی می‌کند.',
+  symbol_taken: 'توکن دیگری با همین نماد در Sepex لیست است. این توکن هنگام تأیید کد دیگری می‌گیرد و به آن توکن کاری ندارد.',
 };
 
 const EN: Record<CheckCode, string> = {
@@ -94,6 +96,7 @@ const EN: Record<CheckCode, string> = {
   proxy_contract: 'The contract can be upgraded (proxy).',
   owner_can_change_balance: 'The contract owner can change wallet balances.',
   security_unavailable: 'The GoPlus security check did not answer. The admin checks it by hand.',
+  symbol_taken: 'Another token with this symbol is already listed on Sepex. This token gets another code at approval and does not touch that one.',
 };
 
 /** `_fa` is still passed by the admin panel; the text follows the page language. */

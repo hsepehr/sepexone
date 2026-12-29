@@ -160,7 +160,7 @@ export interface DeleteAssetResult {
  *  - a market using it that is not halted (halting cancels its orders and unlocks the funds first),
  *  - any user balance (available, locked or staked) or open order,
  *  - a withdrawal that is not finished,
- *  - tokens held by the virtual pool or the market-maker bot (move them out first).
+ *  - tokens held by the virtual pool, a project's liquidity account or the market-maker bot (move them out first).
  * A legacy duplicate of the native coin (TON) first has its balances moved to GRAM.
  * A token that was never used is deleted for real; otherwise it is delisted so the ledger history
  * that mentions it stays valid. Re-adding the same code + contract later restores it.
@@ -220,7 +220,7 @@ export async function deleteAsset(codeIn: string, adminUid: string, pool: pg.Poo
     const held = await c.query<{ owner_type: string; owner_id: string; total: string }>(
       `SELECT owner_type, owner_id, sum(balance)::text AS total FROM accounts
         WHERE asset = $1 AND balance <> 0
-          AND (owner_type = 'user' OR owner_id = 'market_maker' OR owner_id LIKE 'amm:%' OR owner_id = 'staking_rewards_pool')
+          AND (owner_type = 'user' OR owner_id = 'market_maker' OR owner_id LIKE 'amm:%' OR owner_id LIKE 'pl:%' OR owner_id = 'staking_rewards_pool')
         GROUP BY owner_type, owner_id ORDER BY owner_type, owner_id`,
       [code],
     );
