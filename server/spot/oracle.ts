@@ -74,6 +74,8 @@ export interface LivePrice {
   message: string | null;
   /** true when the house pool may trade at this price */
   tradable: boolean;
+  /** a big move seen but not confirmed yet (status 'jump'): its price */
+  pending?: bigint | null;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -409,7 +411,78 @@ export async function livePrice(symbol: string, db: pg.Pool | pg.PoolClient = ge
     status,
     message: s.error,
     tradable: status === 'ok',
+    pending: s.pending?.price ?? null,
   };
+}
+
+/**
+ * Price a pool may trade at, by its own guard setting. jumpGuard on: only a confirmed, fresh, undisputed price
+ * (like tradablePrice). jumpGuard off: an unconfirmed jump is traded at the new price at once, and a dispute
+ * between sources does not stop it; a stale price never trades. `onGuard` hears when the guard was skipped.
+ */
+export async function poolTradePrice(
+  symbol: string,
+  db: pg.Pool | pg.PoolClient,
+  jumpGuard: boolean,
+  onGuard?: (kind: 'jump' | 'disputed', message: string) => void,
+): Promise<bigint | null> {
+  if (jumpGuard) return tradablePrice(symbol, db);
+  const p = await livePrice(symbol, db, { wait: true }).catch(() => null);
+  if (!p || p.status === 'stale') return null;
+  if (p.status === 'jump' && p.pending) {
+    onGuard?.('jump', p.message || `price jumped to ${p.pending}`);
+    return p.pending;
+  }
+  if (p.status === 'disputed') onGuard?.('disputed', p.message || 'sources disagree');
+  return p.price;
+}
+
+/* ---- DEX liquidity (decides whether a project pool follows the DEX price) ---- */
+
+const LIQ_MS = 10 * 60_000;
+const liqCache = new Map<string, { usd: number; at: number }>();
+type LiqFn = (a: OracleAsset) => Promise<number>;
+let liqOverride: LiqFn | null = null;
+/** Tests: replace the DEX liquidity lookup. */
+export function setDexLiquidityFn(f: LiqFn | null) {
+  liqOverride = f;
+  liqCache.clear();
+}
+
+async function fetchDexLiquidity(a: OracleAsset): Promise<number> {
+  const addr = (a.contract_address || '').trim();
+  if (!addr) return 0;
+  const d = (await getJson(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(addr)}`)) as {
+    pairs?: Array<{ chainId?: string; baseToken?: { address?: string }; quoteToken?: { address?: string }; liquidity?: { usd?: number } }>;
+  };
+  const chain = a.chain === 'BSC' ? 'bsc' : 'ton';
+  const same = (x?: string) => !!x && x.toLowerCase() === addr.toLowerCase();
+  let best = 0;
+  for (const p of d.pairs || []) {
+    if (p.chainId !== chain || !(same(p.baseToken?.address) || same(p.quoteToken?.address))) continue;
+    best = Math.max(best, Number(p.liquidity?.usd) || 0);
+  }
+  return best;
+}
+
+/**
+ * USD liquidity of the market's base token in its most liquid DEX pool (cached 10 minutes; 0 when none or
+ * unknown). Only for project pools in auto mode, right before a trade.
+ */
+export async function dexLiquidityUsd(symbol: string, db: pg.Pool | pg.PoolClient = getPool()): Promise<number> {
+  const cfg = (await loadFeedConfigs(db)).get(symbol);
+  if (!cfg) return 0;
+  const key = `${cfg.base.chain}:${cfg.base.contract_address || cfg.base.code}`;
+  const hit = liqCache.get(key);
+  if (hit && Date.now() - hit.at < LIQ_MS) return hit.usd;
+  let usd = 0;
+  try {
+    usd = await (liqOverride ?? fetchDexLiquidity)(cfg.base);
+  } catch {
+    usd = hit?.usd ?? 0; // keep the last known value through a hiccup
+  }
+  liqCache.set(key, { usd, at: Date.now() });
+  return usd;
 }
 
 /** Price the house pool may trade at right now, or null (no price, stale, or an unconfirmed jump). */
@@ -427,6 +500,7 @@ export function resetOracle() {
   cfgCache = null;
   candleCache.clear();
   poolAddr.clear();
+  liqCache.clear();
 }
 
 /* ------------------------------------------------------------------------------------------ */

@@ -7,15 +7,29 @@ import { textDir, trTable } from '../../i18n';
 const input =
   'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500 placeholder:text-slate-500';
 const label = 'block text-xs text-slate-400 mb-1';
+const choice = (on: boolean) =>
+  `flex-1 rounded-lg border px-3 py-2 text-sm font-semibold cursor-pointer ${on ? 'border-emerald-500 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`;
+
+type Chain = 'TON' | 'BSC';
+type Mode = 'dex' | 'sepex';
 
 const TEXT = {
   fa: {
     title: 'ثبت پروژه و لیست در Sepex',
-    intro:
-      'اول در STON.fi از والت خودتان یک استخر (توکن شما / USDT یا GRAM) بسازید تا قیمت زنده داشته باشد. مقدار نقدینگی به انتخاب خودتان است. بعد این فرم را پر کنید.',
-    openSton: 'ساخت استخر در STON.fi',
-    token: 'آدرس قرارداد توکن (Jetton master)',
-    pool: 'آدرس استخر STON.fi (اختیاری؛ اگر خالی باشد پرنقدینگی‌ترین استخر انتخاب می‌شود)',
+    network: 'شبکهٔ توکن',
+    question: 'آیا توکن شما در یک DEX نقدینگی دارد؟',
+    questionHint: (dexes: string) => `مثلاً یک استخر در ${dexes}.`,
+    yes: 'بله، استخر DEX دارد',
+    no: 'نه، قیمت را خودم می‌گذارم',
+    yesText: (min: string) =>
+      `قیمت توکن در Sepex قیمت زندهٔ DEX را دنبال می‌کند. استخر DEX باید دست‌کم ${min} نقدینگی داشته باشد.`,
+    noText: 'قیمت شروع را خودتان می‌گذارید. بعد از آن قیمت با خرید و فروش در استخر Sepex بالا و پایین می‌رود، مثل STON.fi.',
+    token: (chain: Chain) => (chain === 'TON' ? 'آدرس قرارداد توکن (Jetton master)' : 'آدرس قرارداد توکن (BEP20، 0x…)'),
+    pool: 'آدرس استخر DEX (اختیاری؛ اگر خالی باشد پرنقدینگی‌ترین استخر انتخاب می‌شود)',
+    pair: 'جفت بازار در Sepex',
+    pairHint: 'بیشتر توکن‌های TON با GRAM نقدینگی دارند. اگر استخر شما با USDT است، USDT را انتخاب کنید.',
+    pairBsc: 'توکن‌های BSC با USDT لیست می‌شوند.',
+    price: (sym: string, q: string) => `قیمت شروع: هر ۱ ${sym} چند ${q}؟`,
     check: 'بررسی توکن',
     website: 'وب‌سایت',
     telegram: 'تلگرام (@name)',
@@ -24,27 +38,34 @@ const TEXT = {
     contact: 'راه تماس با شما (ایمیل یا تلگرام، فقط برای ادمین)',
     fee: (amount: string, asset: string) => `هزینه لیست: ${amount} ${asset}. هنگام تأیید از موجودی صرافی شما کم می‌شود.`,
     free: 'لیست شدن رایگان است.',
-    next:
-      'پس از تأیید، توکن و بازار اسپات انتخابی شما (TOKEN/GRAM یا TOKEN/USDT) با قیمت زنده STON.fi ساخته می‌شود. برای باز شدن بازار باید نقدینگی (توکن و GRAM یا USDT) در صرافی بگذارید.',
-    pair: 'جفت بازار در اسپات',
-    pairHint: 'بیشتر توکن‌های TON با GRAM نقدینگی دارند. اگر استخر شما با USDT است، USDT را انتخاب کنید.',
+    next: (min: string) =>
+      `پس از تأیید، توکن، بازار و استخر پروژهٔ شما در Sepex ساخته می‌شود. برای باز شدن بازار، دست‌کم ${min} از هر طرف (توکن و ارز جفت) به استخر بگذارید. پول استخر مال شماست.`,
     submit: 'ارسال درخواست',
     doneTitle: 'درخواست شما ثبت شد.',
     doneText: 'وضعیت آن را در «درخواست‌های من» همین صفحه می‌بینید.',
     close: 'بستن',
-    price: 'قیمت',
+    priceNow: 'قیمت',
     liquidity: 'نقدینگی استخر',
     passed: 'توکن بررسی‌ها را گذراند.',
     failed: 'این توکن فعلاً قابل ثبت نیست:',
-    warnings: 'هشدارها (مانع ثبت نیستند):',
+    warnings: 'نکته‌های امنیتی (فقط شما و ادمین می‌بینید؛ مانع ثبت نیستند):',
+    switchToSepex: 'ادامه با قیمت شروع خودم',
   },
   en: {
     title: 'Register your project on Sepex',
-    intro:
-      'First create a pool (your token / USDT or GRAM) on STON.fi from your own wallet so it has a live price. How much liquidity is your choice. Then fill in this form.',
-    openSton: 'Create a pool on STON.fi',
-    token: 'Token contract address (jetton master)',
-    pool: 'STON.fi pool address (optional; the most liquid pool is used when empty)',
+    network: 'Token network',
+    question: 'Does your token have liquidity on a DEX?',
+    questionHint: (dexes: string) => `For example a pool on ${dexes}.`,
+    yes: 'Yes, it has a DEX pool',
+    no: 'No, I set the price',
+    yesText: (min: string) => `The price on Sepex follows the live DEX price. The DEX pool needs at least ${min} of liquidity.`,
+    noText: 'You set the start price. After that the price moves with buys and sells in the Sepex pool, like on STON.fi.',
+    token: (chain: Chain) => (chain === 'TON' ? 'Token contract address (jetton master)' : 'Token contract address (BEP20, 0x…)'),
+    pool: 'DEX pool address (optional; the most liquid pool is used when empty)',
+    pair: 'Market pair on Sepex',
+    pairHint: 'Most TON tokens have their liquidity against GRAM. Pick USDT if your pool is against USDT.',
+    pairBsc: 'BSC tokens list against USDT.',
+    price: (sym: string, q: string) => `Start price: how many ${q} for 1 ${sym}?`,
     check: 'Check token',
     website: 'Website',
     telegram: 'Telegram (@name)',
@@ -53,23 +74,26 @@ const TEXT = {
     contact: 'How to reach you (email or Telegram, admin only)',
     fee: (amount: string, asset: string) => `Listing fee: ${amount} ${asset}, taken from your exchange balance on approval.`,
     free: 'Listing is free.',
-    next:
-      'After approval the token and the spot market you chose (TOKEN/GRAM or TOKEN/USDT) are created, priced live from STON.fi. The market opens once you put liquidity (token and GRAM or USDT) on the exchange.',
-    pair: 'Spot market pair',
-    pairHint: 'Most TON tokens have their liquidity against GRAM. Pick USDT if your pool is against USDT.',
+    next: (min: string) =>
+      `After approval your token, market and project pool are created on Sepex. The market opens once you put at least ${min} on each side (token and pair coin) into the pool. The pool money stays yours.`,
     submit: 'Send application',
     doneTitle: 'Your application was sent.',
     doneText: 'Follow its status under “My applications” on this page.',
     close: 'Close',
-    price: 'Price',
+    priceNow: 'Price',
     liquidity: 'Pool liquidity',
     passed: 'The token passed the checks.',
     failed: 'This token cannot be registered right now:',
-    warnings: 'Warnings (they do not block the application):',
+    warnings: 'Safety notes (only you and the admin see them; they do not block the application):',
+    switchToSepex: 'Continue with my own start price',
   },
 };
 
-/** "Register your project": check the token, then send the application. */
+const DEXES: Record<Chain, string> = { TON: 'STON.fi / DeDust', BSC: 'PancakeSwap' };
+const dexLink = (chain: Chain, pool: string) =>
+  chain === 'TON' ? `https://app.ston.fi/pools/${pool}` : `https://dexscreener.com/bsc/${pool}`;
+
+/** "Register your project": network, "DEX liquidity?" (follow the DEX or set the price), check, then apply. */
 export function ProjectApplyModal({
   defaultFee,
   feeAsset,
@@ -81,34 +105,58 @@ export function ProjectApplyModal({
   onClose: () => void;
   onSubmitted: () => void;
 }) {
+  const [chain, setChain] = useState<Chain>('TON');
+  const [mode, setMode] = useState<Mode>('dex');
   const [tokenAddress, setTokenAddress] = useState('');
   const [poolAddress, setPoolAddress] = useState('');
+  const [initialPrice, setInitialPrice] = useState('');
   const [website, setWebsite] = useState('');
   const [telegram, setTelegram] = useState('');
   const [twitter, setTwitter] = useState('');
   const [description, setDescription] = useState('');
   const [contact, setContact] = useState('');
-  /** market pair: TOKEN/GRAM (most TON tokens trade against GRAM) or TOKEN/USDT */
+  /** market pair: TOKEN/GRAM (most TON tokens trade against GRAM) or TOKEN/USDT; BSC: USDT */
   const [quote, setQuote] = useState<'GRAM' | 'USDT'>('GRAM');
+  const [limits, setLimits] = useState<{ minDexLiquidityUsd: number; minInitialDepositUsd: number } | null>(null);
   const [check, setCheck] = useState<CheckResult | null>(null);
   const [busy, setBusy] = useState<'' | 'check' | 'submit'>('');
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
 
-  // a changed address needs a new check
-  useEffect(() => setCheck(null), [tokenAddress, poolAddress]);
+  useEffect(() => {
+    fetch('/api/listings/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setLimits({ minDexLiquidityUsd: Number(d.minDexLiquidityUsd ?? 0), minInitialDepositUsd: Number(d.minInitialDepositUsd ?? 0) }))
+      .catch(() => {});
+  }, []);
+  // anything that changes what is checked needs a new check
+  useEffect(() => setCheck(null), [chain, mode, tokenAddress, poolAddress, initialPrice, quote]);
+  useEffect(() => {
+    if (chain === 'BSC') setQuote('USDT');
+  }, [chain]);
+
+  const body = () => ({
+    chain,
+    mode,
+    tokenAddress,
+    poolAddress: mode === 'dex' ? poolAddress || null : null,
+    initialPrice: mode === 'sepex' ? initialPrice || null : null,
+    quote,
+  });
 
   const runCheck = async () => {
     setError('');
     setBusy('check');
     try {
-      const r = await authedPost<CheckResult>('/api/listings/check', { tokenAddress, poolAddress: poolAddress || null });
+      const r = await authedPost<CheckResult>('/api/listings/check', body());
       if (!r.ok) throw new Error(r.data.error || 'Check failed');
       setCheck(r.data);
-      // start from the pair of the token's STON.fi pool
+      // start from the pair of the token's DEX pool (TON)
       const qs = (r.data.pool?.quoteSymbol || '').toUpperCase();
-      if (/USD/.test(qs)) setQuote('USDT');
-      else if (/TON|GRAM/.test(qs)) setQuote('GRAM');
+      if (chain === 'TON' && mode === 'dex') {
+        if (/USD/.test(qs)) setQuote('USDT');
+        else if (/TON|GRAM/.test(qs)) setQuote('GRAM');
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -122,14 +170,12 @@ export function ProjectApplyModal({
     setBusy('submit');
     try {
       const r = await authedPost<{ check?: CheckResult }>('/api/listings', {
-        tokenAddress,
-        poolAddress: poolAddress || null,
+        ...body(),
         website,
         telegram,
         twitter,
         description,
         contact,
-        quote,
       });
       if (!r.ok) {
         if (r.data.check) setCheck(r.data.check);
@@ -145,6 +191,11 @@ export function ProjectApplyModal({
   };
 
   const T = trTable(TEXT);
+  const quotes: Array<'GRAM' | 'USDT'> = chain === 'BSC' ? ['USDT'] : ['GRAM', 'USDT'];
+  const minLiq = fmtUsd(limits?.minDexLiquidityUsd ?? null);
+  const minDep = fmtUsd(limits?.minInitialDepositUsd ?? null);
+  const sym = (check?.token?.symbol || 'TOKEN').toUpperCase();
+  const canCheck = !!tokenAddress && (mode === 'dex' || !!initialPrice) && !busy;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
@@ -171,26 +222,86 @@ export function ProjectApplyModal({
           </div>
         ) : (
           <>
-            <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs leading-6 text-sky-100">
-              {T.intro}{' '}
-              <a href="https://app.ston.fi/pools" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-sky-300 underline">
-                {T.openSton} <ExternalLink className="w-3 h-3" />
-              </a>
+            <div>
+              <label className={label}>{T.network}</label>
+              <div className="flex gap-2" dir="ltr">
+                {(['TON', 'BSC'] as const).map((c) => (
+                  <button key={c} type="button" onClick={() => setChain(c)} className={choice(chain === c)}>
+                    {c === 'TON' ? 'TON' : 'BNB Smart Chain (BEP20)'}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div>
-              <label className={label}>{T.token}</label>
-              <input className={`${input} font-mono-num`} dir="ltr" value={tokenAddress} onChange={(e) => setTokenAddress(e.target.value.trim())} placeholder="EQ…" required />
+              <label className={label}>{T.question}</label>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setMode('dex')} className={choice(mode === 'dex')}>
+                  {T.yes}
+                </button>
+                <button type="button" onClick={() => setMode('sepex')} className={choice(mode === 'sepex')}>
+                  {T.no}
+                </button>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-5 text-slate-400">
+                {mode === 'dex' ? `${T.questionHint(DEXES[chain])} ${T.yesText(minLiq)}` : T.noText}
+              </p>
             </div>
+
             <div>
-              <label className={label}>{T.pool}</label>
-              <input className={`${input} font-mono-num`} dir="ltr" value={poolAddress} onChange={(e) => setPoolAddress(e.target.value.trim())} placeholder="EQ…" />
+              <label className={label}>{T.token(chain)}</label>
+              <input
+                className={`${input} font-mono-num`}
+                dir="ltr"
+                value={tokenAddress}
+                onChange={(e) => setTokenAddress(e.target.value.trim())}
+                placeholder={chain === 'TON' ? 'EQ…' : '0x…'}
+                required
+              />
             </div>
+            {mode === 'dex' && (
+              <div>
+                <label className={label}>{T.pool}</label>
+                <input
+                  className={`${input} font-mono-num`}
+                  dir="ltr"
+                  value={poolAddress}
+                  onChange={(e) => setPoolAddress(e.target.value.trim())}
+                  placeholder={chain === 'TON' ? 'EQ…' : '0x…'}
+                />
+              </div>
+            )}
+
+            <div>
+              <label className={label}>{T.pair}</label>
+              <div className="flex gap-2" dir="ltr">
+                {quotes.map((q) => (
+                  <button key={q} type="button" onClick={() => setQuote(q)} className={choice(quote === q)}>
+                    {sym}/{q}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] text-slate-500">{chain === 'BSC' ? T.pairBsc : T.pairHint}</p>
+            </div>
+
+            {mode === 'sepex' && (
+              <div>
+                <label className={label}>{T.price(sym, quote)}</label>
+                <input
+                  className={`${input} font-mono-num`}
+                  dir="ltr"
+                  inputMode="decimal"
+                  value={initialPrice}
+                  onChange={(e) => setInitialPrice(e.target.value.replace(/[^0-9.]/g, ''))}
+                  placeholder="0.001"
+                />
+              </div>
+            )}
 
             <button
               type="button"
               onClick={runCheck}
-              disabled={!tokenAddress || !!busy}
+              disabled={!canCheck}
               className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
               {busy === 'check' && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -211,7 +322,7 @@ export function ProjectApplyModal({
                         {check.token.symbol} <span className="text-slate-400 font-normal">· {check.token.name}</span>
                       </div>
                       <div className="text-slate-400">
-                        {T.price}: <span className="font-mono-num text-slate-200">{fmtUsd(check.usdPrice)}</span>
+                        {T.priceNow}: <span className="font-mono-num text-slate-200">{fmtUsd(check.usdPrice)}</span>
                         {check.pool && (
                           <>
                             {' · '}
@@ -236,6 +347,15 @@ export function ProjectApplyModal({
                         <li key={b}>{checkText(b)}</li>
                       ))}
                     </ul>
+                    {mode === 'dex' && (check.blockers.includes('low_dex_liquidity') || check.blockers.includes('no_pool')) && (
+                      <button
+                        type="button"
+                        onClick={() => setMode('sepex')}
+                        className="mt-1 rounded-lg border border-slate-600 px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-400 cursor-pointer"
+                      >
+                        {T.switchToSepex}
+                      </button>
+                    )}
                   </div>
                 )}
                 {check.warnings.length > 0 && (
@@ -252,13 +372,13 @@ export function ProjectApplyModal({
                 )}
                 {check.pool && (
                   <a
-                    href={`https://app.ston.fi/pools/${check.pool.address}`}
+                    href={dexLink(chain, check.pool.address)}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-sky-300 font-mono-num"
                     dir="ltr"
                   >
-                    STON.fi {shortAddr(check.pool.address)} <ExternalLink className="w-3 h-3" />
+                    {check.pool.dex} {shortAddr(check.pool.address)} <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
               </div>
@@ -266,22 +386,6 @@ export function ProjectApplyModal({
 
             {check?.ok && (
               <>
-                <div>
-                  <label className={label}>{T.pair}</label>
-                  <div className="flex gap-2" dir="ltr">
-                    {(['GRAM', 'USDT'] as const).map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() => setQuote(q)}
-                        className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold ${quote === q ? 'border-emerald-500 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`}
-                      >
-                        {(check.token?.symbol || 'TOKEN').toUpperCase()}/{q}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-500">{T.pairHint}</p>
-                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className={label}>{T.website}</label>
@@ -306,7 +410,7 @@ export function ProjectApplyModal({
                 </div>
                 <div className="rounded-lg bg-slate-900 border border-slate-800 p-3 text-xs leading-6 text-slate-300 space-y-1">
                   <p className="font-semibold text-white">{Number(defaultFee) > 0 ? T.fee(defaultFee, feeAsset) : T.free}</p>
-                  <p>{T.next}</p>
+                  <p>{T.next(minDep)}</p>
                 </div>
               </>
             )}

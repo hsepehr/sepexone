@@ -17,7 +17,7 @@ import { botBalances, linkedPrice, loadConfigs, marketMakerTick, mmUpdate, runMa
 import type { CheckDeps } from './checks.ts';
 import { addProjectMarket, liquidityView, moveLiquidity, setAllocation, setExit, setupLiquidity, switchProjectMarket } from './liquidity.ts';
 import { setUsdPriceFn } from '../spot/oracle.ts';
-import { approveListing, submitListing } from './listings.ts';
+import { approveListing, submitListing, updateListingSettings } from './listings.ts';
 import { listProjectOverviews } from './overview.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -152,6 +152,11 @@ before(async () => {
   await runMigrations(pool, () => {});
   const l = await submitListing(OWNER, { tokenAddress: token, website: 'ants.example', telegram: '@ants' }, deps, pool);
   await approveListing(l.public_id, {}, ADMIN, pool);
+  // a project pool does not open before the owner's first deposit (admin minimum, each side)
+  await rejects(updateMarket(M, { status: 'active' }, ADMIN, pool), 409, /at least \$200 on each side/);
+  // these tests cover the market-maker bot trading from the project account: no minimum, pool off
+  await updateListingSettings({ minInitialDepositUsd: 0 }, ADMIN, pool);
+  await pool.query(`UPDATE amm_pools SET enabled = false, updated_by = 'test' WHERE market = $1`, [M]);
   await updateMarket(M, { status: 'active' }, ADMIN, pool);
   listingId = l.public_id;
   accountId = `pl:${listingId}`;

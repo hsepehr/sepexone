@@ -14,6 +14,18 @@ export type CheckCode =
   | 'already_listed'
   | 'already_applied'
   | 'lookup_failed'
+  | 'low_dex_liquidity'
+  | 'no_initial_price'
+  | 'price_far_from_dex'
+  | 'high_tax'
+  | 'cannot_sell'
+  | 'mintable'
+  | 'blacklist_function'
+  | 'pausable'
+  | 'not_open_source'
+  | 'proxy_contract'
+  | 'owner_can_change_balance'
+  | 'security_unavailable'
   | 'taxable'
   | 'suspicious'
   | 'low_liquidity'
@@ -22,7 +34,7 @@ export type CheckCode =
 
 const FA: Record<CheckCode, string> = {
   invalid_address: 'آدرس قرارداد توکن درست نیست.',
-  unknown_token: 'STON.fi این توکن را نمی‌شناسد. آدرس جتون مستر را بررسی کنید.',
+  unknown_token: 'این توکن در این شبکه پیدا نشد. آدرس قرارداد و شبکه را بررسی کنید.',
   not_jetton: 'این آدرس یک جتون (توکن TON) نیست.',
   blacklisted: 'STON.fi این توکن را در لیست سیاه گذاشته است.',
   fake: 'STON.fi این توکن را جعلی علامت زده است.',
@@ -38,11 +50,23 @@ const FA: Record<CheckCode, string> = {
   low_liquidity: 'نقدینگی استخر STON.fi کم است (زیر ۱٬۰۰۰ دلار)؛ قیمت ممکن است تند حرکت کند.',
   no_liquidity: 'استخر STON.fi هنوز نقدینگی ندارد.',
   community: 'توکن جامعه است و STON.fi آن را تأیید نکرده است.',
+  low_dex_liquidity: 'نقدینگی استخر DEX کمتر از حداقلی است که Sepex برای دنبال کردن قیمت DEX می‌خواهد. راه «نه، قیمت را خودم می‌گذارم» را انتخاب کنید.',
+  no_initial_price: 'قیمت شروع را بنویسید (چند واحد از ارز جفت برای هر ۱ توکن).',
+  price_far_from_dex: 'قیمت شروع شما از قیمت فعلی DEX خیلی فاصله دارد. آن را نزدیک قیمت DEX بگذارید.',
+  high_tax: 'مالیات خرید یا فروش این توکن بیشتر از حدی است که Sepex قبول می‌کند.',
+  cannot_sell: 'قرارداد این توکن نمی‌گذارد همهٔ موجودی فروخته شود.',
+  mintable: 'مالک قرارداد هنوز می‌تواند توکن نو بسازد.',
+  blacklist_function: 'قرارداد می‌تواند والت‌ها را مسدود کند (لیست سیاه).',
+  pausable: 'قرارداد می‌تواند انتقال توکن را متوقف کند.',
+  not_open_source: 'کد قرارداد عمومی (verify) نیست.',
+  proxy_contract: 'قرارداد قابل تغییر (proxy) است.',
+  owner_can_change_balance: 'مالک قرارداد می‌تواند موجودی والت‌ها را تغییر دهد.',
+  security_unavailable: 'بررسی امنیتی GoPlus الان جواب نداد. ادمین آن را دستی بررسی می‌کند.',
 };
 
 const EN: Record<CheckCode, string> = {
   invalid_address: 'Not a valid token contract address.',
-  unknown_token: 'STON.fi does not know this token. Check the jetton master address.',
+  unknown_token: 'This token was not found on this network. Check the contract address and the network.',
   not_jetton: 'This address is not a jetton (TON token).',
   blacklisted: 'STON.fi has blacklisted this token.',
   fake: 'STON.fi marks this token as fake.',
@@ -58,6 +82,18 @@ const EN: Record<CheckCode, string> = {
   low_liquidity: 'The STON.fi pool has little liquidity (under $1,000); the price can move fast.',
   no_liquidity: 'The STON.fi pool has no liquidity yet.',
   community: 'Community token, not verified by STON.fi.',
+  low_dex_liquidity: 'The DEX pool has less liquidity than Sepex needs to follow its price. Choose “No, I set the price”.',
+  no_initial_price: 'Enter the start price (units of the pair coin for 1 token).',
+  price_far_from_dex: 'Your start price is too far from the current DEX price. Set it close to the DEX price.',
+  high_tax: 'The buy or sell tax of this token is above what Sepex accepts.',
+  cannot_sell: 'The token contract does not let holders sell all of their balance.',
+  mintable: 'The contract owner can still mint new tokens.',
+  blacklist_function: 'The contract can block wallets (blacklist).',
+  pausable: 'The contract can pause transfers.',
+  not_open_source: 'The contract source is not verified.',
+  proxy_contract: 'The contract can be upgraded (proxy).',
+  owner_can_change_balance: 'The contract owner can change wallet balances.',
+  security_unavailable: 'The GoPlus security check did not answer. The admin checks it by hand.',
 };
 
 /** `_fa` is still passed by the admin panel; the text follows the page language. */
@@ -65,6 +101,14 @@ export const checkText = (code: string, _fa?: boolean) => (code in EN ? tr(FA[co
 
 export interface CheckResult {
   ok: boolean;
+  chain?: 'TON' | 'BSC';
+  mode?: 'dex' | 'sepex';
+  suggestedMode?: 'dex' | 'sepex';
+  minDexLiquidityUsd?: number;
+  dexPriceUsd?: number | null;
+  initialPrice?: string | null;
+  quote?: string | null;
+  taxBps?: { buy: number; sell: number } | null;
   blockers: string[];
   warnings: string[];
   token: { address: string; symbol: string; name: string; decimals: number; imageUrl: string | null } | null;

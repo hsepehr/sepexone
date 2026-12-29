@@ -21,6 +21,7 @@ import {
   defaultQuoteUsd,
   getListingSettings,
   LISTING_QUOTES,
+  LISTING_QUOTES_BY_CHAIN,
   ListingCheckError,
   listListingsAdmin,
   listMyListings,
@@ -77,7 +78,7 @@ function publicView(l: ListingRow & { market_status?: string | null }) {
     twitter: l.twitter,
     description: l.description,
     liquidityUsd: l.checks?.pool?.liquidityUsd ?? null,
-    warnings: l.checks?.warnings ?? [],
+    chain: l.chain,
     listedAt: l.reviewed_at,
   };
 }
@@ -92,8 +93,17 @@ function ownerView(l: ListingRow, feeDecimals: number) {
     feeAsset: l.fee_asset,
     reviewNote: l.review_note,
     createdAt: l.created_at,
+    mode: l.listing_mode,
+    initialPrice: l.initial_price,
+    // safety findings: only the project owner and the admin see them, never other users
+    warnings: l.checks?.warnings ?? [],
     checks: l.checks,
   };
+}
+
+function adminSettings(s: Awaited<ReturnType<typeof getListingSettings>>) {
+  const { feeDecimals: _d, defaultFee: _f, updatedAt: _a, ...rest } = s;
+  return { ...rest, defaultFee: s.defaultFeeWhole };
 }
 
 function adminView(l: ListingRow, feeDecimals: number) {
@@ -169,7 +179,16 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
     try {
       if (!needLedger(res)) return;
       const s = await getListingSettings();
-      res.json({ feeAsset: s.feeAsset, defaultFee: s.defaultFeeWhole, maxPendingPerUser: s.maxPendingPerUser, quotes: LISTING_QUOTES });
+      res.json({
+        feeAsset: s.feeAsset,
+        defaultFee: s.defaultFeeWhole,
+        maxPendingPerUser: s.maxPendingPerUser,
+        quotes: LISTING_QUOTES,
+        quotesByChain: LISTING_QUOTES_BY_CHAIN,
+        // what the applicant needs to know up front
+        minDexLiquidityUsd: s.minDexLiquidityUsd,
+        minInitialDepositUsd: s.minInitialDepositUsd,
+      });
     } catch (err) {
       fail(res, err, 'Could not load listing settings');
     }
@@ -184,7 +203,22 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       rateLimit(`check:${user.uid}`, 20, 10);
       rateLimit(`check-ip:${clientIp(req)}`, 40, 20);
       const body = req.body || {};
-      res.json(await checkToken({ tokenAddress: String(body.tokenAddress || ''), poolAddress: body.poolAddress || null }, getPool(), checkDeps));
+      const str = (v: unknown) => (v === undefined || v === null ? null : String(v));
+      res.json(
+        await checkToken(
+          {
+            tokenAddress: String(body.tokenAddress || ''),
+            poolAddress: str(body.poolAddress) || null,
+            chain: str(body.chain),
+            mode: str(body.mode),
+            initialPrice: str(body.initialPrice),
+            quote: str(body.quote),
+          },
+          getPool(),
+          checkDeps,
+          { quoteUsd: (code) => defaultQuoteUsd(code, getPool()) },
+        ),
+      );
     } catch (err) {
       fail(res, err, 'Could not check the token');
     }
@@ -341,7 +375,7 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
         }
       };
       res.json({
-        settings: { feeAsset: s.feeAsset, defaultFee: s.defaultFeeWhole, maxPendingPerUser: s.maxPendingPerUser },
+        settings: adminSettings(s),
         quotes: [...quotes.keys()],
         listings: rows.map((l) => ({
           ...adminView(l, s.feeDecimals),
@@ -359,7 +393,7 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       if (!needLedger(res)) return;
       const admin = await requireAdmin(req, deps);
       const s = await updateListingSettings(req.body || {}, admin.uid);
-      res.json({ feeAsset: s.feeAsset, defaultFee: s.defaultFeeWhole, maxPendingPerUser: s.maxPendingPerUser });
+      res.json(adminSettings(s));
     } catch (err) {
       fail(res, err, 'Could not save listing settings');
     }
