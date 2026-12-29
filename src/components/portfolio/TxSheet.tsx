@@ -58,7 +58,7 @@ export function txTitle(t: UserTx): string {
 }
 export const txTime = (at: string | Date) => new Date(at).toLocaleString(dateLocale('fa-IR', 'en-US'), { dateStyle: 'medium', timeStyle: 'short' });
 
-function Line({ label, children }: { label: string; children: React.ReactNode }) {
+export function Line({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4 border-b border-white/[0.05] py-2.5 last:border-0">
       <span className="shrink-0 text-slate-400">{label}</span>
@@ -67,7 +67,7 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-function CopyText({ value, short }: { value: string; short?: string }) {
+export function CopyText({ value, short }: { value: string; short?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
@@ -88,7 +88,7 @@ function CopyText({ value, short }: { value: string; short?: string }) {
 
 const TONE = { ok: 'bg-emerald-500/12 text-emerald-300', wait: 'bg-amber-500/12 text-amber-300', bad: 'bg-rose-500/12 text-rose-300' };
 
-function Head({ amount, sub, status, tone, positive }: { amount: string; sub?: string; status: string; tone: keyof typeof TONE; positive?: boolean }) {
+export function Head({ amount, sub, status, tone, positive }: { amount: string; sub?: string; status: string; tone: keyof typeof TONE; positive?: boolean }) {
   return (
     <div className="pb-4 text-center">
       <div dir="ltr" className={`font-mono-num text-2xl font-bold ${positive ? 'text-emerald-400' : positive === false && tone !== 'bad' ? 'text-rose-400' : 'text-white'}`}>{amount}</div>
@@ -107,7 +107,7 @@ function ExplorerLink({ href }: { href: string }) {
   );
 }
 
-const box = 'rounded-2xl bg-white/[0.03] px-4 text-sm';
+export const box = 'rounded-2xl bg-white/[0.03] px-4 text-sm';
 
 /** Everything the user may know about one of their transactions: never the other side's legal name or balance. */
 export function TxSheet({ open, statusOf, onClose }: { open: OpenTx; statusOf: StatusOf; onClose: () => void }) {
