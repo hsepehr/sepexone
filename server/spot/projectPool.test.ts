@@ -193,6 +193,30 @@ describe('project pool', () => {
     assert.ok(p1!.x <= (await getBalance(projectAcct('PAISA'), db)), 'depth not more than the real tokens');
   });
 
+  test('a buy by amount that fills under the minimum can always be sold back in full', async () => {
+    await resetPool({});
+    const m = await db.query<{ min: string; step: string }>(`SELECT min_order_base::text AS min, qty_step::text AS step FROM markets WHERE symbol = $1`, [M]);
+    await db.query(`UPDATE markets SET min_order_base = $2 WHERE symbol = $1`, [M, (2000n * PAISA).toString()]);
+    try {
+      const u = fresh();
+      await fundAccount(userAccount(u, 'USDT'), 'USDT', 1n * USDT);
+      const buy = await order(u, { side: 'buy', type: 'market', quoteBudget: 1n * USDT });
+      const got = await getBalance(userAccount(u, 'PAISA'), db);
+      assert.ok(got > 0n && got < 2000n * PAISA, `bought ${got}`);
+      assert.equal(buy.order.status === 'cancelled' || buy.order.status === 'filled', true);
+      const step = BigInt(m.rows[0].step);
+      const all = got - (got % step);
+      // part of it is still refused (below the minimum), all of it is accepted
+      await assert.rejects(order(u, { side: 'sell', type: 'market', baseQty: all - step }), /below the market minimum/);
+      const sell = await order(u, { side: 'sell', type: 'market', baseQty: all });
+      assert.equal(sell.order.status, 'filled');
+      assert.equal(await getBalance(userAccount(u, 'PAISA'), db), got - all);
+    } finally {
+      await db.query(`UPDATE markets SET min_order_base = $2 WHERE symbol = $1`, [M, m.rows[0].min]);
+    }
+    await healthy();
+  });
+
   test('reservesForInventory takes the smaller side and keeps the price', () => {
     const p = { x: 10_000_000n * PAISA, y: 10_000n * USDT }; // 0.001
     const r = reservesForInventory(p, 1_000_000n * PAISA, 100n * USDT, 9)!;
