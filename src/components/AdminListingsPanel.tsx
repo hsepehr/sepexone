@@ -108,8 +108,8 @@ export function AdminListingsPanel({ fa }: { fa: boolean }) {
           <h3 className="text-sm font-semibold text-white">{fa ? 'درخواست‌های لیست پروژه‌ها' : 'Project listing applications'}</h3>
           <p className="text-xs text-slate-400 mt-0.5">
             {fa
-              ? 'تأیید: توکن (خاموش) و بازار TOKEN/GRAM یا TOKEN/USDT (متوقف، جفت را خودتان انتخاب می‌کنید) با قیمت زنده STON.fi ساخته می‌شود. وقتی نقدینگی پروژه رسید، در بخش اسپات واریز و بازار را باز کنید.'
-              : 'Approve: adds the token (switched off) and a halted TOKEN/GRAM or TOKEN/USDT market (you pick the pair) priced live from STON.fi. Open deposits and the market in the Spot panel once the project’s liquidity is in.'}
+              ? 'تأیید: توکن (خاموش)، بازار متوقف (جفت را خودتان انتخاب می‌کنید) و استخر پروژه ساخته می‌شود. استخر قیمت DEX را دنبال می‌کند یا اگر DEX نقدینگی کافی ندارد، قیمت را از ذخیره‌های خودش می‌گیرد. وقتی مالک حداقل واریز را گذاشت، در بخش اسپات واریز و بازار را باز کنید.'
+              : 'Approve: adds the token (switched off), a halted market (you pick the pair) and the project pool. The pool follows the DEX price, or prices itself from its reserves when the DEX has too little liquidity. Open deposits and the market in the Spot panel once the owner has made the minimum deposit.'}
           </p>
         </div>
         <select className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-sky-500" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
