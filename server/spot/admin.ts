@@ -334,6 +334,33 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
  * priceDecimals (raise only, market halted; see rescaleMarketPrices), qtyStep (lot size: finer any time;
  * otherwise only while the market is halted, because resting orders were validated against it). Halting cancels every resting order and unlocks funds.
  */
+/**
+ * A project pool opens only once the project account holds the admin's minimum deposit (min_initial_deposit_usd,
+ * 0 = none) on BOTH sides, valued at the pool price. Other markets are not affected.
+ */
+async function requireProjectDeposit(symbol: string, pool: pg.Pool) {
+  const p = await loadPool(pool, symbol);
+  if (!p?.ownerId) return;
+  const r = await pool.query<{ min: string }>('SELECT min_initial_deposit_usd::text AS min FROM project_listing_settings WHERE id');
+  const min = Number(r.rows[0]?.min ?? 0);
+  if (!(min > 0)) return;
+  const a = await marketAssets(pool, symbol);
+  const inv = await inventory(pool, symbol, a.base, a.quote, p.ownerId);
+  const { defaultQuoteUsd } = await import('../listings/listings.ts');
+  const qUsd = await defaultQuoteUsd(a.quote, pool).catch(() => NaN);
+  if (!(qUsd > 0)) throw new SpotError(409, `No USD price for ${a.quote} right now: try again in a minute`);
+  const quoteUsd = (Number(inv.quote) / 10 ** a.qd) * qUsd;
+  const priceQuote = Number(spotPrice(p, a.pbd)) / 10 ** a.pd;
+  const baseUsd = (Number(inv.base) / 10 ** a.bd) * priceQuote * qUsd;
+  if (quoteUsd < min || baseUsd < min) {
+    throw new SpotError(
+      409,
+      `The project pool needs at least $${min} on each side before the market opens ` +
+        `(now ${a.base} about $${baseUsd.toFixed(2)}, ${a.quote} about $${quoteUsd.toFixed(2)}). The owner moves funds in on the project's liquidity page.`,
+    );
+  }
+}
+
 export async function updateMarket(symbol: string, patch: Record<string, unknown>, adminUid: string, pool: pg.Pool = getPool()) {
   if (patch.priceDecimals !== undefined && patch.priceDecimals !== '') {
     await rescaleMarketPrices(symbol, patch.priceDecimals, adminUid, pool);
@@ -410,6 +437,7 @@ export async function updateMarket(symbol: string, patch: Record<string, unknown
             `Raise the price decimals (e.g. to ${pd + 6}) and set a finer tick before activating ${symbol}`,
         );
       }
+      await requireProjectDeposit(symbol, pool);
     }
     add('status', patch.status);
   }

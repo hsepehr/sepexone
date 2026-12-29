@@ -15,7 +15,7 @@ ALTER TABLE project_listing_settings
   ADD COLUMN min_initial_deposit_usd numeric NOT NULL DEFAULT 200 CHECK (min_initial_deposit_usd >= 0),
   ADD COLUMN max_price_deviation_bps int NOT NULL DEFAULT 500 CHECK (max_price_deviation_bps BETWEEN 0 AND 100000),
   ADD COLUMN max_tax_bps             int NOT NULL DEFAULT 500 CHECK (max_tax_bps BETWEEN 0 AND 10000),
-  ADD COLUMN pool_spread_bps         int NOT NULL DEFAULT 100 CHECK (pool_spread_bps BETWEEN 0 AND 5000),
+  ADD COLUMN pool_spread_bps         int NOT NULL DEFAULT 100 CHECK (pool_spread_bps BETWEEN 0 AND 2000),
   ADD COLUMN pool_max_trade_bps      int NOT NULL DEFAULT 200 CHECK (pool_max_trade_bps BETWEEN 0 AND 10000),
   ADD COLUMN pool_daily_cap_bps      int NOT NULL DEFAULT 1000 CHECK (pool_daily_cap_bps BETWEEN 0 AND 10000),
   ADD COLUMN pool_guard_action       text NOT NULL DEFAULT 'warn' CHECK (pool_guard_action IN ('warn', 'stop')),
