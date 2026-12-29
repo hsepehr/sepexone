@@ -283,7 +283,26 @@ async function withMarketTx<T>(pool: pg.Pool, symbol: string, fn: (c: pg.PoolCli
 /* validation                                                                                  */
 /* ------------------------------------------------------------------------------------------ */
 
-function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: string; lockAmount: bigint | null; tif: Tif } {
+/**
+ * `sellAll`: the order sells everything the owner has of the token (in whole lots). Such a sell may be below the
+ * market minimum, so a holder can always sell what they have, e.g. after a buy by amount that filled less than
+ * the minimum quantity, or the rest after a partial sell.
+ */
+/** true when a sell is below the market minimum but is all the owner holds of the token (rounded down to lots). */
+async function sellsEverything(c: pg.PoolClient, m: MarketRow, input: PlaceOrderInput): Promise<boolean> {
+  if (input.side !== 'sell' || input.baseQty === undefined || input.baseQty <= 0n) return false;
+  if (input.baseQty >= BigInt(m.min_order_base) && (input.type !== 'limit' || input.price === undefined ||
+      quoteOf(input.price, input.baseQty, m.price_base_decimals) >= BigInt(m.min_notional))) return false;
+  const r = await c.query<{ balance: string }>(
+    `SELECT balance::text AS balance FROM accounts WHERE owner_type = $1 AND owner_id = $2 AND asset = $3 AND kind = 'available' AND sub = ''`,
+    [input.owner.type, input.owner.id, m.base_asset],
+  );
+  const have = r.rowCount ? BigInt(r.rows[0].balance) : 0n;
+  const step = BigInt(m.qty_step);
+  return have > 0n && input.baseQty === have - (have % step);
+}
+
+function validateOrder(m: MarketRow, input: PlaceOrderInput, sellAll = false): { lockAsset: string; lockAmount: bigint | null; tif: Tif } {
   if (input.side !== 'buy' && input.side !== 'sell') throw new SpotError(400, 'side must be buy or sell');
   if (input.type !== 'limit' && input.type !== 'market') throw new SpotError(400, 'type must be limit or market');
   if (input.clientOrderId !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(input.clientOrderId)) {
@@ -297,7 +316,7 @@ function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: strin
   const checkQty = (q: bigint) => {
     if (q <= 0n) throw new SpotError(400, 'Quantity must be positive');
     if (q % step !== 0n) throw new SpotError(400, 'Quantity is not a multiple of the lot size');
-    if (q < BigInt(m.min_order_base)) throw new SpotError(400, 'Quantity is below the market minimum');
+    if (q < BigInt(m.min_order_base) && !sellAll) throw new SpotError(400, 'Quantity is below the market minimum');
     const max = BigInt(m.max_order_base);
     if (max > 0n && q > max) throw new SpotError(400, 'Quantity is above the market maximum');
   };
@@ -309,7 +328,7 @@ function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: strin
     if (input.price % BigInt(m.price_tick) !== 0n) throw new SpotError(400, 'Price is not a multiple of the tick size');
     checkQty(input.baseQty);
     const notional = quoteOf(input.price, input.baseQty, m.price_base_decimals);
-    if (notional <= 0n || notional < BigInt(m.min_notional)) throw new SpotError(400, 'Order value is below the minimum');
+    if (notional <= 0n || (notional < BigInt(m.min_notional) && !sellAll)) throw new SpotError(400, 'Order value is below the minimum');
     return input.side === 'buy'
       ? { lockAsset: m.quote_asset, lockAmount: ceilDiv(input.price * input.baseQty, pow10(m.price_base_decimals)), tif }
       : { lockAsset: m.base_asset, lockAmount: input.baseQty, tif };
@@ -629,7 +648,7 @@ async function execute(
   const actor = `${input.owner.type}:${input.owner.id}`;
   const m = await getMarket(input.market, c);
   if (!m) throw new SpotError(404, 'Unknown market');
-  const v = validateOrder(m, input);
+  const v = validateOrder(m, input, await sellsEverything(c, m, input));
   const tif = v.tif;
   let lockAmount = v.lockAmount;
 
