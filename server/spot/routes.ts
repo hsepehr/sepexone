@@ -564,7 +564,8 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const b = req.body || {};
       const feed = b.feed && typeof b.feed === 'object' ? b.feed : null;
       if (feed) await setPriceFeed(symbolParam(req), feed, admin.uid);
-      const poolKeys = ['enabled', 'baseReserve', 'quoteReserve', 'dailySellCap', 'priceMode', 'spreadBps'];
+      const poolKeys = ['enabled', 'baseReserve', 'quoteReserve', 'dailySellCap', 'priceMode', 'spreadBps',
+        'autoMode', 'minDexLiquidityUsd', 'maxTradeBps', 'dailyCapBps', 'guardAction', 'jumpGuard'];
       if (!poolKeys.some((k) => b[k] !== undefined)) {
         res.json(await getPoolAdmin(symbolParam(req)));
         return;
@@ -579,6 +580,12 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
             dailySellCap: b.dailySellCap !== undefined ? String(b.dailySellCap) : undefined,
             priceMode: b.priceMode !== undefined ? String(b.priceMode) : undefined,
             spreadBps: b.spreadBps,
+            autoMode: b.autoMode,
+            minDexLiquidityUsd: b.minDexLiquidityUsd,
+            maxTradeBps: b.maxTradeBps,
+            dailyCapBps: b.dailyCapBps,
+            guardAction: b.guardAction,
+            jumpGuard: b.jumpGuard,
           },
           admin.uid,
         ),

@@ -19,6 +19,7 @@ import { parseAmount } from '../payments/withdrawals.ts';
 import { cancelOrder, listOwnerOrders, SpotError } from '../spot/engine.ts';
 import { botBalances, mmOwner } from '../spot/marketMaker.ts';
 import { createMarket } from '../spot/admin.ts';
+import { resyncOwnedPools } from '../spot/amm.ts';
 import { defaultQuoteUsd, LISTING_QUOTES, suggestMarketParams, toWhole, type QuoteUsdFn } from './listings.ts';
 
 export interface LiquidityRow {
@@ -438,6 +439,7 @@ export async function moveLiquidity(
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [row.market, direction, asset, amount.toString(), depositId, txId, uid, listingId],
     );
+    await resyncOwnedPools(c, row.account_id);
     await c.query('COMMIT');
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {});

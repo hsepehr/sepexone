@@ -26,21 +26,24 @@ import {
 import {
   addPayout,
   ammAccount,
-  ammOwnerId,
   anchorPool,
   housePrice,
   baseForBudget,
   baseToPrice,
   costToBuy,
+  dailyCap,
   inventory,
   loadPool,
+  paidToday,
   payoutRoomToday,
+  poolOwnerId,
   proceedsOfSell,
   saveReserves,
   spotPrice,
   type Pool,
 } from './amm.ts';
-import { tradablePrice } from './oracle.ts';
+import { dexLiquidityUsd, poolTradePrice, tradablePrice } from './oracle.ts';
+import { poolAlert } from './poolAlerts.ts';
 
 /**
  * Reference price for house pools in 'oracle' mode (null = no usable price: the house does not trade).
@@ -52,12 +55,38 @@ export function setHousePriceProvider(f: HousePriceProvider | null) {
   houseReference = f ?? tradablePrice;
 }
 
-/** The market's house reference price, fetched BEFORE the market transaction (no network wait inside it). */
-async function referenceFor(db: pg.Pool, symbol: string): Promise<bigint | null> {
-  const r = await db.query<{ price_mode: string }>('SELECT price_mode FROM amm_pools WHERE market = $1 AND enabled', [symbol]);
-  if (r.rows[0]?.price_mode !== 'oracle') return null;
-  return houseReference(symbol, db).catch(() => null);
+/** Default minimum DEX liquidity for an auto pool without its own setting (admin: project_listing_settings). */
+async function defaultMinDexLiquidity(db: pg.Pool): Promise<number> {
+  const r = await db.query<{ v: string }>('SELECT min_dex_liquidity_usd::text AS v FROM project_listing_settings WHERE id').catch(() => null);
+  return Number(r?.rows[0]?.v ?? 0) || 0;
 }
+
+/**
+ * The market's house reference price, fetched BEFORE the market transaction (no network wait inside it).
+ * 'oracle' pools: the live price. Auto pools (projects): the live DEX price while the token's DEX liquidity is
+ * at least the pool's minimum, else null (the pool then prices itself from its reserves). A pool without the
+ * jump guard trades an unconfirmed jump at the new price (and the admin is alerted).
+ */
+async function referenceFor(db: pg.Pool, symbol: string): Promise<bigint | null> {
+  const r = await db.query<{ price_mode: string; auto_mode: boolean; jump_guard: boolean; min_liq: string | null }>(
+    'SELECT price_mode, auto_mode, jump_guard, min_dex_liquidity_usd::text AS min_liq FROM amm_pools WHERE market = $1 AND enabled',
+    [symbol],
+  );
+  const p = r.rows[0];
+  if (!p) return null;
+  if (p.auto_mode) {
+    const min = p.min_liq !== null ? Number(p.min_liq) : await defaultMinDexLiquidity(db);
+    const liq = await dexLiquidityUsd(symbol, db).catch(() => 0);
+    if (!(liq > 0) || liq < min) return null;
+  } else if (p.price_mode !== 'oracle') {
+    return null;
+  }
+  if (houseReference !== tradablePrice || p.jump_guard) return houseReference(symbol, db).catch(() => null);
+  return poolTradePrice(symbol, db, false, (kind, msg) => poolAlert(symbol, kind, `traded through a ${kind} (guard off): ${msg}`)).catch(() => null);
+}
+
+/** 'oracle' or 'curve' right now: an auto pool follows the DEX only while it has a reference price. */
+const effectiveMode = (p: Pool, ref: bigint | null): 'curve' | 'oracle' => (p.autoMode ? (ref !== null && ref > 0n ? 'oracle' : 'curve') : p.priceMode);
 
 /**
  * The pool a taker on `side` trades with: a 'curve' pool as stored; an 'oracle' pool re-centred on the
@@ -66,7 +95,7 @@ async function referenceFor(db: pg.Pool, symbol: string): Promise<bigint | null>
 async function takerPool(c: pg.PoolClient, m: MarketRow, side: Side, ref: bigint | null): Promise<Pool | null> {
   const p = await loadPool(c, m.symbol, true);
   if (!p?.enabled) return null;
-  if (p.priceMode !== 'oracle') return p;
+  if (effectiveMode(p, ref) !== 'oracle') return p;
   if (ref === null || ref <= 0n) return null;
   const target = housePrice(ref, p.spreadBps, side);
   if (target <= 0n) return null;
@@ -452,15 +481,15 @@ async function ammFill(
     taker.side === 'buy'
       ? [
           { account: locked(owner, m.quote_asset), amount: -quote },
-          { account: ammAccount(m.symbol, m.quote_asset), amount: quote },
-          { account: ammAccount(m.symbol, m.base_asset), amount: -base },
+          { account: ammAccount(m.symbol, m.quote_asset, pool.ownerId), amount: quote },
+          { account: ammAccount(m.symbol, m.base_asset, pool.ownerId), amount: -base },
           { account: available(owner, m.base_asset), amount: base - fee },
           { account: SYSTEM.fees(m.base_asset), amount: fee },
         ]
       : [
           { account: locked(owner, m.base_asset), amount: -base },
-          { account: ammAccount(m.symbol, m.base_asset), amount: base },
-          { account: ammAccount(m.symbol, m.quote_asset), amount: -quote },
+          { account: ammAccount(m.symbol, m.base_asset, pool.ownerId), amount: base },
+          { account: ammAccount(m.symbol, m.quote_asset, pool.ownerId), amount: -quote },
           { account: available(owner, m.quote_asset), amount: quote - fee },
           { account: SYSTEM.fees(m.quote_asset), amount: fee },
         ];
@@ -674,6 +703,9 @@ async function execute(
   const trades: TradeRow[] = [];
   let endReason: 'done' | 'no_liquidity' | 'self_trade_prevention' | 'budget' | 'band' | 'pool_limit' | 'pool_empty' = 'no_liquidity';
   const better = (a: bigint, b: bigint) => (isBuy ? a <= b : a >= b); // a is at least as good as b for the taker
+  // per-order cap of a pool with maxTradeBps: fixed from the inventory at the first pool fill
+  let tradeCap: bigint | null = null;
+  let poolUsed = 0n; // base (buy) or quote (sell) this order took from the pool so far
 
   for (let i = 0; i < MAX_FILLS_PER_ORDER; i++) {
     if (taker.status === 'filled') {
@@ -699,16 +731,43 @@ async function execute(
         b = rem;
         limitedByRem = true;
       }
-      const inv = await inventory(c, m.symbol, m.base_asset, m.quote_asset);
-      // what stops the pool: its real inventory ('pool_empty') or today's payout cap ('pool_limit')
+      const inv = await inventory(c, m.symbol, m.base_asset, m.quote_asset, amm!.ownerId);
+      // what stops the pool: its real inventory ('pool_empty') or a guard: today's payout cap or the
+      // per-trade cap ('pool_limit'). A guard set to 'warn' does not stop the pool; the admin is alerted.
       let poolLimited: 'pool_empty' | 'pool_limit' | null = null;
+      const warnOnly = amm!.guardAction === 'warn';
       if (isBuy) {
+        if (amm!.maxTradeBps > 0) {
+          tradeCap ??= (inv.base * BigInt(amm!.maxTradeBps)) / 10000n;
+          const cap = tradeCap > poolUsed ? tradeCap - poolUsed : 0n;
+          if (b > cap) {
+            if (warnOnly) poolAlert(m.symbol, 'max_trade', `a buy larger than ${amm!.maxTradeBps / 100}% of the pool's ${m.base_asset}`);
+            else {
+              b = cap;
+              poolLimited = 'pool_limit';
+            }
+          }
+        }
         if (b > inv.base) {
           b = inv.base;
           poolLimited = 'pool_empty';
         }
       } else {
-        const room = await payoutRoomToday(c, amm!);
+        const paid = await paidToday(c, m.symbol);
+        const capToday = dailyCap(amm!, inv.quote, paid);
+        let room = capToday > paid ? capToday - paid : 0n;
+        if (warnOnly && amm!.dailyCapBps > 0) {
+          if (proceedsOfSell(amm!, b) > room) poolAlert(m.symbol, 'daily_cap', `paid sellers more than ${amm!.dailyCapBps / 100}% of its ${m.quote_asset} today`);
+          room = inv.quote;
+        }
+        if (amm!.maxTradeBps > 0) {
+          tradeCap ??= (inv.quote * BigInt(amm!.maxTradeBps)) / 10000n;
+          const perTrade = tradeCap > poolUsed ? tradeCap - poolUsed : 0n;
+          if (proceedsOfSell(amm!, b) > perTrade) {
+            if (warnOnly) poolAlert(m.symbol, 'max_trade', `a sell larger than ${amm!.maxTradeBps / 100}% of the pool's ${m.quote_asset}`);
+            else if (perTrade < room) room = perTrade;
+          }
+        }
         const maxQuote = room < inv.quote ? room : inv.quote;
         if (proceedsOfSell(amm!, b) > maxQuote) {
           b = maxQuote < amm!.y ? (maxQuote * amm!.x) / (amm!.y - maxQuote) : b;
@@ -725,6 +784,7 @@ async function execute(
       }
       if (b > 0n && q > 0n) {
         const r = await ammFill(c, m, amm!, taker, b, q, actor);
+        poolUsed += isBuy ? b : q;
         taker = r.taker;
         trades.push(r.trade);
         continue;
@@ -799,8 +859,8 @@ export async function houseSweep(symbol: string, pool: pg.Pool = getPool()): Pro
   return withMarketTx(pool, symbol, async (c) => {
     const m = await getMarket(symbol, c);
     const p = await loadPool(c, symbol, true);
-    if (!m || m.status !== 'active' || !p?.enabled || p.priceMode !== 'oracle') return 0;
-    const owner: Owner = { type: 'system', id: ammOwnerId(symbol) };
+    if (!m || m.status !== 'active' || !p?.enabled || effectiveMode(p, ref) !== 'oracle') return 0;
+    const owner: Owner = { type: 'system', id: poolOwnerId(p) };
     const step = BigInt(m.qty_step);
     const maxOrder = BigInt(m.max_order_base);
     let fills = 0;
@@ -816,11 +876,11 @@ export async function houseSweep(symbol: string, pool: pg.Pool = getPool()): Pro
       );
       let qty = BigInt(crossing.rows[0].base);
       if (qty <= 0n) continue;
-      const inv = await inventory(c, symbol, m.base_asset, m.quote_asset);
+      const inv = await inventory(c, symbol, m.base_asset, m.quote_asset, p.ownerId);
       if (houseSide === 'sell') {
         if (qty > inv.base) qty = inv.base;
       } else {
-        const room = await payoutRoomToday(c, p);
+        const room = p.guardAction === 'warn' && p.dailyCapBps > 0 ? inv.quote : await payoutRoomToday(c, p, inv.quote);
         const quoteCap = room < inv.quote ? room : inv.quote;
         const maxBase = (quoteCap * pow10(m.price_base_decimals)) / limit;
         if (qty > maxBase) qty = maxBase;
