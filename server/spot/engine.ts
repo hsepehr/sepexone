@@ -250,6 +250,46 @@ async function routedRoom(
   return { b, poolLimited, tradeCap };
 }
 
+/**
+ * What a routed pair shows (order book, header price, admin, bot): the same two pools a taker would trade with,
+ * each priced like the engine prices it (an oracle pool at its live reference, not its stored reserves).
+ * ask = what a buyer pays (spreads on both pools), bid = what a seller gets, mid = no spread.
+ */
+export async function routedHousePools(db: pg.Pool, symbol: string): Promise<{ bid: Pool; ask: Pool; mid: Pool } | null> {
+  const p = await loadPool(db, symbol);
+  if (!p?.enabled || !p.routeMarket || !p.bridgeMarket) return null;
+  const primM = await getMarket(p.routeMarket, db);
+  const bridgeM = await getMarket(p.bridgeMarket, db);
+  const prim = await loadPool(db, p.routeMarket);
+  const bridge = await loadPool(db, p.bridgeMarket);
+  if (!primM || !bridgeM || !prim?.enabled || !bridge?.enabled || prim.routeMarket || bridge.routeMarket) return null;
+  const rr = await routeRefsFor(db, symbol);
+  const priced = (q: Pool, qm: MarketRow, ref: bigint | null, side: Side | null): Pool | null => {
+    if (effectiveMode(q, ref) !== 'oracle') return q;
+    if (ref === null || ref <= 0n) return null;
+    const target = side ? housePrice(ref, q.spreadBps, side) : ref;
+    return target > 0n ? anchorPool(q, target, qm.price_base_decimals) : null;
+  };
+  const build = (side: Side | null): Pool | null => {
+    const a = priced(prim, primM, rr?.prim ?? null, side);
+    // a buyer of the token sells GRAM to the bridge pool, a seller buys GRAM from it
+    const b = priced(bridge, bridgeM, rr?.bridge ?? null, side === null ? null : side === 'buy' ? 'sell' : 'buy');
+    return a && b ? { ...p, ...routedReserves(a, b), priceMode: 'curve' } : null;
+  };
+  const ask = build('buy');
+  const bid = build('sell');
+  const mid = build(null);
+  return ask && bid && mid ? { bid, ask, mid } : null;
+}
+
+/** A market's pool as shown: a routed pair at its live mid price, any other pool as stored. */
+export async function shownPool(db: pg.Pool, symbol: string): Promise<Pool | null> {
+  const p = await loadPool(db, symbol);
+  if (!p?.routeMarket) return p;
+  const r = await routedHousePools(db, symbol);
+  return r ? r.mid : { ...p, enabled: false };
+}
+
 export class SpotError extends Error {
   status: number;
   constructor(status: number, message: string) {

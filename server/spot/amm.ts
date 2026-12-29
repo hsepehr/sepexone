@@ -185,15 +185,6 @@ export async function ownPoolPrice(db: pg.Pool | pg.PoolClient, code: string): P
   return price > 0 && Number.isFinite(price) ? { quote: row.quote, price } : null;
 }
 
-/** loadPool for display: a routed pool comes back with routedReserves from its two pools, as a 'curve' pool. */
-export async function displayPool(db: pg.Pool | pg.PoolClient, market: string): Promise<Pool | null> {
-  const p = await loadPool(db, market);
-  if (!p?.routeMarket || !p.bridgeMarket) return p;
-  const [prim, bridge] = await Promise.all([loadPool(db, p.routeMarket), loadPool(db, p.bridgeMarket)]);
-  if (!prim?.enabled || !bridge?.enabled) return { ...p, enabled: false };
-  return { ...p, ...routedReserves(prim, bridge), priceMode: 'curve' };
-}
-
 /** Writes the new reserves after a pool fill (settings are protected by a trigger). */
 export async function saveReserves(c: pg.PoolClient, p: Pool): Promise<void> {
   await c.query("SELECT set_config('sepex.amm_trade', 'on', true)");
