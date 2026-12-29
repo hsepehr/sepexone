@@ -227,10 +227,16 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
       [row.market],
     ),
     pool.query<{ side: string; base: string; quote: string }>(
-      `SELECT o.side, COALESCE(SUM(t.base_amount), 0)::text AS base, COALESCE(SUM(t.quote_amount), 0)::text AS quote
-         FROM trades t JOIN orders o ON o.id = t.maker_order_id
-        WHERE t.market = $1 AND o.owner_type = 'system' AND o.owner_id = $2 AND t.created_at > now() - interval '24 hours'
-        GROUP BY o.side`,
+      // the bot's orders and the project's own pool (a user's sell is the project buying)
+      `SELECT side, COALESCE(SUM(base), 0)::text AS base, COALESCE(SUM(quote), 0)::text AS quote FROM (
+         SELECT o.side, t.base_amount AS base, t.quote_amount AS quote
+           FROM trades t JOIN orders o ON o.id = t.maker_order_id
+          WHERE t.market = $1 AND o.owner_type = 'system' AND o.owner_id = $2 AND t.created_at > now() - interval '24 hours'
+         UNION ALL
+         SELECT CASE t.taker_side WHEN 'sell' THEN 'buy' ELSE 'sell' END, t.base_amount, t.quote_amount
+           FROM trades t JOIN amm_pools p ON p.market = t.market
+          WHERE t.market = $1 AND t.maker_kind = 'amm' AND p.owner_id = $2 AND t.created_at > now() - interval '24 hours'
+       ) f GROUP BY side`,
       [row.market, row.account_id],
     ),
   ]);

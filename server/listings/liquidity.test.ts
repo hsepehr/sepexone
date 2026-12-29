@@ -18,7 +18,8 @@ import type { CheckDeps } from './checks.ts';
 import { addProjectMarket, liquidityView, moveLiquidity, setAllocation, setExit, setupLiquidity, switchProjectMarket } from './liquidity.ts';
 import { setUsdPriceFn } from '../spot/oracle.ts';
 import { approveListing, submitListing, updateListingSettings } from './listings.ts';
-import { listProjectOverviews } from './overview.ts';
+import { listProjectOverviews, resetOverviewCache } from './overview.ts';
+import { ownPoolPrice } from '../spot/amm.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -407,6 +408,35 @@ describe('project liquidity', () => {
     const usdt = await held('USDT');
     await moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'USDT', amount: (Number(usdt) / 1e6).toFixed(6) }, pool);
     assert.equal(await held('USDT'), 0n);
+    await healthy();
+  });
+
+  test("a token without a DEX price is priced from its own pool; the pool's trades count in the 24h flow", async () => {
+    await pool.query(`UPDATE amm_pools SET enabled = true, auto_mode = false, price_mode = 'curve', updated_by = 'test' WHERE market = $1`, [M]);
+    const own = await ownPoolPrice(pool, 'ANTS');
+    assert.ok(own && own.quote === 'USDT' && own.price > 0);
+
+    // a user buys from the project pool: the owner's page shows it under "users bought"
+    await credit('pool-buyer', 'USDT', 10n * USDT);
+    const r = await placeOrder({ owner: { type: 'user', id: 'pool-buyer' }, market: M, side: 'buy', type: 'market', quoteBudget: 1n * USDT }, pool);
+    assert.ok(BigInt(r.order.filled_base) > 0n);
+    const v = await liquidityView(listingId, pool);
+    assert.ok(Number(v!.last24h.soldBase) > 0, 'users bought from the pool');
+    assert.ok(Number(v!.last24h.soldQuote) > 0);
+
+    // the Pools page: no outside price for ANTS, so price, market cap and reserve value come from the pool
+    resetOverviewCache();
+    const rows = await listProjectOverviews(pool, {
+      usd: async (a) => (a.code === 'USDT' ? 1 : a.code === 'GRAM' ? 2 : null),
+      supply: async () => 1_000_000_000,
+      change: async () => null,
+    });
+    const o = rows.find((x) => x.listingId === listingId)!;
+    const now = (await ownPoolPrice(pool, 'ANTS'))!.price;
+    assert.ok(Math.abs(o.priceUsd! - now) < now * 1e-9, `price ${o.priceUsd} vs ${now}`);
+    assert.ok(Math.abs(o.marketCapUsd! - now * 1_000_000_000) < 1e-3);
+    assert.ok(o.reserveUsd !== null && o.reserve.every((x) => x.usd !== null));
+    await pool.query(`UPDATE amm_pools SET enabled = false, updated_by = 'test' WHERE market = $1`, [M]);
     await healthy();
   });
 });

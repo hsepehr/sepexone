@@ -7,6 +7,7 @@ import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { getTickers } from '../spot/engine.ts';
 import { botBalances } from '../spot/marketMaker.ts';
+import { ownPoolPrice } from '../spot/amm.ts';
 import { assetUsdPrice, stats24h, type OracleAsset } from '../spot/oracle.ts';
 import { toWhole } from './listings.ts';
 
@@ -60,6 +61,9 @@ export const defaultOverviewDeps: OverviewDeps = {
 };
 
 let cache: { at: number; rows: ProjectOverview[] } | null = null;
+export const resetOverviewCache = () => {
+  cache = null;
+};
 
 export async function listProjectOverviews(pool: pg.Pool = getPool(), deps: OverviewDeps = defaultOverviewDeps): Promise<ProjectOverview[]> {
   if (cache && Date.now() - cache.at < 30_000) return cache.rows;
@@ -75,11 +79,18 @@ export async function listProjectOverviews(pool: pg.Pool = getPool(), deps: Over
   const tickerBy = new Map(tickers.map((t) => [t.symbol, t]));
 
   const usdMemo = new Map<string, Promise<number | null>>();
-  const usdOf = (code: string) => {
+  const usdOf = (code: string): Promise<number | null> => {
     let p = usdMemo.get(code);
     if (!p) {
       const a = assetBy.get(code);
-      p = a ? withTimeout(deps.usd(a), 6000) : Promise.resolve(null);
+      p = (a ? withTimeout(deps.usd(a), 6000) : Promise.resolve(null)).then(async (usd) => {
+        if (usd !== null && usd > 0) return usd;
+        // no outside price (a token without a DEX pool): its own pool's price on this exchange
+        const own = await ownPoolPrice(pool, code).catch(() => null);
+        if (!own || own.quote === code) return null;
+        const q = await usdOf(own.quote);
+        return q === null ? null : own.price * q;
+      });
       usdMemo.set(code, p);
     }
     return p;

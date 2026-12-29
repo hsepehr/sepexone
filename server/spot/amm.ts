@@ -164,6 +164,27 @@ export function routedReserves(primary: Pick<Pool, 'x' | 'y'>, bridge: Pick<Pool
   return { x: x > 0n ? x : 1n, y: y > 0n ? y : 1n };
 }
 
+/**
+ * A project token's price from its own pool, for a token without an outside (DEX) price: whole quote tokens
+ * per whole token, with the pool's quote asset. null = no enabled project pool trades this token directly.
+ */
+export async function ownPoolPrice(db: pg.Pool | pg.PoolClient, code: string): Promise<{ quote: string; price: number } | null> {
+  const r = await db.query<{ market: string; quote: string; pbd: number; pd: number }>(
+    `SELECT p.market, m.quote_asset AS quote, b.decimals + m.price_decimals - q.decimals AS pbd, m.price_decimals AS pd
+       FROM amm_pools p JOIN markets m ON m.symbol = p.market
+       JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset
+      WHERE m.base_asset = $1 AND p.enabled AND p.owner_id LIKE 'pl:%' AND p.route_market IS NULL
+      ORDER BY (m.quote_asset IN ('USDT', 'USDC')) DESC, p.market LIMIT 1`,
+    [code],
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  const p = await loadPool(db, row.market);
+  if (!p || p.x <= 0n || p.y <= 0n) return null;
+  const price = Number(spotPrice(p, row.pbd)) / 10 ** row.pd;
+  return price > 0 && Number.isFinite(price) ? { quote: row.quote, price } : null;
+}
+
 /** loadPool for display: a routed pool comes back with routedReserves from its two pools, as a 'curve' pool. */
 export async function displayPool(db: pg.Pool | pg.PoolClient, market: string): Promise<Pool | null> {
   const p = await loadPool(db, market);
