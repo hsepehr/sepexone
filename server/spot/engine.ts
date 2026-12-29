@@ -262,8 +262,9 @@ export type Side = 'buy' | 'sell';
 export type OrderType = 'limit' | 'market';
 export type Tif = 'GTC' | 'IOC' | 'POST_ONLY';
 
-/** Market orders never trade more than this far from the first price they hit. */
-export const MARKET_ORDER_BAND_BPS = 1000n; // 10%
+/** Range of a price impact limit: 0.1% to 90%. The limit itself is markets.max_impact_bps (admin panel). */
+export const MIN_IMPACT_BPS = 10;
+export const MAX_IMPACT_BPS = 9000;
 const MAX_FILLS_PER_ORDER = 500;
 
 export interface MarketRow {
@@ -284,6 +285,10 @@ export interface MarketRow {
   max_open_orders: number;
   maker_fee_bps: number;
   taker_fee_bps: number;
+  /** a market order never moves the price further than this from the best price it starts at (admin setting) */
+  max_impact_bps: number;
+  /** set when the limit above belongs to another market: a project's second pair uses its first market's limit */
+  impact_market: string | null;
   status: 'active' | 'cancel_only' | 'halted';
   display_order: number;
 }
@@ -345,6 +350,8 @@ export interface PlaceOrderInput {
   /** market buys: quote units to spend */
   quoteBudget?: bigint;
   clientOrderId?: string;
+  /** market orders: the user's own price impact limit in bps; the market's limit still applies above it */
+  maxImpactBps?: number;
 }
 
 export interface PlaceOrderResult {
@@ -377,8 +384,10 @@ const MARKET_SQL = `
   SELECT m.symbol, m.base_asset, m.quote_asset, b.decimals AS base_decimals, q.decimals AS quote_decimals,
          m.price_decimals, b.decimals + m.price_decimals - q.decimals AS price_base_decimals,
          m.price_tick::text, m.min_order_base::text, m.qty_step::text, m.max_order_base::text,
-         m.min_notional::text, m.max_open_orders, m.maker_fee_bps, m.taker_fee_bps, m.status, m.display_order
-    FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset`;
+         m.min_notional::text, m.max_open_orders, m.maker_fee_bps, m.taker_fee_bps, m.status, m.display_order,
+         coalesce(rm.max_impact_bps, m.max_impact_bps) AS max_impact_bps, rm.symbol AS impact_market
+    FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset
+    LEFT JOIN amm_pools rp ON rp.market = m.symbol LEFT JOIN markets rm ON rm.symbol = rp.route_market`;
 
 const ORDER_COLS = `id::text, public_id::text, owner_type, owner_id, client_order_id, market, side, type, tif,
   price::text, base_qty::text, quote_budget::text, filled_base::text, filled_quote::text, fee_paid::text,
@@ -397,6 +406,15 @@ export async function listMarkets(db: pg.Pool | pg.PoolClient = getPool(), inclu
       ORDER BY m.display_order, m.symbol`,
   );
   return r.rows;
+}
+
+/** The price impact limit of one market order: the user's own, never above the market's. */
+export function impactLimitBps(m: Pick<MarketRow, 'max_impact_bps'>, own?: number): number {
+  if (own === undefined) return m.max_impact_bps;
+  if (!Number.isInteger(own) || own < MIN_IMPACT_BPS || own > MAX_IMPACT_BPS) {
+    throw new SpotError(400, `maxImpactBps must be a whole number from ${MIN_IMPACT_BPS} to ${MAX_IMPACT_BPS}`);
+  }
+  return Math.min(own, m.max_impact_bps);
 }
 
 async function lockMarket(c: pg.PoolClient, symbol: string) {
@@ -431,6 +449,15 @@ async function withMarketTx<T>(pool: pg.Pool, symbol: string, fn: (c: pg.PoolCli
 /* validation                                                                                  */
 /* ------------------------------------------------------------------------------------------ */
 
+/** What the owner can use of an asset right now. */
+async function balanceOf(c: pg.PoolClient, owner: Owner, asset: string): Promise<bigint> {
+  const r = await c.query<{ balance: string }>(
+    `SELECT balance::text AS balance FROM accounts WHERE owner_type = $1 AND owner_id = $2 AND asset = $3 AND kind = 'available' AND sub = ''`,
+    [owner.type, owner.id, asset],
+  );
+  return r.rowCount ? BigInt(r.rows[0].balance) : 0n;
+}
+
 /**
  * `sellAll`: the order sells everything the owner has of the token (in whole lots). Such a sell may be below the
  * market minimum, so a holder can always sell what they have, e.g. after a buy by amount that filled less than
@@ -441,11 +468,7 @@ async function sellsEverything(c: pg.PoolClient, m: MarketRow, input: PlaceOrder
   if (input.side !== 'sell' || input.baseQty === undefined || input.baseQty <= 0n) return false;
   if (input.baseQty >= BigInt(m.min_order_base) && (input.type !== 'limit' || input.price === undefined ||
       quoteOf(input.price, input.baseQty, m.price_base_decimals) >= BigInt(m.min_notional))) return false;
-  const r = await c.query<{ balance: string }>(
-    `SELECT balance::text AS balance FROM accounts WHERE owner_type = $1 AND owner_id = $2 AND asset = $3 AND kind = 'available' AND sub = ''`,
-    [input.owner.type, input.owner.id, m.base_asset],
-  );
-  const have = r.rowCount ? BigInt(r.rows[0].balance) : 0n;
+  const have = await balanceOf(c, input.owner, m.base_asset);
   const step = BigInt(m.qty_step);
   return have > 0n && input.baseQty === have - (have % step);
 }
@@ -788,6 +811,8 @@ export interface OrderPreview {
   poolPriceAfter: string | null;
   /** (avg - before) / before in basis points, signed */
   impactBps: number | null;
+  /** the price impact limit applied to a market order (null for limit orders) */
+  maxImpactBps: number | null;
   /** true when the whole quantity / budget would fill */
   complete: boolean;
   stopReason: string | null;
@@ -836,6 +861,7 @@ export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clien
       priceBefore: before?.toString() ?? null,
       poolPriceAfter: after?.enabled ? spotPrice(after, m.price_base_decimals).toString() : null,
       impactBps: impact,
+      maxImpactBps: input.type === 'market' ? impactLimitBps(m, input.maxImpactBps) : null,
       complete: o.status === 'filled',
       stopReason: o.status === 'filled' ? null : o.cancel_reason,
     };
@@ -897,12 +923,23 @@ async function execute(
 
   // limit price for matching: the order's own price, or the price band around the best price for market orders
   let limit: bigint | null = input.type === 'limit' ? input.price! : null;
+  /** a market buy by quantity whose balance does not cover the worst price of the band */
+  let shortFunds = false;
   if (input.type === 'market') {
     const best = await referencePrice(c, m, input.side, amm);
     if (best === null) throw new SpotError(409, 'No liquidity in this market yet');
-    const band = (best * MARKET_ORDER_BAND_BPS) / 10000n;
+    const band = (best * BigInt(impactLimitBps(m, input.maxImpactBps))) / 10000n;
     limit = isBuy ? best + band : best - band > 0n ? best - band : 1n;
-    if (lockAmount === null) lockAmount = ceilDiv(limit * input.baseQty!, pow10(m.price_base_decimals));
+    if (lockAmount === null) {
+      lockAmount = ceilDiv(limit * input.baseQty!, pow10(m.price_base_decimals));
+      // the real cost is far below the worst case of a wide band: lock what the buyer has, and refuse the whole
+      // order if a fill turns out to cost more than that
+      const have = await balanceOf(c, input.owner, m.quote_asset);
+      if (have > 0n && have < lockAmount) {
+        lockAmount = have;
+        shortFunds = true;
+      }
+    }
   }
 
   if (tif === 'POST_ONLY') {
@@ -1027,6 +1064,9 @@ async function execute(
       }
       b -= b % step;
       let q = 0n;
+      if (shortFunds && b > 0n && (route ? routedQuote(route, true, b).q : costToBuy(amm!, b)) > BigInt(taker.locked_remaining)) {
+        throw new SpotError(400, 'Insufficient balance');
+      }
       while (b > 0n) {
         q = route ? routedQuote(route, isBuy, b).q : isBuy ? costToBuy(amm!, b) : proceedsOfSell(amm!, b);
         const affordable = isBuy ? q <= BigInt(taker.locked_remaining) : true;
@@ -1069,13 +1109,16 @@ async function execute(
       endReason = 'budget';
       break;
     }
+    if (shortFunds && quoteOf(bookPrice!, base, m.price_base_decimals) > BigInt(taker.locked_remaining)) {
+      throw new SpotError(400, 'Insufficient balance');
+    }
     const r = await fill(c, m, book, taker, base, actor);
     taker = r.taker;
     trades.push(r.trade);
   }
 
-  if (input.type === 'market' && endReason === 'no_liquidity' && trades.length) {
-    // stopped at the band while liquidity remains beyond it?
+  if (input.type === 'market' && endReason === 'no_liquidity') {
+    // stopped at the price impact limit while liquidity remains beyond it?
     const beyond = (await bestOpposite(c, m.symbol, input.side, null)) || amm;
     if (beyond) endReason = 'band';
   }

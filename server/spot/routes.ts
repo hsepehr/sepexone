@@ -61,6 +61,8 @@ function clientIp(req: Request): string {
   return parts[parts.length - 1] || req.socket.remoteAddress || 'unknown';
 }
 
+const optionalNumber = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : Number(v));
+
 function marketView(m: MarketRow) {
   return {
     symbol: m.symbol,
@@ -76,6 +78,9 @@ function marketView(m: MarketRow) {
     minNotional: m.min_notional,
     makerFeeBps: m.maker_fee_bps,
     takerFeeBps: m.taker_fee_bps,
+    /** price impact limit of market orders (admin setting); impactMarket: the market it is set on, when another */
+    maxImpactBps: m.max_impact_bps,
+    impactMarket: m.impact_market,
     status: m.status,
   };
 }
@@ -356,6 +361,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         price: amount(q.price, m.price_decimals, 'price'),
         baseQty: amount(q.quantity, m.base_decimals, 'quantity'),
         quoteBudget: amount(q.quoteAmount, m.quote_decimals, 'quoteAmount'),
+        maxImpactBps: optionalNumber(q.maxImpactBps),
       });
       res.json({ symbol, preview });
     } catch (err) {
@@ -383,6 +389,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         baseQty: amount(b.quantity, m.base_decimals, 'quantity'),
         quoteBudget: amount(b.quoteAmount, m.quote_decimals, 'quoteAmount'),
         clientOrderId: b.clientOrderId ? String(b.clientOrderId) : undefined,
+        maxImpactBps: optionalNumber(b.maxImpactBps),
       });
       res.status(result.duplicate ? 200 : 201).json({
         order: orderView(result.order),
@@ -564,6 +571,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const b = req.body || {};
       const feed = b.feed && typeof b.feed === 'object' ? b.feed : null;
       if (feed) await setPriceFeed(symbolParam(req), feed, admin.uid);
+      if (b.maxImpactBps !== undefined) await updateMarket(symbolParam(req), { maxImpactBps: b.maxImpactBps }, admin.uid);
       const poolKeys = ['enabled', 'baseReserve', 'quoteReserve', 'dailySellCap', 'priceMode', 'spreadBps',
         'autoMode', 'minDexLiquidityUsd', 'maxTradeBps', 'dailyCapBps', 'guardAction', 'jumpGuard'];
       if (!poolKeys.some((k) => b[k] !== undefined)) {

@@ -53,6 +53,9 @@ interface MarketRow {
   maxOrder?: string;
   makerFeeBps: number;
   takerFeeBps: number;
+  maxImpactBps?: number;
+  /** the market whose price impact limit this one uses (a project's second pair) */
+  impactMarket?: string | null;
   status: 'active' | 'cancel_only' | 'halted';
 }
 
@@ -478,6 +481,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
               <th className="pr-2">Lot</th>
               <th className="pr-2">Min (qty · value)</th>
               <th className="pr-2">Fees</th>
+              <th className="pr-2">Max impact</th>
               <th className="pr-2">Status</th>
             </tr>
           </thead>
@@ -519,6 +523,17 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
                   <button className="text-sky-400 hover:underline" onClick={() => editFees(mk)}>
                     {mk.makerFeeBps}/{mk.takerFeeBps} bps
                   </button>
+                </td>
+                <td className="pr-2">
+                  {mk.impactMarket ? (
+                    <span className="text-slate-500" title={L(`از ${mk.impactMarket} می‌آید`, `Set on ${mk.impactMarket}`)}>
+                      {(mk.maxImpactBps ?? 1000) / 100}% ({mk.impactMarket})
+                    </span>
+                  ) : (
+                    <button className="text-sky-400 hover:underline" disabled={busy} onClick={() => setSizing(mk)}>
+                      {(mk.maxImpactBps ?? 1000) / 100}%
+                    </button>
+                  )}
                 </td>
                 <td className="pr-2">
                   <select
@@ -581,6 +596,8 @@ function MarketSizeForm({ fa, mk, onClose, onSaved }: { fa: boolean; mk: MarketR
   const [min, setMin] = useState(toInput(BigInt(mk.minOrder), mk.baseDecimals));
   const [value, setValue] = useState(toInput(BigInt(mk.minNotional), mk.quoteDecimals));
   const [max, setMax] = useState(toInput(BigInt(mk.maxOrder || '0'), mk.baseDecimals));
+  const [impact, setImpact] = useState(String((mk.maxImpactBps ?? 1000) / 100));
+  const impactBps = impact.trim() === '' ? NaN : Math.round(Number(impact) * 100);
   /** null = follows the minimum */
   const [lotTyped, setLotTyped] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -606,7 +623,9 @@ function MarketSizeForm({ fa, mk, onClose, onSaved }: { fa: boolean; mk: MarketR
             ? L('حداقل مقدار باید مضرب Lot باشد.', 'The minimum amount must be a multiple of the lot.')
             : maxU === null || maxU % lotU !== 0n || (maxU > 0n && maxU < minU)
               ? L('حداکثر باید 0 یا مضرب Lot و بزرگ‌تر از حداقل باشد.', 'The maximum must be 0, or a multiple of the lot above the minimum.')
-              : '';
+              : !(impactBps >= 10 && impactBps <= 9000)
+                ? L('حد تغییر قیمت باید از 0.1 تا 90 درصد باشد.', 'The price impact limit must be from 0.1 to 90 percent.')
+                : '';
 
   const save = async () => {
     if (problem || minU === null || valueU === null || maxU === null || lotU === null) return;
@@ -618,6 +637,7 @@ function MarketSizeForm({ fa, mk, onClose, onSaved }: { fa: boolean; mk: MarketR
         minOrder: toInput(minU, mk.baseDecimals),
         minNotional: toInput(valueU, mk.quoteDecimals),
         maxOrder: toInput(maxU, mk.baseDecimals),
+        ...(!mk.impactMarket && impactBps !== mk.maxImpactBps ? { maxImpactBps: impactBps } : {}),
         ...(lotU !== oldLot ? { qtyStep: toInput(lotU, mk.baseDecimals) } : {}),
         ...(tickU !== oldTick ? { priceTick: toInput(tickU, pd) } : {}),
       });
@@ -652,6 +672,15 @@ function MarketSizeForm({ fa, mk, onClose, onSaved }: { fa: boolean; mk: MarketR
         {field(`${L('حداقل ارزش', 'Min value')} (${mk.quote})`, value, setValue)}
         {field(`${L('حداکثر مقدار، 0 = بدون سقف', 'Max amount, 0 = no limit')} (${mk.base})`, max, setMax)}
         {field(`${L('گام مقدار (Lot)', 'Lot size')} (${mk.base})`, lotTyped ?? (lotU === null ? '' : toInput(lotU, mk.baseDecimals)), setLotTyped)}
+        {!mk.impactMarket && field(L('حداکثر تغییر قیمت در سفارش بازار (٪)', 'Max price impact of a market order (%)'), impact, setImpact)}
+      </div>
+      <div className="text-[11px] leading-5 text-slate-500">
+        {mk.impactMarket
+          ? L(`حد تغییر قیمت این بازار از ${mk.impactMarket} می‌آید.`, `The price impact limit of this market is the one of ${mk.impactMarket}.`)
+          : L(
+              'سفارش بازار وقتی قیمت را به این اندازه جابه‌جا کند متوقف می‌شود. هر کاربر می‌تواند در صفحه اسپات حد کمتری برای خودش بگذارد، نه بیشتر.',
+              'A market order stops once it has moved the price this far. Each user can set a lower limit for themselves on the Spot page, never a higher one.',
+            )}
       </div>
       {!problem && lotU !== null && (lotU !== oldLot || tickU !== oldTick) && (
         <div className="text-[11px] text-amber-300">

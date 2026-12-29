@@ -13,7 +13,7 @@ import { getPool } from '../ledger/db.ts';
 import { postTransactionInClient, SYSTEM, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import { createAsset, createMarket } from '../spot/admin.ts';
-import { SpotError } from '../spot/engine.ts';
+import { MAX_IMPACT_BPS, MIN_IMPACT_BPS, SpotError } from '../spot/engine.ts';
 import { checkToken, codeFromSymbol, defaultCheckDeps, type CheckDeps, type CheckResult, type ListingMode } from './checks.ts';
 
 export const LISTING_QUOTE = 'USDT';
@@ -217,17 +217,18 @@ const NUM_SETTINGS = {
   poolSpreadBps: { col: 'pool_spread_bps', min: 0, max: 2000, int: true },
   poolMaxTradeBps: { col: 'pool_max_trade_bps', min: 0, max: 10000, int: true },
   poolDailyCapBps: { col: 'pool_daily_cap_bps', min: 0, max: 10000, int: true },
+  poolMaxImpactBps: { col: 'pool_max_impact_bps', min: MIN_IMPACT_BPS, max: MAX_IMPACT_BPS, int: true },
 } as const;
 
 export async function getListingSettings(db: pg.Pool | pg.PoolClient = getPool()) {
   const r = await db.query<{
     fee_asset: string; default_fee: string; max_pending_per_user: number; updated_by: string; updated_at: Date;
     min_dex_liquidity_usd: string; min_initial_deposit_usd: string; max_price_deviation_bps: number; max_tax_bps: number;
-    pool_spread_bps: number; pool_max_trade_bps: number; pool_daily_cap_bps: number; pool_guard_action: 'warn' | 'stop'; pool_jump_guard: boolean;
+    pool_spread_bps: number; pool_max_trade_bps: number; pool_daily_cap_bps: number; pool_max_impact_bps: number; pool_guard_action: 'warn' | 'stop'; pool_jump_guard: boolean;
   }>(
     `SELECT fee_asset, default_fee::text, max_pending_per_user, updated_by, updated_at,
             min_dex_liquidity_usd::text, min_initial_deposit_usd::text, max_price_deviation_bps, max_tax_bps,
-            pool_spread_bps, pool_max_trade_bps, pool_daily_cap_bps, pool_guard_action, pool_jump_guard
+            pool_spread_bps, pool_max_trade_bps, pool_daily_cap_bps, pool_max_impact_bps, pool_guard_action, pool_jump_guard
        FROM project_listing_settings WHERE id`,
   );
   const s = r.rows[0];
@@ -250,6 +251,8 @@ export async function getListingSettings(db: pg.Pool | pg.PoolClient = getPool()
     poolSpreadBps: s.pool_spread_bps,
     poolMaxTradeBps: s.pool_max_trade_bps,
     poolDailyCapBps: s.pool_daily_cap_bps,
+    /** price impact limit of market orders on a new project's market */
+    poolMaxImpactBps: s.pool_max_impact_bps,
     poolGuardAction: s.pool_guard_action,
     poolJumpGuard: s.pool_jump_guard,
     updatedBy: s.updated_by,
@@ -542,7 +545,7 @@ export async function approveListing(
 
     if (chain === 'BSC') await createBscAsset(c, { code, name: l.name, decimals: l.decimals, contract: l.token_address }, adminUid);
     else await createAsset({ code, name: l.name, decimals: l.decimals, contractAddress: l.token_address }, adminUid, c);
-    const market = await createMarket({ base: code, quote, ...params }, adminUid, c);
+    const market = await createMarket({ base: code, quote, ...params, maxImpactBps: (await getListingSettings(c)).poolMaxImpactBps }, adminUid, c);
     await createProjectPool(c, { listingId: l.public_id, ownerUid: l.applicant_uid, market: market.symbol, startQuote }, adminUid);
 
     const u = await c.query<ListingRow>(
