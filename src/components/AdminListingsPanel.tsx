@@ -484,6 +484,8 @@ interface PoolInfo {
   guardAction: 'warn' | 'stop';
   jumpGuard: boolean;
   spreadBps: number;
+  routeMarket?: string | null;
+  bridgeMarket?: string | null;
 }
 
 /** One project pool: its own guards (alert only or limit), the jump guard and its own minimum DEX liquidity. */
@@ -509,6 +511,16 @@ function PoolGuards({ market, fa, onChanged }: { market: string; fa: boolean; on
       .catch(() => {});
   }, [url]);
   if (!p?.exists || !p.ownerId) return null;
+  if (p.routeMarket) {
+    return (
+      <div className="border-t border-slate-800 pt-3 text-slate-400">
+        {L(
+          `این بازار استخر جدا ندارد: از استخر ${p.routeMarket} پروژه معامله می‌کند و از راه استخر ${p.bridgeMarket} صرافی تبدیل می‌شود (هر دو با هم یا هیچ‌کدام). محافظ‌های استخر ${p.routeMarket} اینجا هم اعمال می‌شود.`,
+          `This market has no pool of its own: it trades from the project's ${p.routeMarket} pool, converted through the exchange's ${p.bridgeMarket} pool (both together or neither). The ${p.routeMarket} pool's guards apply here too.`,
+        )}
+      </div>
+    );
+  }
   const save = async (patch: Record<string, unknown>) => {
     setBusy(true);
     setErr('');

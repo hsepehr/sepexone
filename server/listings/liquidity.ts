@@ -592,6 +592,22 @@ export async function addProjectMarket(
          manual_price = NULL, updated_by = EXCLUDED.updated_by, updated_at = now()`,
       [symbol, primary.account_id, actor],
     );
+    // a project with its own pool trades the new pair from that same pool: the pair routes through the exchange's
+    // pool of the new quote (e.g. KAFN/GRAM through GRAM/USDT), in one transaction
+    const bridge = `${quote}/${pm.quote_asset}`;
+    const can = await c.query(
+      `SELECT 1 FROM amm_pools p JOIN amm_pools b ON b.market = $3 AND b.route_market IS NULL
+        WHERE p.market = $1 AND p.owner_id = $2 AND p.route_market IS NULL`,
+      [primary.market, primary.account_id, bridge],
+    );
+    if (can.rowCount) {
+      await c.query(
+        `INSERT INTO amm_pools (market, enabled, base_reserve, quote_reserve, daily_sell_cap_quote, price_mode, updated_by,
+                                owner_id, auto_mode, route_market, bridge_market)
+         VALUES ($1, true, 1, 1, 0, 'curve', $2, $3, false, $4, $5) ON CONFLICT (market) DO NOTHING`,
+        [symbol, actor, primary.account_id, primary.market, bridge],
+      );
+    }
     await c.query('COMMIT');
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {});

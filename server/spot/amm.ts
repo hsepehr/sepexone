@@ -33,6 +33,10 @@ export interface Pool {
   guardAction: 'warn' | 'stop';
   /** a sudden price jump waits for confirmation before the pool trades at it */
   jumpGuard: boolean;
+  /** routed pool (a project's second pair): trades through this market's pool ... */
+  routeMarket?: string | null;
+  /** ... and converts the quote through this one (e.g. GRAM/USDT) */
+  bridgeMarket?: string | null;
 }
 
 export const ammOwnerId = (market: string) => `amm:${market}`;
@@ -116,11 +120,11 @@ export async function loadPool(db: pg.Pool | pg.PoolClient, market: string, forU
   const r = await db.query<{
     market: string; enabled: boolean; x: string; y: string; cap: string; price_mode: 'curve' | 'oracle'; spread_bps: number;
     owner_id: string | null; auto_mode: boolean; min_liq: string | null; max_trade_bps: number; daily_cap_bps: number;
-    guard_action: 'warn' | 'stop'; jump_guard: boolean;
+    guard_action: 'warn' | 'stop'; jump_guard: boolean; route_market: string | null; bridge_market: string | null;
   }>(
     `SELECT market, enabled, base_reserve::text AS x, quote_reserve::text AS y, daily_sell_cap_quote::text AS cap,
             price_mode, spread_bps, owner_id, auto_mode, min_dex_liquidity_usd::text AS min_liq, max_trade_bps, daily_cap_bps,
-            guard_action, jump_guard
+            guard_action, jump_guard, route_market, bridge_market
        FROM amm_pools WHERE market = $1 ${forUpdate ? 'FOR UPDATE' : ''}`,
     [market],
   );
@@ -141,7 +145,28 @@ export async function loadPool(db: pg.Pool | pg.PoolClient, market: string, forU
     dailyCapBps: row.daily_cap_bps ?? 0,
     guardAction: row.guard_action ?? 'stop',
     jumpGuard: row.jump_guard ?? true,
+    routeMarket: row.route_market ?? null,
+    bridgeMarket: row.bridge_market ?? null,
   };
+}
+
+/**
+ * Reserves a routed pool shows (order book depth, price): the project pool's curve with its quote side converted
+ * at the bridge pool's ratio. Base units stay; quote units become the routed market's quote (e.g. GRAM).
+ * bridge: base = the routed quote (GRAM), quote = the project pool's quote (USDT).
+ */
+export function routedReserves(primary: Pick<Pool, 'x' | 'y'>, bridge: Pick<Pool, 'x' | 'y'>): { x: bigint; y: bigint } {
+  const y = (primary.y * bridge.x) / bridge.y;
+  return { x: primary.x, y: y > 0n ? y : 1n };
+}
+
+/** loadPool for display: a routed pool comes back with routedReserves from its two pools, as a 'curve' pool. */
+export async function displayPool(db: pg.Pool | pg.PoolClient, market: string): Promise<Pool | null> {
+  const p = await loadPool(db, market);
+  if (!p?.routeMarket || !p.bridgeMarket) return p;
+  const [prim, bridge] = await Promise.all([loadPool(db, p.routeMarket), loadPool(db, p.bridgeMarket)]);
+  if (!prim?.enabled || !bridge?.enabled) return { ...p, enabled: false };
+  return { ...p, ...routedReserves(prim, bridge), priceMode: 'curve' };
 }
 
 /** Writes the new reserves after a pool fill (settings are protected by a trigger). */
@@ -253,7 +278,7 @@ export async function resyncOwnedPools(c: pg.PoolClient, ownerId: string): Promi
     `SELECT p.market, m.base_asset, m.quote_asset, b.decimals + m.price_decimals - q.decimals AS bd
        FROM amm_pools p JOIN markets m ON m.symbol = p.market
        JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset
-      WHERE p.owner_id = $1 ORDER BY p.market`,
+      WHERE p.owner_id = $1 AND p.route_market IS NULL ORDER BY p.market`,
     [ownerId],
   );
   for (const row of r.rows) {
