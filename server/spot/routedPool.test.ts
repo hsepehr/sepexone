@@ -9,8 +9,8 @@ import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount, type AccountRef } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import { createMarket, setPool } from './admin.ts';
-import { ammAccount, displayPool, loadPool, spotPrice } from './amm.ts';
-import { placeOrder, previewOrder, spotHealth, type PlaceOrderInput } from './engine.ts';
+import { ammAccount, loadPool, spotPrice } from './amm.ts';
+import { placeOrder, previewOrder, routedHousePools, setHousePriceProvider, shownPool, spotHealth, type PlaceOrderInput } from './engine.ts';
 import { setPoolAlertSink } from './poolAlerts.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -90,6 +90,7 @@ before(async () => {
 });
 after(async () => {
   setPoolAlertSink(null);
+  setHousePriceProvider(null);
   await db.end();
 });
 
@@ -187,7 +188,7 @@ describe('routed pool (second pair from the same project pool)', () => {
     assert.ok(BigInt(r.order.filled_base) > 4_800n * PAISA && BigInt(r.order.filled_base) < 4_900n * PAISA);
 
     // a limit buy below the routed price does not trade
-    const shown = await displayPool(db, M);
+    const shown = await shownPool(db, M);
     const price = spotPrice(shown!, 9); // PAISA/GRAM: 9 price decimals, tick 100
     const tick = (v: bigint) => v - (v % 100n);
     const low = await order(u, { side: 'buy', type: 'limit', tif: 'IOC', price: tick(price / 2n), baseQty: 100n * PAISA });
@@ -200,9 +201,38 @@ describe('routed pool (second pair from the same project pool)', () => {
 
   test('the shown price is the project price over the GRAM price', async () => {
     await reset();
-    const shown = await displayPool(db, M);
+    const shown = await shownPool(db, M);
     // 0.001 USDT / 0.7 USDT = 0.0014286 GRAM per PAISA (9 price decimals)
     const p = spotPrice(shown!, 9);
     assert.ok(p >= 1_428_000n && p <= 1_429_000n, `price ${p}`);
+  });
+
+  test('the shown price is the executed price, also when the GRAM pool follows a live price (stale stored reserves)', async () => {
+    await reset();
+    // GRAM/USDT follows the live price 0.6857; its stored reserves still say 0.729 (last trade long ago)
+    await setPool(BRIDGE, { priceMode: 'oracle', spreadBps: 40, baseReserve: '1000000', quoteReserve: '729000' }, ADMIN, db);
+    setHousePriceProvider(async (sym) => (sym === BRIDGE ? 685_700n : null));
+    try {
+      const r = (await routedHousePools(db, M))!;
+      const mid = Number(spotPrice(r.mid, 9)) / 1e9;
+      // 0.001 USDT / 0.6857 = 0.0014584 GRAM per PAISA (not 0.001 / 0.729 = 0.0013717)
+      assert.ok(Math.abs(mid - 0.001 / 0.6857) < 0.000001, `mid ${mid}`);
+      assert.equal(spotPrice((await shownPool(db, M))!, 9), spotPrice(r.mid, 9));
+      const ask = Number(spotPrice(r.ask, 9)) / 1e9;
+      const bid = Number(spotPrice(r.bid, 9)) / 1e9;
+      assert.ok(bid < mid && mid < ask);
+
+      const u = fresh();
+      await move(userAccount(u, 'GRAM'), 'GRAM', 10n * GRAM);
+      const buy = await order(u, { side: 'buy', type: 'market', baseQty: 10n * PAISA });
+      const paid = Number(buy.order.filled_quote) / 1e9 / 10;
+      assert.ok(Math.abs(paid - ask) / ask < 0.001, `bought at ${paid}, shown ask ${ask}`);
+      const sell = await order(u, { side: 'sell', type: 'market', baseQty: 5n * PAISA });
+      const got = Number(sell.order.filled_quote) / 1e9 / 5;
+      assert.ok(Math.abs(got - bid) / bid < 0.001, `sold at ${got}, shown bid ${bid}`);
+      await healthy();
+    } finally {
+      setHousePriceProvider(null);
+    }
   });
 });

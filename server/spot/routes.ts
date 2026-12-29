@@ -17,7 +17,7 @@ import {
   MIN_PRICE_UNITS,
   autoPrecision,
 } from './admin.ts';
-import { anchorPool, depth as ammDepth, displayPool, housePrice, spotPrice, type Pool } from './amm.ts';
+import { anchorPool, depth as ammDepth, housePrice, loadPool, spotPrice, type Pool } from './amm.ts';
 import { assetUsdPrice, chartFeed, INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
 import { cachedMarket, marketVersion, setBotOn } from './marketCache.ts';
 import { mmMoveFunds, mmOverview, mmStopAll, mmUpdate } from './marketMaker.ts';
@@ -40,6 +40,7 @@ import {
   type MarketRow,
   type OrderRow,
   type Side,
+  routedHousePools,
 } from './engine.ts';
 
 /** Per-user order rate limit (per instance): bursts of 20, refilling 5 per second. */
@@ -161,7 +162,7 @@ const marketList = () =>
     ]);
     setBotOn(!!bot.rowCount);
     const byS = new Map(tickers.map((t) => [t.symbol, t]));
-    return Promise.all(markets.map(async (m) => ({ m, t: byS.get(m.symbol) || null, p: await displayPool(getPool(), m.symbol) })));
+    return Promise.all(markets.map(async (m) => ({ m, t: byS.get(m.symbol) || null, p: await loadPool(getPool(), m.symbol) })));
   });
 const cachedTrades = (symbol: string, limit: number) => {
   const n = Math.max(1, Math.min(200, Math.floor(limit) || 50));
@@ -203,16 +204,22 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         list.map(async ({ m, t, p }) => {
           // one market's bad state must never take the whole list (and the Spot page) down
           try {
+            // a routed pair (KAFN/GRAM): priced from its two pools exactly as orders fill, no outside price of its own
+            const routed = p?.routeMarket ? await withTimeout(routedHousePools(getPool(), m.symbol), 6000) : null;
             const [live, stats, chart] = await Promise.all([
-              withTimeout(livePrice(m.symbol, getPool(), { display: true }), 4000),
+              p?.routeMarket ? null : withTimeout(livePrice(m.symbol, getPool(), { display: true }), 4000),
               withTimeout(stats24h(m.symbol), 4000),
               chartFeed(m.symbol).catch(() => null),
             ]);
-            const house = housePools(p, live, m.price_base_decimals);
-            const poolPrice = house && p?.priceMode !== 'oracle' ? spotPrice(house.ask, m.price_base_decimals).toString() : null;
+            const house = p?.routeMarket ? routed : housePools(p, live, m.price_base_decimals);
+            const poolPrice = routed
+              ? spotPrice(routed.mid, m.price_base_decimals).toString()
+              : house && p?.priceMode !== 'oracle'
+                ? spotPrice(house.ask, m.price_base_decimals).toString()
+                : null;
             return {
               ...marketView(m),
-              pool: !!p?.enabled,
+              pool: p?.routeMarket ? !!routed : !!p?.enabled,
               // someone to trade with: the house pool, or orders in the book. The Spot page lists every pair and warns on the others.
               tradable: !!p?.enabled || !!t?.bestBid || !!t?.bestAsk,
               priceMode: p?.enabled ? p.priceMode : null,
@@ -248,7 +255,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const nTrades = Number(req.query.trades) || 0;
       const [stored, trades] = await Promise.all([
         cachedMarket(`book:${symbol}:${n}`, async () => {
-          const [levels, market, pool] = await Promise.all([getOrderBook(symbol, n), getMarket(symbol), displayPool(getPool(), symbol)]);
+          const [levels, market, pool] = await Promise.all([getOrderBook(symbol, n), getMarket(symbol), loadPool(getPool(), symbol)]);
           return { levels, market, pool };
         }),
         nTrades > 0 ? cachedTrades(symbol, nTrades) : undefined,
@@ -257,8 +264,9 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const book = { ...stored.levels };
       const m = stored.market;
       const p = m ? stored.pool : null;
-      const live = m ? await withTimeout(livePrice(symbol, getPool(), { display: true }), 4000) : null;
-      const house = m ? housePools(p, live, m.price_base_decimals) : null;
+      const routed = m && p?.routeMarket ? await withTimeout(routedHousePools(getPool(), symbol), 6000) : null;
+      const live = m && !p?.routeMarket ? await withTimeout(livePrice(symbol, getPool(), { display: true }), 4000) : null;
+      const house = m ? (p?.routeMarket ? routed : housePools(p, live, m.price_base_decimals)) : null;
       let poolPrice: string | null = null;
       let houseBid: string | null = null;
       let houseAsk: string | null = null;
@@ -267,7 +275,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         const step = p!.priceMode === 'oracle' ? 20n : 50n;
         const db = ammDepth(house.bid, m.price_base_decimals, BigInt(m.price_tick), n, step);
         const da = ammDepth(house.ask, m.price_base_decimals, BigInt(m.price_tick), n, step);
-        const d = { mid: live?.price ?? db.mid, bids: db.bids, asks: da.asks };
+        const d = { mid: live?.price ?? (routed ? spotPrice(routed.mid, m.price_base_decimals) : db.mid), bids: db.bids, asks: da.asks };
         poolPrice = d.mid.toString();
         houseBid = db.mid.toString();
         houseAsk = da.mid.toString();

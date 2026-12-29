@@ -10,8 +10,8 @@ import pg from 'pg';
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import { createMarket, getPoolAdmin, setPool, updateMarket } from './admin.ts';
-import { ammAccount, displayPool, loadPool, spotPrice } from './amm.ts';
-import { getMarket, placeOrder, previewOrder, spotHealth, SpotError, type PlaceOrderInput } from './engine.ts';
+import { ammAccount, loadPool, spotPrice } from './amm.ts';
+import { getMarket, placeOrder, previewOrder, shownPool, spotHealth, SpotError, type PlaceOrderInput } from './engine.ts';
 import { setPoolAlertSink } from './poolAlerts.ts';
 import type { AccountRef } from '../ledger/ledger.ts';
 
@@ -44,7 +44,7 @@ const order = (uid: string, market: string, o: Omit<PlaceOrderInput, 'owner' | '
   placeOrder({ market, ...o, owner: { type: 'user', id: uid } }, db);
 const rejects = (p: Promise<unknown>, status: number, re: RegExp) =>
   assert.rejects(p, (e: unknown) => e instanceof SpotError && e.status === status && re.test(e.message));
-const price = async (m: string) => Number(spotPrice((await displayPool(db, m))!, 9));
+const price = async (m: string) => Number(spotPrice((await shownPool(db, m))!, 9));
 /** how far the price moved, in % */
 const moved = async (m: string, before: number) => Math.abs((await price(m)) / before - 1) * 100;
 

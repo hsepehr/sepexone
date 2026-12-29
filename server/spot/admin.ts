@@ -9,9 +9,9 @@ import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
-import { ammAccount, displayPool, inventory, loadPool, spotPrice } from './amm.ts';
+import { ammAccount, inventory, loadPool, spotPrice } from './amm.ts';
 import { invalidateFeedConfigs, livePrice, resetMarketPrice, type FeedSource } from './oracle.ts';
-import { cancelAllInMarket, getMarket, MAX_IMPACT_BPS, MIN_IMPACT_BPS, SpotError } from './engine.ts';
+import { cancelAllInMarket, getMarket, MAX_IMPACT_BPS, MIN_IMPACT_BPS, shownPool, SpotError } from './engine.ts';
 
 const CODE_RE = /^[A-Z0-9]{2,16}$/;
 
@@ -578,7 +578,7 @@ async function marketAssets(db: pg.Pool | pg.PoolClient, symbol: string) {
 export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
   const a = await marketAssets(pool, symbol);
   // a routed pair shows the price it really trades at (its own reserves are placeholders)
-  const p = await displayPool(pool, symbol);
+  const p = await shownPool(pool, symbol);
   const inv = await inventory(pool, symbol, a.base, a.quote, p?.ownerId);
   const feed = await pool.query<{ source: string; manual_price: string | null; max_jump_bps: number }>(
     'SELECT source, manual_price::text, max_jump_bps FROM market_price_feeds WHERE market = $1',
