@@ -421,3 +421,20 @@ describe('two paths, two networks, admin numbers', () => {
     await rejects(updateListingSettings({ minDexLiquidityUsd: -1 }, 'admin1', pool), 400);
   });
 });
+
+describe('a token with the symbol of a listed one', () => {
+  test('passes with a symbol_taken note; approval needs another code and leaves the listed token alone', async () => {
+    // PAISA is listed by the migrations
+    const t = world.addToken({ symbol: 'PAISA', liquidityUsd: 300 });
+    const c = await checkToken({ tokenAddress: t.token }, pool, world.deps());
+    assert.equal(c.ok, true);
+    assert.ok(c.warnings.includes('symbol_taken'));
+    const before = await pool.query(`SELECT contract_address FROM assets WHERE code = 'PAISA'`);
+    const l = await submitListing('dup', { tokenAddress: t.token, ...links }, world.deps(), pool);
+    await rejects(approveListing(l.public_id, {}, 'admin1', pool, async () => 1), 409, /already used/);
+    const out = await approveListing(l.public_id, { code: 'PAISAT' }, 'admin1', pool, async () => 1);
+    assert.equal(out.market, 'PAISAT/USDT');
+    const after = await pool.query(`SELECT contract_address FROM assets WHERE code = 'PAISA'`);
+    assert.deepEqual(after.rows, before.rows);
+  });
+});

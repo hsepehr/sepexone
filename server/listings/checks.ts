@@ -47,7 +47,8 @@ export type WarningCode =
   | 'not_open_source'
   | 'proxy_contract'
   | 'owner_can_change_balance'
-  | 'security_unavailable';
+  | 'security_unavailable'
+  | 'symbol_taken';
 
 export type ListingChain = 'TON' | 'BSC';
 export type ListingMode = 'dex' | 'sepex';
@@ -544,6 +545,12 @@ export async function checkToken(
     if (listed.rowCount) blockers.push('already_listed');
   }
 
+  // another token already uses this symbol as its code: the admin must give this one another code at approval
+  const code = codeFromSymbol(token.symbol);
+  if (code) {
+    const taken = await db.query('SELECT 1 FROM assets WHERE code = $1 AND delisted_at IS NULL', [code]);
+    if (taken.rowCount) warnings.push('symbol_taken');
+  }
   const open = await db.query(`SELECT 1 FROM project_listings WHERE token_raw = $1 AND status IN ('pending', 'approved')`, [token.raw]);
   if (open.rowCount) blockers.push('already_applied');
 
