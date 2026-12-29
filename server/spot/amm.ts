@@ -151,13 +151,17 @@ export async function loadPool(db: pg.Pool | pg.PoolClient, market: string, forU
 }
 
 /**
- * Reserves a routed pool shows (order book depth, price): the project pool's curve with its quote side converted
- * at the bridge pool's ratio. Base units stay; quote units become the routed market's quote (e.g. GRAM).
+ * Reserves of a routed pool (price, order book depth, price limits). Two x*y=k pools in a row are exactly one
+ * x*y=k pool: selling b gives u = y1*b/(x1+b) and then g = x2*u/(y2+u), which is Y*b/(X+b) with the X and Y
+ * below. So a price limit counts how far BOTH pools move, not only the project's. Quote units are the routed
+ * market's quote (e.g. GRAM).
  * bridge: base = the routed quote (GRAM), quote = the project pool's quote (USDT).
  */
 export function routedReserves(primary: Pick<Pool, 'x' | 'y'>, bridge: Pick<Pool, 'x' | 'y'>): { x: bigint; y: bigint } {
-  const y = (primary.y * bridge.x) / bridge.y;
-  return { x: primary.x, y: y > 0n ? y : 1n };
+  const sum = primary.y + bridge.y;
+  const x = (primary.x * bridge.y) / sum;
+  const y = (primary.y * bridge.x) / sum;
+  return { x: x > 0n ? x : 1n, y: y > 0n ? y : 1n };
 }
 
 /** loadPool for display: a routed pool comes back with routedReserves from its two pools, as a 'curve' pool. */

@@ -11,7 +11,7 @@ import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/l
 import { parseAmount } from '../payments/withdrawals.ts';
 import { ammAccount, inventory, loadPool, spotPrice } from './amm.ts';
 import { invalidateFeedConfigs, livePrice, resetMarketPrice, type FeedSource } from './oracle.ts';
-import { cancelAllInMarket, SpotError } from './engine.ts';
+import { cancelAllInMarket, getMarket, MAX_IMPACT_BPS, MIN_IMPACT_BPS, SpotError } from './engine.ts';
 
 const CODE_RE = /^[A-Z0-9]{2,16}$/;
 
@@ -26,6 +26,14 @@ function units(value: unknown, decimals: number, field: string): bigint {
 function bps(value: unknown, field: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 0 || n > 1000) throw new SpotError(400, `${field} must be 0-1000 bps`);
+  return n;
+}
+
+function impactBps(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < MIN_IMPACT_BPS || n > MAX_IMPACT_BPS) {
+    throw new SpotError(400, `The price impact limit must be from ${MIN_IMPACT_BPS / 100}% to ${MAX_IMPACT_BPS / 100}%`);
+  }
   return n;
 }
 
@@ -277,6 +285,8 @@ export interface NewMarketInput {
   minNotional?: string;
   makerFeeBps?: number;
   takerFeeBps?: number;
+  /** price impact limit of market orders (default 1000 = 10%) */
+  maxImpactBps?: number;
   maxOpenOrders?: number;
   displayOrder?: number;
 }
@@ -313,12 +323,12 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
     await pool.query(
       `INSERT INTO markets (symbol, base_asset, quote_asset, price_tick, min_order_base, qty_step, max_order_base,
                             min_notional, maker_fee_bps, taker_fee_bps, max_open_orders, display_order, status, updated_by,
-                            price_decimals)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'halted', $13, $14)`,
+                            price_decimals, max_impact_bps)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'halted', $13, $14, $15)`,
       [
         `${base}/${quote}`, base, quote, tick.toString(), minOrder.toString(), step.toString(), maxOrder.toString(),
         minNotional.toString(), bps(input.makerFeeBps ?? 10, 'makerFeeBps'), bps(input.takerFeeBps ?? 20, 'takerFeeBps'),
-        maxOpen, Number(input.displayOrder ?? 100) | 0, adminUid, pd,
+        maxOpen, Number(input.displayOrder ?? 100) | 0, adminUid, pd, impactBps(input.maxImpactBps ?? 1000),
       ],
     );
   } catch (err) {
@@ -329,7 +339,7 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
 }
 
 /**
- * patch keys: status ('active' | 'cancel_only' | 'halted'), makerFeeBps, takerFeeBps, minOrder, maxOrder,
+ * patch keys: status ('active' | 'cancel_only' | 'halted'), makerFeeBps, takerFeeBps, maxImpactBps, minOrder, maxOrder,
  * minNotional, maxOpenOrders, displayOrder, priceTick (finer any time; coarser only without open orders),
  * priceDecimals (raise only, market halted; see rescaleMarketPrices), qtyStep (lot size: finer any time;
  * otherwise only while the market is halted, because resting orders were validated against it). Halting cancels every resting order and unlocks funds.
@@ -457,6 +467,11 @@ export async function updateMarket(symbol: string, patch: Record<string, unknown
   }
   if (patch.makerFeeBps !== undefined) add('maker_fee_bps', bps(patch.makerFeeBps, 'makerFeeBps'));
   if (patch.takerFeeBps !== undefined) add('taker_fee_bps', bps(patch.takerFeeBps, 'takerFeeBps'));
+  if (patch.maxImpactBps !== undefined) {
+    const from = (await getMarket(symbol, pool))?.impact_market;
+    if (from) throw new SpotError(409, `${symbol} uses the price impact limit of ${from}: set it there`);
+    add('max_impact_bps', impactBps(patch.maxImpactBps));
+  }
   if (patch.minOrder !== undefined) {
     const v = units(patch.minOrder, bd, 'minOrder');
     if (v <= 0n || v % step !== 0n) throw new SpotError(400, 'Minimum order must be a positive multiple of the lot size');
@@ -597,6 +612,8 @@ export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
     dailyCapBps: p?.dailyCapBps ?? 0,
     guardAction: p?.guardAction ?? 'stop',
     jumpGuard: p?.jumpGuard ?? true,
+    /** price impact limit of market orders here (a market setting) */
+    maxImpactBps: (await getMarket(symbol, pool))?.max_impact_bps ?? 1000,
     /** a project's second pair: trades from this market's pool, converting through the bridge pool */
     routeMarket: p?.routeMarket ?? null,
     bridgeMarket: p?.bridgeMarket ?? null,

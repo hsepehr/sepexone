@@ -53,6 +53,7 @@ interface Settings {
   poolSpreadBps?: number;
   poolMaxTradeBps?: number;
   poolDailyCapBps?: number;
+  poolMaxImpactBps?: number;
   poolGuardAction?: 'warn' | 'stop';
   poolJumpGuard?: boolean;
 }
@@ -379,6 +380,7 @@ function ProjectRules({ settings, fa, onSaved }: { settings: Settings; fa: boole
     poolSpreadBps: String(settings.poolSpreadBps ?? ''),
     poolMaxTradeBps: String(settings.poolMaxTradeBps ?? ''),
     poolDailyCapBps: String(settings.poolDailyCapBps ?? ''),
+    poolMaxImpactBps: String(settings.poolMaxImpactBps ?? ''),
   });
   const [d, setD] = useState(init);
   const [guard, setGuard] = useState<'warn' | 'stop'>(settings.poolGuardAction ?? 'warn');
@@ -442,6 +444,8 @@ function ProjectRules({ settings, fa, onSaved }: { settings: Settings; fa: boole
           L('۰ یعنی خاموش.', '0 = off.'), 'bps')}
         {field('poolDailyCapBps', L('سقف پرداخت روزانه به فروشنده‌ها (از موجودی استخر)', 'Daily payout cap to sellers (of the pool inventory)'),
           L('۰ یعنی خاموش.', '0 = off.'), 'bps')}
+        {field('poolMaxImpactBps', L('حداکثر تغییر قیمت در یک سفارش بازار', 'Max price impact of a market order'),
+          L('کاربر می‌تواند حد کمتری برای خودش بگذارد، نه بیشتر.', 'A user can set a lower limit for themselves, never a higher one.'), 'bps')}
         <div className="text-xs text-slate-300 space-y-2">
           <div>
             <span className="block mb-1">{L('وقتی یک محافظ می‌رسد', 'When a guard is reached')}</span>
@@ -484,6 +488,7 @@ interface PoolInfo {
   guardAction: 'warn' | 'stop';
   jumpGuard: boolean;
   spreadBps: number;
+  maxImpactBps: number;
   routeMarket?: string | null;
   bridgeMarket?: string | null;
 }
@@ -491,7 +496,7 @@ interface PoolInfo {
 /** One project pool: its own guards (alert only or limit), the jump guard and its own minimum DEX liquidity. */
 function PoolGuards({ market, fa, onChanged }: { market: string; fa: boolean; onChanged: (msg: string) => void }) {
   const [p, setP] = useState<PoolInfo | null>(null);
-  const [draft, setDraft] = useState({ minLiq: '', maxTrade: '', dailyCap: '', spread: '' });
+  const [draft, setDraft] = useState({ minLiq: '', maxTrade: '', dailyCap: '', spread: '', impact: '' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const url = `/api/admin/spot/pool?symbol=${encodeURIComponent(market)}`;
@@ -506,6 +511,7 @@ function PoolGuards({ market, fa, onChanged }: { market: string; fa: boolean; on
           maxTrade: String(r.data.maxTradeBps),
           dailyCap: String(r.data.dailyCapBps),
           spread: String(r.data.spreadBps),
+          impact: String(r.data.maxImpactBps),
         });
       })
       .catch(() => {});
@@ -515,8 +521,8 @@ function PoolGuards({ market, fa, onChanged }: { market: string; fa: boolean; on
     return (
       <div className="border-t border-slate-800 pt-3 text-slate-400">
         {L(
-          `این بازار استخر جدا ندارد: از استخر ${p.routeMarket} پروژه معامله می‌کند و از راه استخر ${p.bridgeMarket} صرافی تبدیل می‌شود (هر دو با هم یا هیچ‌کدام). محافظ‌های استخر ${p.routeMarket} اینجا هم اعمال می‌شود.`,
-          `This market has no pool of its own: it trades from the project's ${p.routeMarket} pool, converted through the exchange's ${p.bridgeMarket} pool (both together or neither). The ${p.routeMarket} pool's guards apply here too.`,
+          `این بازار استخر جدا ندارد: از استخر ${p.routeMarket} پروژه معامله می‌کند و از راه استخر ${p.bridgeMarket} صرافی تبدیل می‌شود (هر دو با هم یا هیچ‌کدام). محافظ‌ها و حد تغییر قیمت ${p.routeMarket} اینجا هم اعمال می‌شود.`,
+          `This market has no pool of its own: it trades from the project's ${p.routeMarket} pool, converted through the exchange's ${p.bridgeMarket} pool (both together or neither). The guards and the price impact limit of ${p.routeMarket} apply here too.`,
         )}
       </div>
     );
@@ -535,7 +541,7 @@ function PoolGuards({ market, fa, onChanged }: { market: string; fa: boolean; on
   return (
     <div className="space-y-2 border-t border-slate-800 pt-3">
       <div className="font-semibold text-slate-200">{L('استخر پروژه و محافظ‌ها', 'Project pool and guards')}</div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         <label>
           <span className="block mb-1 text-slate-400">{L('حداقل نقدینگی DEX ($، خالی = پیش‌فرض)', 'Min DEX liquidity ($, empty = default)')}</span>
           <input className={`${input} font-mono-num`} dir="ltr" value={draft.minLiq} onChange={(e) => setDraft({ ...draft, minLiq: e.target.value.replace(/[^0-9.]/g, '') })} />
@@ -551,6 +557,10 @@ function PoolGuards({ market, fa, onChanged }: { market: string; fa: boolean; on
         <label>
           <span className="block mb-1 text-slate-400">{L('اسپرد (bps)', 'Spread (bps)')}</span>
           <input className={`${input} font-mono-num`} dir="ltr" value={draft.spread} onChange={(e) => setDraft({ ...draft, spread: e.target.value.replace(/\D/g, '') })} />
+        </label>
+        <label>
+          <span className="block mb-1 text-slate-400">{L('حداکثر تغییر قیمت (bps، ۱۰۰ = ۱٪)', 'Max price impact (bps, 100 = 1%)')}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={draft.impact} onChange={(e) => setDraft({ ...draft, impact: e.target.value.replace(/\D/g, '') })} />
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-3">
@@ -575,6 +585,7 @@ function PoolGuards({ market, fa, onChanged }: { market: string; fa: boolean; on
               maxTradeBps: Number(draft.maxTrade || 0),
               dailyCapBps: Number(draft.dailyCap || 0),
               spreadBps: Number(draft.spread || 0),
+              ...(draft.impact ? { maxImpactBps: Number(draft.impact) } : {}),
             })
           }
           className={`${btn} bg-slate-700 hover:bg-slate-600`}

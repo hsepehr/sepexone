@@ -6,6 +6,7 @@ import { useAutoRefresh, useIdle } from '../lib/autoRefresh';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
 import type { ChartFeed } from './spot/chartData';
 import { OrderBook } from './spot/OrderBook';
+import { ImpactLimit, pctText, useImpactLimit } from './spot/ImpactLimit';
 import { OrderDetailSheet, orderStatus } from './spot/OrderDetailSheet';
 import { OrderField, OrderFieldGroup, OrderTypeSelect, PercentSlider } from './spot/OrderFields';
 import { TradingViewChart } from './spot/TradingViewChart';
@@ -38,6 +39,8 @@ export interface Market {
   minNotional: string;
   makerFeeBps: number;
   takerFeeBps: number;
+  /** the furthest a market order may move the price here (admin setting) */
+  maxImpactBps?: number;
   status: string;
   /** live market price, else the virtual pool's price, else last trade / best price */
   price: string | null;
@@ -60,6 +63,7 @@ interface Preview {
   priceBefore: string | null;
   poolPriceAfter: string | null;
   impactBps: number | null;
+  maxImpactBps?: number | null;
   complete: boolean;
   stopReason: string | null;
 }
@@ -190,7 +194,8 @@ export function SpotView() {
   const [quoteIn, setQuoteIn] = useState('');
   /** which field the user typed last; the other one is worked out from the price */
   const [anchor, setAnchor] = useState<'base' | 'quote'>('base');
-  const [preview, setPreview] = useState<{ data: Preview | null; error: string } | null>(null);
+  const [preview, setPreview] = useState<{ key: string; data: Preview | null; error: string } | null>(null);
+  const [ownImpact, setOwnImpact] = useImpactLimit();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -316,10 +321,17 @@ export function SpotView() {
   const total = m && refPrice && qtyUnits !== null ? (refPrice * qtyUnits) / 10n ** BigInt(pbdOf(m)) : null;
   /** what each field shows: the one typed as is, the other worked out */
   const qtyShown = anchor === 'base' ? qty : m && baseFromQuote !== null && quoteIn ? toInput(baseFromQuote, m.baseDecimals) : '';
-  const quoteShown = anchor === 'quote' ? quoteIn : m && total !== null && qty ? toInput(total, m.quoteDecimals) : '';
   /** a market buy typed in quote is sent as the exact amount to spend */
   const sendQuote = type === 'market' && side === 'buy' && anchor === 'quote';
   const qtyParam = m && qtyUnits !== null && qtyUnits > 0n ? toInput(qtyUnits, m.baseDecimals) : '';
+  /** the order the estimate below is for; an estimate of an earlier one is not used for the Total */
+  const previewKey = `${symbol}|${side}|${type}|${sendQuote ? `q${quoteIn.trim()}` : qtyParam}|${ownImpact ?? ''}`;
+  const estimate = preview?.key === previewKey ? preview.data : null;
+  const maxImpact = m?.maxImpactBps ?? 1000;
+  const impactLimit = ownImpact === null ? maxImpact : Math.min(ownImpact, maxImpact);
+  /** a market order's Total is what would really trade, not the amount times the price before the order */
+  const totalShown = type === 'market' && estimate && BigInt(estimate.base) > 0n ? BigInt(estimate.quote) : total;
+  const quoteShown = anchor === 'quote' ? quoteIn : m && totalShown !== null && qty ? toInput(totalShown, m.quoteDecimals) : '';
   const onBase = (v: string) => {
     setAnchor('base');
     setQty(v);
@@ -329,9 +341,12 @@ export function SpotView() {
     setQuoteIn(v);
   };
 
+  /** for an older order: the limit may have been another one then, so no number */
+  const pastReasonText = (r: string | null) =>
+    r === 'band' ? L('قیمت به حد تغییر قیمت رسید؛ باقی لغو شد', 'The price impact limit was reached; the rest was cancelled') : reasonText(r);
   const reasonText = (r: string | null) =>
     r === 'band'
-      ? L('قیمت بیش از ۱۰٪ حرکت می‌کرد؛ باقی لغو شد', 'Price would move more than 10%; the rest was cancelled')
+      ? L('قیمت بیش از {0}٪ حرکت می‌کرد؛ باقی لغو شد', 'Price would move more than {0}%; the rest was cancelled', pctText(impactLimit))
       : r === 'pool_empty'
         ? L('استخر هنوز موجودی کافی برای این معامله ندارد', 'The pool does not hold enough tokens for this trade yet')
         : r === 'pool_limit'
@@ -353,16 +368,17 @@ export function SpotView() {
       const q = new URLSearchParams({ symbol: m.symbol, side, type });
       q.set(sendQuote ? 'quoteAmount' : 'quantity', amt);
       if (type === 'limit') q.set('price', price.trim());
+      else if (ownImpact !== null) q.set('maxImpactBps', String(ownImpact));
       try {
         const r = await fetch(`/api/spot/preview?${q}`);
         const d = await r.json();
-        setPreview(r.ok ? { data: d.preview, error: '' } : { data: null, error: d.error || 'error' });
+        setPreview(r.ok ? { key: previewKey, data: d.preview, error: '' } : { key: previewKey, data: null, error: d.error || 'error' });
       } catch {
         setPreview(null);
       }
     }, 350);
     return () => clearTimeout(id);
-  }, [m?.symbol, side, type, qtyParam, quoteIn, sendQuote, price, livePrice]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m?.symbol, side, type, qtyParam, quoteIn, sendQuote, price, livePrice, ownImpact, maxImpact]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setPercent = (pct: number) => {
     if (!m) return;
@@ -394,6 +410,7 @@ export function SpotView() {
     try {
       const body: Record<string, string> = { symbol: m.symbol, side, type, clientOrderId: crypto.randomUUID().replace(/-/g, '') };
       if (type === 'limit') body.price = price.trim();
+      else if (ownImpact !== null) body.maxImpactBps = String(ownImpact);
       if (sendQuote) {
         if (!quoteIn.trim()) throw new Error(L('مقدار را وارد کنید', 'Enter an amount'));
         body.quoteAmount = quoteIn.trim();
@@ -611,6 +628,8 @@ export function SpotView() {
         </div>
       </div>
 
+      {m && type === 'market' && <ImpactLimit own={ownImpact} max={maxImpact} symbol={m.symbol} onChange={setOwnImpact} />}
+
       <div className="space-y-1 text-xs text-slate-400" dir="ltr">
         {m && preview?.data && BigInt(preview.data.base) > 0n && (
           <div className="space-y-1 rounded-lg bg-slate-900/70 p-2 text-slate-300">
@@ -640,9 +659,21 @@ export function SpotView() {
               </span>
             </div>
             {!preview.data.complete && type === 'market' && (
-              <div className="text-amber-400">{L('فقط بخشی انجام می‌شود', 'Only part would fill')}: {reasonText(preview.data.stopReason)}</div>
+              <div data-partial dir={textDir()} className="text-amber-400">
+                {L(
+                  'فقط {0} از {1} انجام می‌شود',
+                  'Only {0} of {1} would fill',
+                  ...(sendQuote
+                    ? [formatUnits(preview.data.quote, m.quoteDecimals, 4), `${formatUnits(quoteUnitsIn ?? 0n, m.quoteDecimals, 4)} ${m.quote}`]
+                    : [fq(preview.data.base), `${formatUnits(qtyUnits ?? 0n, m.baseDecimals, qtyDp)} ${m.base}`]),
+                )}
+                . {reasonText(preview.data.stopReason)}
+              </div>
             )}
           </div>
+        )}
+        {preview?.data && preview.data.base === '0' && type === 'market' && m?.tradable !== false && (
+          <div dir={textDir()} className="text-amber-400">{reasonText(preview.data.stopReason)}</div>
         )}
         {m?.tradable === false && (
           <div data-no-liquidity dir={textDir()} className="rounded-lg bg-amber-500/10 p-2 text-amber-300">
@@ -817,7 +848,7 @@ export function SpotView() {
         </div>
       )}
       {detail && detailMarket && (
-        <OrderDetailSheet order={detail} market={detailMarket} reasonText={reasonText} onClose={closeDetail} />
+        <OrderDetailSheet order={detail} market={detailMarket} reasonText={pastReasonText} onClose={closeDetail} />
       )}
     </div>
   );
