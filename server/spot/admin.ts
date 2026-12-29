@@ -597,6 +597,9 @@ export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
     dailyCapBps: p?.dailyCapBps ?? 0,
     guardAction: p?.guardAction ?? 'stop',
     jumpGuard: p?.jumpGuard ?? true,
+    /** a project's second pair: trades from this market's pool, converting through the bridge pool */
+    routeMarket: p?.routeMarket ?? null,
+    bridgeMarket: p?.bridgeMarket ?? null,
     feed: {
       source: (feed.rows[0]?.source ?? 'auto') as FeedSource,
       manualPrice: feed.rows[0]?.manual_price ?? null,

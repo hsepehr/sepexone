@@ -17,7 +17,7 @@ import {
   MIN_PRICE_UNITS,
   autoPrecision,
 } from './admin.ts';
-import { anchorPool, depth as ammDepth, housePrice, loadPool, spotPrice, type Pool } from './amm.ts';
+import { anchorPool, depth as ammDepth, displayPool, housePrice, spotPrice, type Pool } from './amm.ts';
 import { assetUsdPrice, chartFeed, INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
 import { cachedMarket, marketVersion, setBotOn } from './marketCache.ts';
 import { mmMoveFunds, mmOverview, mmStopAll, mmUpdate } from './marketMaker.ts';
@@ -155,7 +155,7 @@ const marketList = () =>
     ]);
     setBotOn(!!bot.rowCount);
     const byS = new Map(tickers.map((t) => [t.symbol, t]));
-    return Promise.all(markets.map(async (m) => ({ m, t: byS.get(m.symbol) || null, p: await loadPool(getPool(), m.symbol) })));
+    return Promise.all(markets.map(async (m) => ({ m, t: byS.get(m.symbol) || null, p: await displayPool(getPool(), m.symbol) })));
   });
 const cachedTrades = (symbol: string, limit: number) => {
   const n = Math.max(1, Math.min(200, Math.floor(limit) || 50));
@@ -242,7 +242,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const nTrades = Number(req.query.trades) || 0;
       const [stored, trades] = await Promise.all([
         cachedMarket(`book:${symbol}:${n}`, async () => {
-          const [levels, market, pool] = await Promise.all([getOrderBook(symbol, n), getMarket(symbol), loadPool(getPool(), symbol)]);
+          const [levels, market, pool] = await Promise.all([getOrderBook(symbol, n), getMarket(symbol), displayPool(getPool(), symbol)]);
           return { levels, market, pool };
         }),
         nTrades > 0 ? cachedTrades(symbol, nTrades) : undefined,

@@ -324,6 +324,10 @@ describe('project liquidity', () => {
     await rejects(addProjectMarket(OWNER, listingId, { quote: 'BTC' }, `user:${OWNER}`, pool, usd), 400);
     await rejects(addProjectMarket('someone-else', listingId, { quote: 'GRAM' }, 'user:x', pool, usd), 404);
     await rejects(addProjectMarket(OWNER, listingId, { quote: 'USDT' }, `user:${OWNER}`, pool, usd), 409, /already/);
+    // the exchange's GRAM/USDT pool (live it exists; the new pair routes through it)
+    await pool.query(
+      `INSERT INTO amm_pools (market, enabled, base_reserve, quote_reserve, daily_sell_cap_quote, updated_by) VALUES ('GRAM/USDT', false, 1, 1, 0, 'test')`,
+    );
     const v = await addProjectMarket(OWNER, listingId, { quote: 'GRAM' }, `user:${OWNER}`, pool, usd);
     assert.equal(v?.market, G);
     assert.equal(v?.primary, false);
@@ -333,6 +337,9 @@ describe('project liquidity', () => {
     );
     // the default view is still the primary market
     assert.equal((await liquidityView(listingId, pool))?.market, M);
+    // a project with its own pool: the new pair trades from that pool through the exchange's GRAM/USDT pool
+    const routed = await pool.query(`SELECT owner_id, route_market, bridge_market FROM amm_pools WHERE market = $1`, [G]);
+    assert.deepEqual(routed.rows[0], { owner_id: accountId, route_market: M, bridge_market: 'GRAM/USDT' });
 
     // GRAM goes into the same account, recorded against the GRAM market; USDT is not a GRAM-market asset
     await credit(OWNER, 'GRAM', 20n * ANTS);
