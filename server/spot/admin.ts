@@ -9,7 +9,7 @@ import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
 import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
-import { ammAccount, inventory, loadPool, spotPrice } from './amm.ts';
+import { ammAccount, displayPool, inventory, loadPool, spotPrice } from './amm.ts';
 import { invalidateFeedConfigs, livePrice, resetMarketPrice, type FeedSource } from './oracle.ts';
 import { cancelAllInMarket, getMarket, MAX_IMPACT_BPS, MIN_IMPACT_BPS, SpotError } from './engine.ts';
 
@@ -348,9 +348,11 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
  * A project pool opens only once the project account holds the admin's minimum deposit (min_initial_deposit_usd,
  * 0 = none) on BOTH sides, valued at the pool price. Other markets are not affected.
  */
-async function requireProjectDeposit(symbol: string, pool: pg.Pool) {
+async function requireProjectDeposit(symbol: string, pool: pg.Pool): Promise<void> {
   const p = await loadPool(pool, symbol);
   if (!p?.ownerId) return;
+  // a second pair (KAFN/GRAM) holds nothing itself: it trades from the main pool, which needs the deposit
+  if (p.routeMarket) return requireProjectDeposit(p.routeMarket, pool);
   const r = await pool.query<{ min: string }>('SELECT min_initial_deposit_usd::text AS min FROM project_listing_settings WHERE id');
   const min = Number(r.rows[0]?.min ?? 0);
   if (!(min > 0)) return;
@@ -575,7 +577,8 @@ async function marketAssets(db: pg.Pool | pg.PoolClient, symbol: string) {
 
 export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
   const a = await marketAssets(pool, symbol);
-  const p = await loadPool(pool, symbol);
+  // a routed pair shows the price it really trades at (its own reserves are placeholders)
+  const p = await displayPool(pool, symbol);
   const inv = await inventory(pool, symbol, a.base, a.quote, p?.ownerId);
   const feed = await pool.query<{ source: string; manual_price: string | null; max_jump_bps: number }>(
     'SELECT source, manual_price::text, max_jump_bps FROM market_price_feeds WHERE market = $1',
@@ -708,6 +711,9 @@ export async function setPool(
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock(727274100, hashtext($1))', [symbol]);
     const cur = await loadPool(c, symbol, true);
+    if (cur?.routeMarket && Object.keys(patch).some((k) => k !== 'enabled')) {
+      throw new SpotError(409, `${symbol} trades from the ${cur.routeMarket} pool: change that pool instead (here only on/off)`);
+    }
     const x = patch.baseReserve !== undefined ? units(patch.baseReserve, a.bd, 'baseReserve') : cur?.x;
     const y = patch.quoteReserve !== undefined ? units(patch.quoteReserve, a.qd, 'quoteReserve') : cur?.y;
     if (!x || !y || x <= 0n || y <= 0n) throw new SpotError(400, 'Both reserves must be positive');
