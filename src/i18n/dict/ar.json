@@ -1226,5 +1226,11 @@
  "Swap on EVM networks": "المبادلة على شبكات EVM",
  "Swap between two networks": "المبادلة بين شبكتين",
  "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "سجّل الدخول قبل المبادلة لتكسب النقاط. تُفحص كل مبادلة على البلوكشين، ويجب أن تكون رسومها برمز له سعر موثوق.",
- "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "مبادلات قيد الفحص على البلوكشين: {0}. تُضاف نقاطها بعد تأكيدها."
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "مبادلات قيد الفحص على البلوكشين: {0}. تُضاف نقاطها بعد تأكيدها.",
+ "Futures points": "نقاط العقود الآجلة",
+ "This week": "هذا الأسبوع",
+ "Rank": "الترتيب",
+ "Trade futures": "تداول العقود الآجلة",
+ "Connect your futures wallet": "اربط محفظة العقود الآجلة",
+ "Orderly, the futures provider, gives these points by its own rules. They are separate from Sepex points and do not count in the ranking on this page.": "تمنح Orderly، مزوّد العقود الآجلة، هذه النقاط وفق قواعدها. وهي منفصلة عن نقاط Sepex ولا تُحسب في الترتيب في هذه الصفحة."
 }

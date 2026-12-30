@@ -10,6 +10,7 @@ import { sendOldSwaps } from '../../lib/swapPoints';
 import type { NavSection } from '../../types/exchange';
 import { Notice, PrimaryButton } from '../portfolio/Sheet';
 import { card, inner } from '../staking/PoolStaking';
+import { FuturesPointsCard } from './FuturesPointsCard';
 import { RewardTasks, written, type ClaimState, type CustomTask } from './RewardTasks';
 
 interface Shared {
@@ -366,6 +367,8 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
               )}
             </div>
           </section>
+
+          <FuturesPointsCard onTrade={() => onNavigate('futures')} />
 
           <section className={card}>
             <h2 className="flex items-center gap-2 px-3 pb-2 pt-2 text-base font-semibold text-white">

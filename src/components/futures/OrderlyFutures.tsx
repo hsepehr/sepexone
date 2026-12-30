@@ -7,6 +7,7 @@ import { useMediaQuery } from '@orderly.network/hooks';
 import type { NetworkId, RouteOption } from '@orderly.network/types';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { CHART_BG, hookSdkCharts, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
+import { ORDERLY_BROKER_ID } from '../../lib/orderlyPoints';
 import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
 import { chartTypePlugin } from './FuturesChartType';
@@ -24,7 +25,7 @@ import './orderly.css';
  * (wallet, broker), so with the same broker this page shows the same balance,
  * positions and orders as the Kabuli Paisa site, and fees go to the same broker.
  */
-const BROKER_ID = (import.meta.env.VITE_ORDERLY_FUTURES_BROKER_ID || 'paisa').trim();
+const BROKER_ID = ORDERLY_BROKER_ID;
 const BROKER_NAME = 'Sepex';
 const NETWORK_ID: NetworkId = import.meta.env.VITE_ORDERLY_NETWORK === 'testnet' ? 'testnet' : 'mainnet';
 

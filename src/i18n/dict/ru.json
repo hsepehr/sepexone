@@ -1226,5 +1226,11 @@
  "Swap on EVM networks": "Своп в сетях EVM",
  "Swap between two networks": "Своп между двумя сетями",
  "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "Войдите в аккаунт до свопа, чтобы получить баллы. Каждый своп проверяется в блокчейне, а его комиссия должна быть в токене с надёжной ценой.",
- "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Свопы на проверке в блокчейне: {0}. Баллы добавятся после подтверждения."
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Свопы на проверке в блокчейне: {0}. Баллы добавятся после подтверждения.",
+ "Futures points": "Баллы за фьючерсы",
+ "This week": "На этой неделе",
+ "Rank": "Место",
+ "Trade futures": "Торговать фьючерсами",
+ "Connect your futures wallet": "Подключите кошелёк для фьючерсов",
+ "Orderly, the futures provider, gives these points by its own rules. They are separate from Sepex points and do not count in the ranking on this page.": "Эти баллы по своим правилам начисляет Orderly, поставщик фьючерсов. Они отделены от баллов Sepex и не учитываются в рейтинге на этой странице."
 }
