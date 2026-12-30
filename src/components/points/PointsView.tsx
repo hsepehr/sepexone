@@ -57,7 +57,7 @@ function taskInfo(code: string): { title: string; text: string; icon: Icon; go?:
     case 'authenticator':
       return { title: tr('روشن کردن Google Authenticator', 'Turn on Google Authenticator'), text: tr('حساب شما را هم امن‌تر می‌کند', 'Also keeps your account safer'), icon: KeyRound, go: 'profile' };
     case 'first_deposit':
-      return { title: tr('اولین واریز', 'First deposit'), text: tr('حداقل ۱۰ دالر به حساب صرافی', 'At least $10 to your exchange account'), icon: Wallet, go: 'portfolio' };
+      return { title: tr('اولین واریز', 'First deposit'), text: tr('حداقل ۱۰ دالر در حساب صرافی', 'At least $10 in your exchange account'), icon: Wallet, go: 'portfolio' };
     case 'first_spot':
       return { title: tr('اولین معاملهٔ اسپات', 'First Spot trade'), text: tr('حداقل ۱۰ دالر در یک روز', 'At least $10 in one day'), icon: LineChart, go: 'spot' };
     case 'first_p2p':

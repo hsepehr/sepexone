@@ -1538,7 +1538,6 @@
  "Turn on Google Authenticator": "Google Authenticator چالان کړئ",
  "Also keeps your account safer": "ستاسو حساب هم ډېر خوندي کوي",
  "First deposit": "لومړۍ جمع",
- "At least $10 to your exchange account": "لږ تر لږه ۱۰ ډالر ستاسو د صرافۍ حساب ته",
  "First Spot trade": "لومړۍ سپاټ سوداګري",
  "At least $10 in one day": "لږ تر لږه ۱۰ ډالر په یوه ورځ کې",
  "First P2P order": "لومړی P2P فرمایش",
@@ -1616,5 +1615,6 @@
  "Your username or link": "ستاسو کارن‌نوم یا لینک",
  "This reward is paid from your own account, so you cannot collect it.": "دا جایزه ستاسو له خپل حساب څخه ورکول کېږي، نو تاسو یې نه شئ اخیستی.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "فصل لا نه دی پیل شوی. هغه څه چې بشپړوئ حسابېږي او پواینټونه یې د فصل په پیل کې اخلئ.",
- "Done · waits for the season": "ترسره شو · د فصل په تمه"
+ "Done · waits for the season": "ترسره شو · د فصل په تمه",
+ "At least $10 in your exchange account": "لږ تر لږه ۱۰ ډالر ستاسو د صرافۍ په حساب کې"
 }

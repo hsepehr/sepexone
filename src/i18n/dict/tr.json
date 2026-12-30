@@ -1143,7 +1143,6 @@
  "Turn on Google Authenticator": "Google Authenticator'ı açın",
  "Also keeps your account safer": "Hesabınızı da daha güvenli tutar",
  "First deposit": "İlk yatırma",
- "At least $10 to your exchange account": "Borsa hesabınıza en az 10 $",
  "First Spot trade": "İlk Spot işlem",
  "At least $10 in one day": "Bir günde en az 10 $",
  "First P2P order": "İlk P2P emri",
@@ -1221,5 +1220,6 @@
  "Your username or link": "Kullanıcı adınız veya bağlantınız",
  "This reward is paid from your own account, so you cannot collect it.": "Bu ödül kendi hesabınızdan ödeniyor, bu yüzden onu alamazsınız.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "Sezon henüz başlamadı. Tamamladıklarınız sayılır, puanlarını sezon başlayınca alırsınız.",
- "Done · waits for the season": "Tamam · sezon bekleniyor"
+ "Done · waits for the season": "Tamam · sezon bekleniyor",
+ "At least $10 in your exchange account": "Borsa hesabınızda en az 10 $"
 }

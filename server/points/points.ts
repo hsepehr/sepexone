@@ -302,7 +302,7 @@ export async function userTasks(uid: string, pool: pg.Pool = getPool(), collect?
   const until = between ? now : to;
   const prices = priceBook(pool);
   const worth = async (asset: string, units: string) => ((await usdValue(prices, asset, units)) ?? 0) >= TASK_MIN_USD - 1e-6;
-  const [kyc, totp, deposits, days, p2p, stakes, member, collected] = await Promise.all([
+  const [kyc, totp, deposits, balances, days, p2p, stakes, member, collected] = await Promise.all([
     getKyc(uid, pool),
     pool.query("SELECT 1 FROM user_totp WHERE uid = $1 AND enabled_at IS NOT NULL", [uid]),
     pool.query<{ asset: string; amount: string; created_at: Date }>(
@@ -310,6 +310,8 @@ export async function userTasks(uid: string, pool: pg.Pool = getPool(), collect?
         WHERE uid = $1 AND status IN ('credited', 'manual_credited') AND asset IS NOT NULL AND created_at <= $2 ORDER BY id LIMIT 200`,
       [uid, until],
     ),
+    // everything on the exchange, also what is staked or locked in an order
+    pool.query<{ asset: string; amount: string }>("SELECT asset, sum(balance)::text AS amount FROM accounts WHERE owner_type = 'user' AND owner_id = $1 AND balance > 0 GROUP BY asset", [uid]),
     // only days with trades that paid a fee
     pool.query<{ day: number; at: Date }>(
       `SELECT floor(extract(epoch FROM occurred_at) / 86400)::int AS day, max(occurred_at) AS at FROM points_events
@@ -336,6 +338,13 @@ export async function userTasks(uid: string, pool: pg.Pool = getPool(), collect?
     return [];
   };
 
+  // one deposit that is large enough, or that much on the exchange now (wallets outside cannot be checked here)
+  const deposited = await firstWorth(deposits.rows, (i) => deposits.rows[i].created_at);
+  if (!deposited.length && open) {
+    const usd = await Promise.all(balances.rows.map((b) => usdValue(prices, b.asset, b.amount)));
+    if (usd.reduce<number>((sum, x) => sum + (x ?? 0), 0) >= TASK_MIN_USD - 1e-6) deposited.push({ key: 'once', at: now });
+  }
+
   const weeks = new Map<number, Date[]>();
   for (const d of days.rows) weeks.set(mondayOf(d.day), [...(weeks.get(mondayOf(d.day)) ?? []), d.at]);
   const thisWeek = weeks.get(mondayOf(utcDay(now)))?.length ?? 0;
@@ -348,7 +357,7 @@ export async function userTasks(uid: string, pool: pg.Pool = getPool(), collect?
   const finished: Record<string, Finished[]> = {
     kyc: verified && open ? [{ key: 'once', at: now }] : [],
     authenticator: totp.rowCount && open ? [{ key: 'once', at: now }] : [],
-    first_deposit: await firstWorth(deposits.rows, (i) => deposits.rows[i].created_at),
+    first_deposit: deposited,
     first_spot: days.rows.length ? [{ key: 'once', at: days.rows[0].at }] : hasSpot ? [] : await earlierSpotDay(uid, between ? now : from, prices, pool),
     first_p2p: await firstWorth(p2p.rows, (i) => p2p.rows[i].finished_at),
     telegram: member.rowCount && open ? [{ key: 'once', at: now }] : [],

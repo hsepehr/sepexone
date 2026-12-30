@@ -1143,7 +1143,6 @@
  "Turn on Google Authenticator": "Activa Google Authenticator",
  "Also keeps your account safer": "También protege mejor tu cuenta",
  "First deposit": "Primer depósito",
- "At least $10 to your exchange account": "Al menos 10 $ en tu cuenta del exchange",
  "First Spot trade": "Primera operación Spot",
  "At least $10 in one day": "Al menos 10 $ en un día",
  "First P2P order": "Primera orden P2P",
@@ -1221,5 +1220,6 @@
  "Your username or link": "Tu nombre de usuario o enlace",
  "This reward is paid from your own account, so you cannot collect it.": "Esta recompensa se paga desde tu propia cuenta, así que no puedes recibirla.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "La temporada aún no ha empezado. Lo que completes cuenta, y recibirás los puntos cuando empiece.",
- "Done · waits for the season": "Hecho · a la espera de la temporada"
+ "Done · waits for the season": "Hecho · a la espera de la temporada",
+ "At least $10 in your exchange account": "Al menos 10 $ en tu cuenta del exchange"
 }

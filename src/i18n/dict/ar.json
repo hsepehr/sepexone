@@ -1143,7 +1143,6 @@
  "Turn on Google Authenticator": "فعّل Google Authenticator",
  "Also keeps your account safer": "يجعل حسابك أكثر أمانًا أيضًا",
  "First deposit": "أول إيداع",
- "At least $10 to your exchange account": "10 دولارات على الأقل إلى حسابك في المنصة",
  "First Spot trade": "أول صفقة فورية",
  "At least $10 in one day": "10 دولارات على الأقل في يوم واحد",
  "First P2P order": "أول طلب P2P",
@@ -1221,5 +1220,6 @@
  "Your username or link": "اسم المستخدم أو الرابط",
  "This reward is paid from your own account, so you cannot collect it.": "تُدفع هذه المكافأة من حسابك أنت، لذلك لا يمكنك استلامها.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "لم يبدأ الموسم بعد. ما تنجزه يُحتسب، وتستلم نقاطه عند بدء الموسم.",
- "Done · waits for the season": "تم · بانتظار الموسم"
+ "Done · waits for the season": "تم · بانتظار الموسم",
+ "At least $10 in your exchange account": "10 دولارات على الأقل في حسابك في المنصة"
 }

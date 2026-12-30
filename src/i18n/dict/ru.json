@@ -1143,7 +1143,6 @@
  "Turn on Google Authenticator": "Включите Google Authenticator",
  "Also keeps your account safer": "Заодно лучше защищает аккаунт",
  "First deposit": "Первый депозит",
- "At least $10 to your exchange account": "Не менее $10 на ваш счёт на бирже",
  "First Spot trade": "Первая спотовая сделка",
  "At least $10 in one day": "Не менее $10 за один день",
  "First P2P order": "Первый ордер P2P",
@@ -1221,5 +1220,6 @@
  "Your username or link": "Ваше имя пользователя или ссылка",
  "This reward is paid from your own account, so you cannot collect it.": "Эта награда выплачивается с вашего счёта, поэтому вы не можете её получить.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "Сезон ещё не начался. Всё выполненное учитывается, а баллы вы получите с началом сезона.",
- "Done · waits for the season": "Готово · ждёт начала сезона"
+ "Done · waits for the season": "Готово · ждёт начала сезона",
+ "At least $10 in your exchange account": "Не менее $10 на вашем счёте на бирже"
 }
