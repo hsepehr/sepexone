@@ -4,6 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PoolsView } from './components/PoolsView';
 import { PortfolioView } from './components/PortfolioView';
 import { StakingView } from './components/StakingView';
+import { GiftsView } from './components/gifts/GiftsView';
 import { PointsView } from './components/points/PointsView';
 import { SpotView } from './components/SpotView';
 import { SwapView } from './components/SwapView';
@@ -19,9 +20,10 @@ import { KycNotice } from './components/kyc/KycNotice';
 import { ReceivedTransfersNotice } from './components/ReceivedTransfersNotice';
 import { TelegramBrowserNotice } from './components/TelegramBrowserNotice';
 import { captureFuturesReferral } from './lib/futuresReferral';
+import { captureGiftCode } from './lib/gifts';
 import { isTelegramMiniApp } from './lib/telegram';
 
-const SECTIONS: NavSection[] = ['swap', 'spot', 'futures', 'pools', 'staking', 'points', 'portfolio', 'profile', 'admin'];
+const SECTIONS: NavSection[] = ['swap', 'spot', 'futures', 'pools', 'staking', 'points', 'gifts', 'portfolio', 'profile', 'admin'];
 /** Set while someone is signed in, so a reload can open Wallet before sign-in is restored. */
 const MEMBER_HINT_KEY = 'sepex_member';
 function memberHint(): boolean {
@@ -43,8 +45,8 @@ function sectionFromUrl(): NavSection | null {
   return null;
 }
 
-/** The page this visit was sent to: an invite link opens Futures. */
-const LINKED_SECTION: NavSection | null = captureFuturesReferral() ? 'futures' : sectionFromUrl();
+/** The page this visit was sent to: an invite link opens Futures, a gift link opens Lema Gift. */
+const LINKED_SECTION: NavSection | null = captureGiftCode() ? 'gifts' : captureFuturesReferral() ? 'futures' : sectionFromUrl();
 
 /** Home page: Wallet for signed-in people (balances first), Swap for visitors. */
 const homeFor = (member: boolean): NavSection => (member ? 'portfolio' : 'swap');
@@ -98,6 +100,7 @@ function ExchangeShell() {
         {activeSection === 'pools' && <PoolsView onNavigate={setActiveSection} />}
         {activeSection === 'staking' && <StakingView onDeposit={() => setActiveSection('portfolio')} />}
         {activeSection === 'points' && <PointsView onNavigate={setActiveSection} />}
+        {activeSection === 'gifts' && <GiftsView onNavigate={setActiveSection} />}
         {activeSection === 'portfolio' && <PortfolioView />}
         {activeSection === 'profile' && <ProfileView onNavigate={setActiveSection} />}
         {activeSection === 'admin' && (

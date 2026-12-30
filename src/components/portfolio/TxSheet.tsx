@@ -3,13 +3,14 @@ import { Check, Copy, ExternalLink } from 'lucide-react';
 import { authedGet } from '../../firebase';
 import { dateLocale, tr } from '../../i18n';
 import { explorerTx } from '../../lib/explorer';
+import { GIFT_NAME } from '../../lib/gifts';
 import { formatUnits } from '../../lib/units';
 import { shortAddr } from './assetMeta';
 import { Notice, Sheet } from './Sheet';
 
 /** One of the user's own transactions, as the server sends it. */
 export interface UserTx {
-  kind: 'transfer' | 'deposit' | 'withdrawal' | 'project' | 'return' | 'trade' | 'p2p';
+  kind: 'transfer' | 'deposit' | 'withdrawal' | 'project' | 'return' | 'trade' | 'p2p' | 'gift';
   id: string;
   status: string;
   direction: 'in' | 'out';
@@ -53,6 +54,7 @@ export function txTitle(t: UserTx): string {
     return: [tr('ارسال به پروژه', 'Sent to a project'), tr('دریافت از کاربر', 'Received from a user')],
     trade: [tr('فروش اسپات', 'Spot sale'), tr('خرید اسپات', 'Spot purchase')],
     p2p: [tr('فروش P2P', 'P2P sale'), tr('خرید P2P', 'P2P purchase')],
+    gift: [GIFT_NAME, GIFT_NAME],
   };
   return names[t.kind][t.direction === 'out' ? 0 : 1];
 }

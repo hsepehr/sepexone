@@ -21,6 +21,7 @@ import { getPool, isLedgerConfigured } from './ledger/db.ts';
 import { moveCards } from './cards/cards.ts';
 import { moveKyc } from './kyc/kyc.ts';
 import { moveMessages } from './messages/messages.ts';
+import { moveGiftClaims } from './gifts/gifts.ts';
 import { moveControls } from './security/controls.ts';
 import { moveWalletLinks } from './payments/withdrawals.ts';
 import { claimHeldTransfers, deliverWebhooks, type ReceivedTransfer } from './partners/partners.ts';
@@ -558,6 +559,7 @@ export function registerSecureRoutes(app: Express, deps: SecureRouteDeps): void 
         await moveControls(oldUid, user.uid);
         await moveMessages(oldUid, user.uid);
         await moveCards(oldUid, user.uid);
+        await moveGiftClaims(oldUid, user.uid);
       }
       await linkRef.set({ uid: user.uid, linkedAt: FieldValue.serverTimestamp() });
       await db

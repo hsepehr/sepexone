@@ -30,6 +30,9 @@ export type LedgerTxType =
   | 'p2p_escrow'
   | 'p2p_release'
   | 'p2p_refund'
+  | 'gift_lock'
+  | 'gift_claim'
+  | 'gift_refund'
   | 'test';
 
 export interface AccountRef {

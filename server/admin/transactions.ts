@@ -17,7 +17,7 @@ export class ConsoleError extends Error {
   }
 }
 
-export const KINDS = ['all', 'transfer', 'deposit', 'withdrawal', 'project', 'return', 'trade', 'p2p'] as const;
+export const KINDS = ['all', 'transfer', 'deposit', 'withdrawal', 'project', 'return', 'trade', 'p2p', 'gift'] as const;
 export type Kind = (typeof KINDS)[number];
 type SourceKind = Exclude<Kind, 'all'>;
 
@@ -171,10 +171,20 @@ const SOURCES: Record<SourceKind, Source> = {
       'p2p_orders o',
     ),
   },
+  gift: {
+    row: 'v.id', asset: 'g.asset', status: null, party: '(v.uid = $U OR g.uid = $U)',
+    select: select(
+      {
+        row: 'v.id::text', id: 'v.public_id', status: `'completed'`, asset: 'g.asset', amount: 'v.amount::text', from_uid: 'g.uid', to_uid: 'v.uid',
+        from_name: 'g.sender_name', to_name: 'v.name', note: 'g.title', ledger_tx: 'v.ledger_tx_id::text', created_at: 'v.created_at',
+      },
+      'gift_claims v JOIN gifts g ON g.id = v.gift_id',
+    ),
+  },
 };
 
 /** Bookkeeping steps that only lock or unlock a user's own balance; the feed of everything leaves them out. */
-const QUIET_TYPES = ['order_lock', 'order_unlock', 'p2p_ad_lock', 'p2p_ad_unlock', 'test'];
+const QUIET_TYPES = ['order_lock', 'order_unlock', 'p2p_ad_lock', 'p2p_ad_unlock', 'gift_lock', 'gift_refund', 'test'];
 
 /* ------------------------------------------------------------------ */
 /* names and tokens                                                     */
@@ -399,6 +409,7 @@ export async function findTransactions(text: unknown, opts: { onlyUid?: string }
     if (/^P[0-9A-Z]{10,30}-\d{1,5}$/.test(upper)) jobs.push(find('transfer', 't.public_id = $1', upper));
     // a payout has a line for each receiver
     if (/^P[0-9A-Z]{10,30}$/.test(upper)) jobs.push(find('transfer', 't.public_id = ANY($1::text[])', Array.from({ length: 20 }, (_, i) => `${upper}-${i + 1}`)));
+    if (/^G[0-9A-Z]{10,30}-\d{1,5}$/.test(upper)) jobs.push(find('gift', 'v.public_id = $1', upper));
     if (/^W[0-9A-Z]{10,30}$/.test(upper)) jobs.push(find('withdrawal', 'w.public_id = $1', upper));
     if (/^R[0-9A-Z]{10,30}$/.test(upper)) jobs.push(find('return', 'r.public_id = $1', upper));
     if (/^D\d{1,15}$/.test(upper)) jobs.push(find('deposit', 'd.id = $1::bigint', upper.slice(1)));
@@ -473,7 +484,7 @@ export function forUser(tx: Tx, uid: string) {
   const out = tx.from?.uid === uid;
   const other = tx.kind === 'transfer' ? (out ? tx.to : tx.from) : null;
   // the project's name; its owner does not get the user's
-  const project = (tx.kind === 'project' && !out && tx.from) || (tx.kind === 'return' && out && tx.to) || null;
+  const project = (tx.kind === 'project' && !out && tx.from) || (tx.kind === 'return' && out && tx.to) || (tx.kind === 'gift' && (out ? tx.to : tx.from)) || null;
   return {
     kind: tx.kind,
     id: tx.id,
@@ -488,7 +499,7 @@ export function forUser(tx: Tx, uid: string) {
     chain: tx.chain,
     hash: tx.hash,
     address: tx.address && (tx.kind === 'deposit' || tx.kind === 'withdrawal') ? walletForm(tx.address) : null,
-    note: tx.kind === 'transfer' ? tx.note : null,
+    note: tx.kind === 'transfer' || tx.kind === 'gift' ? tx.note : null,
     createdAt: tx.createdAt,
   };
 }

@@ -42,6 +42,12 @@ export function alertText(alert: string, vars: string[]): { title: string; body:
       return { title: 'Task accepted', body: `${vars[1]} was added to your account for "${vars[0]}".` };
     case 'task_refused':
       return { title: 'Task not accepted', body: `"${vars[0]}" was not accepted.${vars[1] ? ` Reason: ${vars[1]}` : ''} You can try it again.` };
+    case 'gift_ended':
+    case 'gift_stopped':
+      return {
+        title: alert === 'gift_ended' ? 'Your Lema Gift has ended' : 'Your Lema Gift was stopped by Sepex',
+        body: `"${vars[0]}": ${vars[1]} of ${vars[2]} people opened it. ${vars[3]} is back in your balance.`,
+      };
     default:
       return null;
   }

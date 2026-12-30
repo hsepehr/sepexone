@@ -318,7 +318,8 @@ export function readToken(secret: string, token: unknown, uid: string, now = Dat
 /* Limits                                                              */
 /* ------------------------------------------------------------------ */
 
-async function checkLimits(db: Db, uid: string, assetCode: string, amount: bigint) {
+/** The rules for sending to other users. A Lema Gift follows them too and uses up the same daily cap. */
+export async function checkLimits(db: Db, uid: string, assetCode: string, amount: bigint) {
   await assertCanSendOut(db, uid, (status, msg) => new TransferError(status, msg));
   const { global, assets } = await loadSettings(db);
   if (!global.enabled) throw new TransferError(400, 'Internal transfers are not enabled yet');
@@ -327,7 +328,8 @@ async function checkLimits(db: Db, uid: string, assetCode: string, amount: bigin
   if (amount <= 0n) throw new TransferError(400, 'Amount must be greater than 0');
   if (amount < BigInt(asset.min_amount)) throw new TransferError(400, 'Amount is below the minimum transfer');
   const used = await db.query<{ total: string; n: string }>(
-    `SELECT coalesce(sum(amount) FILTER (WHERE asset = $2), 0)::text AS total, count(*)::text AS n
+    `SELECT (coalesce(sum(amount) FILTER (WHERE asset = $2), 0)
+             + coalesce((SELECT sum(total - refunded) FROM gifts WHERE uid = $1 AND asset = $2 AND created_at > now() - interval '24 hours'), 0))::text AS total, count(*)::text AS n
        FROM internal_transfers WHERE from_uid = $1 AND created_at > now() - interval '24 hours' AND payout_batch IS NULL`,
     [uid, assetCode],
   );
@@ -523,8 +525,11 @@ export async function listTransfers(uid: string, limit = 50, pool: pg.Pool = get
 /** Today's usage for the transfer form (per asset, rolling 24h). */
 export async function usage(uid: string, pool: pg.Pool = getPool()) {
   const r = await pool.query<{ asset: string; total: string; n: string }>(
-    `SELECT asset, sum(amount)::text AS total, count(*)::text AS n FROM internal_transfers
-      WHERE from_uid = $1 AND created_at > now() - interval '24 hours' AND payout_batch IS NULL GROUP BY asset`,
+    `SELECT asset, sum(amount)::text AS total, sum(n)::text AS n FROM (
+       SELECT asset, amount, 1 AS n FROM internal_transfers WHERE from_uid = $1 AND created_at > now() - interval '24 hours' AND payout_batch IS NULL
+       UNION ALL
+       SELECT asset, total - refunded, 0 FROM gifts WHERE uid = $1 AND created_at > now() - interval '24 hours'
+     ) x GROUP BY asset`,
     [uid],
   );
   return {
