@@ -1121,7 +1121,7 @@ export async function createApp() {
       }
       res.json({ assets: [...aliased, ...top.filter((a) => !seen.has(a.address)).map(publicAsset)] });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to load STON.fi assets' });
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to load the tokens' });
     }
   });
 
@@ -1280,7 +1280,7 @@ export async function createApp() {
         .slice(0, 30);
       res.json({ pools });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to load STON.fi pools' });
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to load the pools' });
     }
   });
 
@@ -1519,7 +1519,7 @@ export async function createApp() {
         buyAmount: q.buyAmount,
       });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to build 0x swap' });
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to build swap' });
     }
   });
 
@@ -2122,7 +2122,7 @@ export async function createApp() {
         .slice(0, 40);
       res.json({ markets: rows });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch Orderly markets' });
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch markets' });
     }
   });
 
@@ -2134,7 +2134,7 @@ export async function createApp() {
       const ob = await fetchOrderlyOrderbookViaWs(symbol, accountId);
       res.json({ success: true, data: ob });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch Orderly orderbook' });
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch the order book' });
     }
   });
 
@@ -2174,7 +2174,7 @@ export async function createApp() {
       );
       res.json(data);
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch Orderly klines' });
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to fetch candles' });
     }
   });
 

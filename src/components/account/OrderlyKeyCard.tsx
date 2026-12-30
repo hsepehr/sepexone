@@ -207,7 +207,7 @@ export function OrderlyKeyCard() {
                     : 'bg-slate-900 text-emerald-300 border-emerald-700/60 hover:bg-slate-800'
                 }`}
               >
-                {item.brokerId} ({item.accountId.slice(0, 8)}...)
+                {item.accountId.slice(0, 10)}…
               </button>
             ))}
           </div>
@@ -220,10 +220,10 @@ export function OrderlyKeyCard() {
           type="text"
           value={brokerIdInput}
           onChange={(e) => setBrokerIdInput(e.target.value)}
-          placeholder="orderly"
+          placeholder="paisa"
           className="w-36 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-mono-num focus:outline-none focus:border-emerald-500"
         />
-        {(['orderly', 'woofi_pro', 'paisa'] as const).map((preset) => (
+        {(['paisa'] as const).map((preset) => (
           <button
             key={preset}
             type="button"

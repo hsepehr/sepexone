@@ -52,7 +52,6 @@ export interface XHistoryItem {
   buyDecimals: number;
   originTxHash: string;
   quoteId: string;
-  bridge: string;
   status: string;
   destTxHash?: string | null;
   failure?: string | null;
@@ -83,7 +82,6 @@ const T = {
     sortSpeed: 'سرعت بیشتر',
     eta: 'زمان تقریبی',
     route: 'مسیر',
-    bridge: 'پل',
     minReceived: 'حداقل دریافتی',
     slippage: 'حداکثر لغزش',
     networkFee: 'کارمزد شبکه مبدا',
@@ -126,7 +124,6 @@ const T = {
     sortSpeed: 'Fastest',
     eta: 'Estimated time',
     route: 'Route',
-    bridge: 'Bridge',
     minReceived: 'Minimum received',
     slippage: 'Max slippage',
     networkFee: 'Origin network fee',
@@ -465,7 +462,6 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
         buyDecimals: buyAsset.decimals,
         originTxHash: hash,
         quoteId: fresh.quoteId,
-        bridge: fresh.bridges.join(' + ') || '—',
         status: 'origin_tx_pending',
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -734,7 +730,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-400">
                   <span dir="ltr" className="truncate">
-                    {t.bridge}: {x.bridges.join(' + ') || '—'}
+                    {t.route} {i + 1}
                   </span>
                   <span className="flex items-center gap-1 shrink-0">
                     <Clock className="w-3.5 h-3.5" />
@@ -754,7 +750,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
                 <Row label={t.eta} value={eta(q.estimatedTimeSeconds)} />
                 <Row
                   label={t.route}
-                  value={`${chainMeta(fromChain).short} ${sellAsset.symbol} → ${q.bridges.join(' + ') || '—'} → ${chainMeta(toChain).short} ${buyAsset.symbol}`}
+                  value={`${chainMeta(fromChain).short} ${sellAsset.symbol} → ${chainMeta(toChain).short} ${buyAsset.symbol}`}
                 />
               </div>
             )}
@@ -822,7 +818,6 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
                     </span>
                   </div>
                   <div className="mt-1 flex items-center gap-3 text-slate-500">
-                    <span dir="ltr">{h.bridge}</span>
                     {originUrl && (
                       <a href={originUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 hover:text-slate-300">
                         {chainMeta(h.originChain).short} <ExternalLink className="w-3 h-3" />

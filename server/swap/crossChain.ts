@@ -94,7 +94,7 @@ async function zeroXCrossChain<T>(path: string, params: URLSearchParams, timeout
     };
     if (!res.ok) {
       const detail = json.data?.details?.map((d) => `${d.field}: ${d.reason}`).join('; ');
-      throw Object.assign(new Error(detail || json.message || json.name || `0x cross-chain ${res.status}`), {
+      throw Object.assign(new Error(detail || json.message || json.name || `The swap service answered ${res.status}`), {
         status: res.status >= 500 ? 502 : 422,
       });
     }
