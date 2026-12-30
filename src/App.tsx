@@ -4,6 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PoolsView } from './components/PoolsView';
 import { PortfolioView } from './components/PortfolioView';
 import { StakingView } from './components/StakingView';
+import { PointsView } from './components/points/PointsView';
 import { SpotView } from './components/SpotView';
 import { SwapView } from './components/SwapView';
 import { TopBar } from './components/TopBar';
@@ -20,7 +21,7 @@ import { TelegramBrowserNotice } from './components/TelegramBrowserNotice';
 import { captureFuturesReferral } from './lib/futuresReferral';
 import { isTelegramMiniApp } from './lib/telegram';
 
-const SECTIONS: NavSection[] = ['swap', 'spot', 'futures', 'pools', 'staking', 'portfolio', 'profile', 'admin'];
+const SECTIONS: NavSection[] = ['swap', 'spot', 'futures', 'pools', 'staking', 'points', 'portfolio', 'profile', 'admin'];
 /** Set while someone is signed in, so a reload can open Wallet before sign-in is restored. */
 const MEMBER_HINT_KEY = 'sepex_member';
 function memberHint(): boolean {
@@ -96,6 +97,7 @@ function ExchangeShell() {
         )}
         {activeSection === 'pools' && <PoolsView onNavigate={setActiveSection} />}
         {activeSection === 'staking' && <StakingView onDeposit={() => setActiveSection('portfolio')} />}
+        {activeSection === 'points' && <PointsView onNavigate={setActiveSection} />}
         {activeSection === 'portfolio' && <PortfolioView />}
         {activeSection === 'profile' && <ProfileView onNavigate={setActiveSection} />}
         {activeSection === 'admin' && (

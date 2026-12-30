@@ -2,6 +2,7 @@ import type { Express, Request, Response } from 'express';
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
+import { syncSoon } from '../points/points.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import {
   createAsset,
@@ -389,6 +390,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         trades: result.trades.map((t) => ({ id: t.id, price: t.price, base: t.base_amount, quote: t.quote_amount })),
         duplicate: result.duplicate,
       });
+      if (result.trades.length && !result.duplicate) syncSoon();
     } catch (err) {
       fail(res, err, 'Could not place order');
     }
