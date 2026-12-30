@@ -1294,5 +1294,9 @@
  "This gift has ended.": "Bu hediyenin süresi doldu.",
  "This gift is paused for now.": "Bu hediye şimdilik durduruldu.",
  "This gift is only for users with a verified identity.": "Bu hediye yalnızca kimliği doğrulanmış kullanıcılar içindir.",
- "This gift was already opened on this device with another account.": "Bu hediye bu cihazda başka bir hesapla zaten açıldı."
+ "This gift was already opened on this device with another account.": "Bu hediye bu cihazda başka bir hesapla zaten açıldı.",
+ "Search tokens": "Token ara",
+ "Token": "Token",
+ "No token has been added for gifts yet.": "Hediyeler için henüz token eklenmedi.",
+ "Gifts of this token are not possible right now.": "Şu anda bu token ile hediye oluşturulamıyor."
 }

@@ -1,11 +1,12 @@
 /** The form that makes a Lema Gift. The amount is locked once the sender confirms with the PIN. */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { tr } from '../../i18n';
-import { newId } from '../../lib/gifts';
+import { newId, type GiftToken } from '../../lib/gifts';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
-import { AmountBox, AssetChips, DetailRows } from '../portfolio/AssetChips';
+import { AmountBox, DetailRows } from '../portfolio/AssetChips';
 import { Notice, PrimaryButton, Segmented } from '../portfolio/Sheet';
+import { TokenSelect } from '../portfolio/TokenSelect';
 import type { ExchangeFunds } from '../portfolio/useExchangeFunds';
 import { securePost } from '../security/SecondFactor';
 import { card, inner } from '../staking/PoolStaking';
@@ -19,15 +20,21 @@ interface Props {
   funds: ExchangeFunds;
   signedIn: boolean;
   maxPeople: number;
+  tokens: GiftToken[];
+  /** smallest units per token, in the last 24 hours */
+  givenToday: Record<string, string>;
   onSignIn: () => void;
   onSent: (g: MyGift) => void;
 }
 
-export function SendGift({ funds, signedIn, maxPeople, onSignIn, onSent }: Props) {
-  const me = funds.transferMe;
-  const codes = useMemo(() => (me?.enabled ? me.assets.map((a) => a.code) : []), [me]);
+export function SendGift({ funds, signedIn, maxPeople, tokens, givenToday, onSignIn, onSent }: Props) {
+  // tokens the user has come first
+  const sorted = useMemo(() => {
+    const has = (t: GiftToken) => Number((funds.available[t.code] || 0n) > 0n);
+    return [...tokens].sort((a, b) => has(b) - has(a));
+  }, [tokens, funds.available]);
   const [title, setTitle] = useState('');
-  const [asset, setAsset] = useState('');
+  const [chosen, setChosen] = useState('');
   const [total, setTotal] = useState('');
   const [people, setPeople] = useState('100');
   const [kind, setKind] = useState<'fixed' | 'random'>('fixed');
@@ -38,15 +45,13 @@ export function SendGift({ funds, signedIn, maxPeople, onSignIn, onSent }: Props
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<GiftFailure | null>(null);
 
-  useEffect(() => {
-    // a token the user has comes first
-    if (codes.length && !codes.includes(asset)) setAsset(codes.find((c) => (funds.available[c] || 0n) > 0n) ?? codes[0]);
-  }, [codes, asset, funds.available]);
-
-  const info = me?.assets.find((a) => a.code === asset);
+  const info = tokens.find((t) => t.code === chosen) ?? sorted[0];
+  const asset = info?.code ?? '';
   const dec = info?.decimals ?? 9;
   const available = funds.available[asset] || 0n;
-  const leftToday = info ? BigInt(info.dailyCap) - BigInt(me?.usedToday.byAsset[asset] || '0') : 0n;
+  const rest = info?.dailyCap ? BigInt(info.dailyCap) - BigInt(givenToday[asset] || '0') : null;
+  /** null = no daily limit */
+  const leftToday = rest !== null && rest < 0n ? 0n : rest;
   const typed = parseUnits(total, dec) ?? 0n;
   const n = /^\d{1,6}$/.test(people) ? BigInt(people) : 0n;
   const each = n > 0n ? typed / n : 0n;
@@ -68,7 +73,7 @@ export function SendGift({ funds, signedIn, maxPeople, onSignIn, onSent }: Props
     }
     if (locks > available) return { reason: 'balance' };
     if (info && locks < BigInt(info.minAmount)) return { error: tr('حداقل مبلغ تحفه {0} است.', 'The smallest gift is {0}.', show(BigInt(info.minAmount))) };
-    if (locks > leftToday) return { error: tr('سقف ارسال امروز شما {0} است.', 'You can still send {0} today.', show(leftToday > 0n ? leftToday : 0n)) };
+    if (leftToday !== null && locks > leftToday) return { error: tr('سقف ارسال امروز شما {0} است.', 'You can still send {0} today.', show(leftToday)) };
     return null;
   };
   const next = (e: React.FormEvent) => {
@@ -102,8 +107,8 @@ export function SendGift({ funds, signedIn, maxPeople, onSignIn, onSent }: Props
         <h2 className="text-lg font-bold text-white">{tr('ساختن تحفه', 'Make a gift')}</h2>
         <p className="mb-4 mt-0.5 text-sm text-slate-400">{tr('یک کد بسازید و در کانال خود بگذارید. تحفه ۲۴ ساعت باز است.', 'Make a code and post it in your channel. A gift stays open for 24 hours.')}</p>
 
-        {signedIn && me && !codes.length ? (
-          <Notice kind="warn">{tr('انتقال داخلی هنوز فعال نشده است.', 'Internal transfers are not enabled yet.')}</Notice>
+        {!info ? (
+          <Notice kind="warn">{tr('هنوز توکنی برای تحفه اضافه نشده است.', 'No token has been added for gifts yet.')}</Notice>
         ) : review ? (
           <div className="space-y-4">
             <div className="py-2 text-center">
@@ -133,14 +138,22 @@ export function SendGift({ funds, signedIn, maxPeople, onSignIn, onSent }: Props
               <label htmlFor="gift-title" className={label}>{tr('عنوان', 'Title')}</label>
               <input id="gift-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} dir="auto" placeholder={tr('مثلاً: تحفهٔ سال نو', 'For example: New Year gift')} className={field} />
             </div>
-            {codes.length > 0 && <AssetChips codes={codes} value={asset} onChange={setAsset} />}
+            <div>
+              <span className={label}>{tr('توکن', 'Token')}</span>
+              <TokenSelect
+                label={tr('توکن', 'Token')}
+                options={sorted.map((t) => ({ code: t.code, name: t.name, ...(signedIn && { note: formatUnits(funds.available[t.code] || 0n, t.decimals, 4) }) }))}
+                value={asset}
+                onChange={(c) => { setChosen(c); setError(null); }}
+              />
+            </div>
             <AmountBox
               label={tr('مبلغ کل', 'Total amount')}
               value={total}
               onChange={setTotal}
-              symbol={asset || 'USDT'}
+              symbol={asset}
               balanceLabel={signedIn ? `${tr('موجودی', 'Bal')} ${formatUnits(available, dec, 6)}` : undefined}
-              onMax={signedIn ? () => setTotal(toInput(available < leftToday ? available : leftToday > 0n ? leftToday : 0n, dec)) : undefined}
+              onMax={signedIn ? () => setTotal(toInput(leftToday === null || available < leftToday ? available : leftToday, dec)) : undefined}
             />
             <div>
               <label htmlFor="gift-people" className={label}>{tr('برای چند نفر', 'For how many people')}</label>

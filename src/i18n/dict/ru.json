@@ -1294,5 +1294,9 @@
  "This gift has ended.": "Этот подарок завершён.",
  "This gift is paused for now.": "Этот подарок пока приостановлен.",
  "This gift is only for users with a verified identity.": "Этот подарок только для пользователей с подтверждённой личностью.",
- "This gift was already opened on this device with another account.": "Этот подарок уже открыли на этом устройстве с другого аккаунта."
+ "This gift was already opened on this device with another account.": "Этот подарок уже открыли на этом устройстве с другого аккаунта.",
+ "Search tokens": "Поиск токенов",
+ "Token": "Токен",
+ "No token has been added for gifts yet.": "Токены для подарков ещё не добавлены.",
+ "Gifts of this token are not possible right now.": "Сейчас нельзя сделать подарок с этим токеном."
 }

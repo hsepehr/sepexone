@@ -1294,5 +1294,9 @@
  "This gift has ended.": "انتهت هذه الهدية.",
  "This gift is paused for now.": "هذه الهدية متوقفة حاليًا.",
  "This gift is only for users with a verified identity.": "هذه الهدية للمستخدمين الذين تم التحقق من هويتهم فقط.",
- "This gift was already opened on this device with another account.": "سبق فتح هذه الهدية على هذا الجهاز بحساب آخر."
+ "This gift was already opened on this device with another account.": "سبق فتح هذه الهدية على هذا الجهاز بحساب آخر.",
+ "Search tokens": "ابحث عن توكن",
+ "Token": "التوكن",
+ "No token has been added for gifts yet.": "لم تتم إضافة أي توكن للهدايا بعد.",
+ "Gifts of this token are not possible right now.": "لا يمكن إنشاء هدايا بهذا التوكن حاليًا."
 }

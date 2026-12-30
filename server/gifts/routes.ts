@@ -4,7 +4,7 @@ import { fail, requireAdmin } from '../payments/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { confirmable } from '../security/routes.ts';
 import { firebaseDirectory, limit } from '../transfers/routes.ts';
-import { adminGifts, claimGift, createGift, GiftError, giftReceivers, giftSettings, myGifts, saveGiftSettings, stopGift } from './gifts.ts';
+import { adminGifts, claimGift, createGift, giftAssets, GiftError, giftReceivers, giftSettings, givenToday, myGifts, removeGiftAsset, saveGiftAsset, saveGiftSettings, stopGift } from './gifts.ts';
 
 export function registerGiftRoutes(app: Express, deps: SecureRouteDeps): void {
   const dir = firebaseDirectory(deps);
@@ -20,11 +20,15 @@ export function registerGiftRoutes(app: Express, deps: SecureRouteDeps): void {
       }
     });
 
-  route('get', '/api/gifts/status', 'Could not load Lema Gift', () => giftSettings());
+  route('get', '/api/gifts/status', 'Could not load Lema Gift', async () => {
+    const [settings, assets] = await Promise.all([giftSettings(), giftAssets()]);
+    return { ...settings, assets };
+  });
 
   route('get', '/api/gifts/mine', 'Could not load your gifts', async (req) => {
     const { uid } = await requireUser(req, deps);
-    return { gifts: await myGifts(uid) };
+    const gifts = await myGifts(uid);
+    return { gifts, givenToday: await givenToday(uid) };
   });
   route('get', '/api/gifts/receivers', 'Could not load the list', async (req) => {
     const { uid } = await requireUser(req, deps);
@@ -48,6 +52,16 @@ export function registerGiftRoutes(app: Express, deps: SecureRouteDeps): void {
   route('post', '/api/admin/gifts/settings', 'Could not save the settings', async (req) => {
     const admin = await requireAdmin(req, deps);
     await saveGiftSettings(req.body || {}, admin.uid);
+    return adminGifts();
+  });
+  route('post', '/api/admin/gifts/asset', 'Could not save the token', async (req) => {
+    const admin = await requireAdmin(req, deps);
+    await saveGiftAsset(req.body || {}, admin.uid);
+    return adminGifts();
+  });
+  route('post', '/api/admin/gifts/asset/remove', 'Could not remove the token', async (req) => {
+    await requireAdmin(req, deps);
+    await removeGiftAsset((req.body || {}).asset);
     return adminGifts();
   });
   route('post', '/api/admin/gifts/stop', 'Could not stop the gift', async (req) => {

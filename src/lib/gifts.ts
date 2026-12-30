@@ -6,6 +6,14 @@ import { telegramStartParam } from './telegram';
  *   https://<site>/?gift=CODE
  *   https://t.me/<bot>?startapp=gift_CODE     (opens the Mini App)
  */
+/** A token gifts can be made of. Amounts in smallest units; dailyCap null = no limit. */
+export interface GiftToken {
+  code: string;
+  name: string;
+  decimals: number;
+  minAmount: string;
+  dailyCap: string | null;
+}
 export const GIFT_NAME = 'Lema Gift';
 const CODE_KEY = 'sepex_gift';
 const DEVICE_KEY = 'sepex_device';

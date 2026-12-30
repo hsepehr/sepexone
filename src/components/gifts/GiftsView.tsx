@@ -4,7 +4,7 @@ import { Gift, PartyPopper } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../../firebase';
 import { tr } from '../../i18n';
-import { deviceId, forgetGiftCode, GIFT_NAME, savedGiftCode } from '../../lib/gifts';
+import { deviceId, forgetGiftCode, GIFT_NAME, savedGiftCode, type GiftToken } from '../../lib/gifts';
 import { formatUnits } from '../../lib/units';
 import type { NavSection } from '../../types/exchange';
 import { Notice, PrimaryButton } from '../portfolio/Sheet';
@@ -26,9 +26,10 @@ interface Received {
 export function GiftsView({ onNavigate }: { onNavigate: (s: NavSection) => void }) {
   const { user, accountKind, isAdmin, setAuthModalOpen } = useAuthBridge();
   const uid = accountKind === 'member' ? user?.uid : undefined;
-  const [status, setStatus] = useState<{ enabled: boolean; maxPeople: number } | null>(null);
+  const [status, setStatus] = useState<{ enabled: boolean; maxPeople: number; assets: GiftToken[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [gifts, setGifts] = useState<MyGift[]>([]);
+  const [given, setGiven] = useState<Record<string, string>>({});
   const funds = useExchangeFunds();
   const mineRef = useRef<HTMLDivElement>(null);
 
@@ -39,8 +40,10 @@ export function GiftsView({ onNavigate }: { onNavigate: (s: NavSection) => void 
   }, []);
   const loadMine = useCallback(async () => {
     if (!uid) return setGifts([]);
-    const r = await authedGet<{ gifts: MyGift[] }>('/api/gifts/mine').catch(() => null);
-    if (r?.ok) setGifts(r.data.gifts);
+    const r = await authedGet<{ gifts: MyGift[]; givenToday: Record<string, string> }>('/api/gifts/mine').catch(() => null);
+    if (!r?.ok) return;
+    setGifts(r.data.gifts);
+    setGiven(r.data.givenToday);
   }, [uid]);
   useEffect(() => void loadMine(), [loadMine]);
 
@@ -68,10 +71,13 @@ export function GiftsView({ onNavigate }: { onNavigate: (s: NavSection) => void 
             funds={funds}
             signedIn={Boolean(uid)}
             maxPeople={status.maxPeople}
+            tokens={status.assets}
+            givenToday={given}
             onSignIn={() => setAuthModalOpen(true)}
             onSent={(g) => {
               setGifts((all) => [g, ...all.filter((x) => x.id !== g.id)]);
               void funds.load();
+              void loadMine();
               // on phones the new code is below the long form
               setTimeout(() => mineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
             }}

@@ -5,11 +5,11 @@
  * the code is entered (random). What nobody took goes back to the sender after 24 hours. The tables and the ledger steps
  * are explained in db/migrations/040_gifts.sql.
  *
- * To the sender a gift is a send like an internal transfer: the same tokens, the same daily cap, and the PIN.
+ * An admin picks the tokens and their limits. Sending asks for the PIN and counts as a send in the security checks.
  */
 import crypto from 'node:crypto';
 import type pg from 'pg';
-import { isVerified } from '../kyc/kyc.ts';
+import { assertCanSendOut, isVerified } from '../kyc/kyc.ts';
 import { getPool } from '../ledger/db.ts';
 import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { addAlertMessage } from '../messages/messages.ts';
@@ -17,7 +17,7 @@ import { human } from '../payments/hotWallet.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import { assertNotBlocked, inTx, loadControls } from '../security/controls.ts';
 import { guardSend, loadSendPrices, type Proof } from '../security/guard.ts';
-import { checkLimits, labelOf, shownProfile, type UserDirectory } from '../transfers/transfers.ts';
+import { labelOf, shownProfile, type UserDirectory } from '../transfers/transfers.ts';
 
 export const GIFT_HOURS = 24;
 export const TITLE_MAX = 60;
@@ -146,6 +146,73 @@ export async function saveGiftSettings(input: { enabled?: unknown; maxPeople?: u
   return giftSettings(pool);
 }
 
+export interface GiftAsset {
+  code: string;
+  name: string;
+  decimals: number;
+  /** smallest units */
+  minAmount: string;
+  /** what one sender can give in 24 hours; null = no limit */
+  dailyCap: string | null;
+}
+const LISTED = 'a.is_active AND a.delisted_at IS NULL';
+
+/** The tokens a gift can be made of. */
+export async function giftAssets(db: Db = getPool()): Promise<GiftAsset[]> {
+  const r = await db.query<GiftAsset>(
+    `SELECT a.code, a.name, a.decimals, t.min_amount::text AS "minAmount", t.daily_cap::text AS "dailyCap"
+       FROM gift_assets t JOIN assets a ON a.code = t.asset WHERE ${LISTED} ORDER BY a.code`,
+  );
+  return r.rows;
+}
+
+/** Adds a token that Sepex already has, or changes its limits. An empty limit means none. */
+export async function saveGiftAsset(input: { asset?: unknown; minAmount?: unknown; dailyCap?: unknown }, adminUid: string, pool: pg.Pool = getPool()): Promise<void> {
+  const code = String(input.asset ?? '').trim().toUpperCase();
+  const a = await pool.query<{ decimals: number }>(`SELECT a.decimals FROM assets a WHERE a.code = $1 AND ${LISTED}`, [code]);
+  if (!a.rowCount) throw new GiftError(400, 'Choose a token that is active on Sepex');
+  const units = (v: unknown, what: string) => {
+    const s = String(v ?? '').trim();
+    if (!s || /^0*\.?0*$/.test(s)) return null;
+    try {
+      return parseAmount(s, a.rows[0].decimals);
+    } catch (e) {
+      throw new GiftError(400, `${what}: ${(e as Error).message}`);
+    }
+  };
+  const least = units(input.minAmount, 'Smallest gift') ?? 0n;
+  const cap = units(input.dailyCap, 'Daily limit');
+  if (cap !== null && cap < least) throw new GiftError(400, 'The daily limit cannot be below the smallest gift');
+  await pool.query(
+    `INSERT INTO gift_assets (asset, min_amount, daily_cap, updated_by) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (asset) DO UPDATE SET min_amount = $2, daily_cap = $3, updated_by = $4, updated_at = now()`,
+    [code, least.toString(), cap?.toString() ?? null, adminUid],
+  );
+}
+
+/** No new gifts of this token. Open ones go on and end as usual. */
+export async function removeGiftAsset(asset: unknown, pool: pg.Pool = getPool()): Promise<void> {
+  await pool.query('DELETE FROM gift_assets WHERE asset = $1', [String(asset ?? '')]);
+}
+
+/** What the sender gave in the last 24 hours, per token, without what came back. */
+export async function givenToday(uid: string, db: Db = getPool()): Promise<Record<string, string>> {
+  const r = await db.query<{ asset: string; total: string }>(
+    "SELECT asset, sum(total - refunded)::text AS total FROM gifts WHERE uid = $1 AND created_at > now() - interval '24 hours' GROUP BY asset", [uid],
+  );
+  return Object.fromEntries(r.rows.map((x) => [x.asset, x.total]));
+}
+
+async function checkGiftLimits(c: pg.PoolClient, uid: string, asset: string, total: bigint): Promise<void> {
+  await assertCanSendOut(c, uid, (status, m) => new GiftError(status, m));
+  const a = (await giftAssets(c)).find((x) => x.code === asset);
+  if (!a) throw new GiftError(400, 'Gifts of this token are not possible', 'asset');
+  if (total < BigInt(a.minAmount)) throw new GiftError(400, `The smallest gift is ${human(a.minAmount, a.decimals)} ${asset}`);
+  if (a.dailyCap === null) return;
+  const left = BigInt(a.dailyCap) - BigInt((await givenToday(uid, c))[asset] ?? 0);
+  if (total > left) throw new GiftError(400, `You can still give ${human((left > 0n ? left : 0n).toString(), a.decimals)} ${asset} today`);
+}
+
 /* ------------------------------------------------------------------ */
 /* sending                                                              */
 /* ------------------------------------------------------------------ */
@@ -210,11 +277,11 @@ export async function createGift(uid: string, input: GiftInput, dir: UserDirecto
 
   try {
     return await inTx(pool, async (c) => {
-      // the lock of internal transfers: both share the daily cap
+      // the lock of internal transfers: the security check adds up both
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`itx:${uid}`]);
       const again = await existing(c);
       if (again) return senderView(again);
-      await checkLimits(c, uid, asset, t.total);
+      await checkGiftLimits(c, uid, asset, t.total);
       const open = await c.query<{ n: number }>("SELECT count(*)::int AS n FROM gifts WHERE uid = $1 AND status = 'open' AND expires_at > now()", [uid]);
       if (open.rows[0].n >= MAX_OPEN) throw new GiftError(409, `You already have ${MAX_OPEN} open gifts`, 'too_many', { max: MAX_OPEN });
       await guardSend(
@@ -405,8 +472,10 @@ export async function giftHistory(uid: string, limit = 50, pool: pg.Pool = getPo
 
 export async function adminGifts(pool: pg.Pool = getPool()) {
   await expireGifts(pool);
-  const [settings, totals, list] = await Promise.all([
+  const [settings, assets, choices, totals, list] = await Promise.all([
     giftSettings(pool),
+    giftAssets(pool),
+    pool.query<{ code: string; name: string }>(`SELECT a.code, a.name FROM assets a WHERE ${LISTED} AND NOT EXISTS (SELECT 1 FROM gift_assets t WHERE t.asset = a.code) ORDER BY a.code`),
     pool.query<{ asset: string; decimals: number; gifts: number; people: number; given: string; locked: string }>(
       `SELECT g.asset, a.decimals, count(*)::int AS gifts, sum(g.claimed)::int AS people, sum(g.claimed_sum)::text AS given,
               coalesce(sum(g.total - g.claimed_sum) FILTER (WHERE g.status = 'open'), 0)::text AS locked
@@ -414,7 +483,7 @@ export async function adminGifts(pool: pg.Pool = getPool()) {
     ),
     pool.query<GiftRow & { account_no: string | null }>(`SELECT ${COLS}, (SELECT n.account_no FROM user_account_numbers n WHERE n.uid = g.uid) AS account_no FROM gifts g ORDER BY g.id DESC LIMIT 100`),
   ]);
-  return { settings, totals: totals.rows, gifts: list.rows.map((g) => ({ ...senderView(g), uid: g.uid, sender: g.sender_name, accountNo: g.account_no })) };
+  return { settings, assets, choices: choices.rows, totals: totals.rows, gifts: list.rows.map((g) => ({ ...senderView(g), uid: g.uid, sender: g.sender_name, accountNo: g.account_no })) };
 }
 
 export async function stopGift(publicId: unknown, adminUid: string, pool: pg.Pool = getPool()): Promise<void> {

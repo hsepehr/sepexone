@@ -1294,5 +1294,9 @@
  "This gift has ended.": "Hadiah ini sudah berakhir.",
  "This gift is paused for now.": "Hadiah ini sedang dijeda.",
  "This gift is only for users with a verified identity.": "Hadiah ini hanya untuk pengguna dengan identitas terverifikasi.",
- "This gift was already opened on this device with another account.": "Hadiah ini sudah dibuka di perangkat ini dengan akun lain."
+ "This gift was already opened on this device with another account.": "Hadiah ini sudah dibuka di perangkat ini dengan akun lain.",
+ "Search tokens": "Cari token",
+ "Token": "Token",
+ "No token has been added for gifts yet.": "Belum ada token yang ditambahkan untuk hadiah.",
+ "Gifts of this token are not possible right now.": "Hadiah dengan token ini belum bisa dibuat saat ini."
 }

@@ -1294,5 +1294,9 @@
  "This gift has ended.": "یہ تحفہ ختم ہو چکا ہے۔",
  "This gift is paused for now.": "یہ تحفہ فی الحال رکا ہوا ہے۔",
  "This gift is only for users with a verified identity.": "یہ تحفہ صرف ان صارفین کے لیے ہے جن کی شناخت کی تصدیق ہو چکی ہے۔",
- "This gift was already opened on this device with another account.": "یہ تحفہ اسی ڈیوائس پر دوسرے اکاؤنٹ سے پہلے ہی کھولا جا چکا ہے۔"
+ "This gift was already opened on this device with another account.": "یہ تحفہ اسی ڈیوائس پر دوسرے اکاؤنٹ سے پہلے ہی کھولا جا چکا ہے۔",
+ "Search tokens": "ٹوکن تلاش کریں",
+ "Token": "ٹوکن",
+ "No token has been added for gifts yet.": "ابھی تک تحفوں کے لیے کوئی ٹوکن شامل نہیں کیا گیا۔",
+ "Gifts of this token are not possible right now.": "ابھی اس ٹوکن سے تحفہ نہیں بنایا جا سکتا۔"
 }

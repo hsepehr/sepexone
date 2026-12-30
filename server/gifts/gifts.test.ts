@@ -11,9 +11,10 @@ import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../
 import { runMigrations } from '../ledger/migrate.ts';
 import { SecurityError, setBlocked } from '../security/controls.ts';
 import { withPin } from '../security/testPin.ts';
-import { usage, type UserDirectory } from '../transfers/transfers.ts';
+import { type UserDirectory } from '../transfers/transfers.ts';
 import {
-  adminGifts, claimGift, cleanCode, createGift, drawShare, expireGifts, GiftError, giftHistory, giftReceivers, giftTerms, moveGiftClaims, myGifts, saveGiftSettings, stopGift,
+  adminGifts, claimGift, cleanCode, createGift, drawShare, expireGifts, GiftError, giftHistory, giftReceivers, giftTerms, givenToday, moveGiftClaims, myGifts, removeGiftAsset, saveGiftAsset,
+  saveGiftSettings, stopGift,
   type GiftInput,
 } from './gifts.ts';
 
@@ -47,8 +48,6 @@ const endNow = (id: string) => pool.query("UPDATE gifts SET expires_at = now() -
 before(async () => {
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await runMigrations(pool, () => {});
-  await pool.query('UPDATE internal_transfer_settings SET enabled = true');
-  await pool.query("UPDATE internal_transfer_assets SET enabled = true, min_amount = 10000, daily_cap = 1000000000 WHERE asset = 'USDT'");
   await pool.query('UPDATE hot_wallet_settings SET second_factor_above_usd = NULL WHERE id');
   await fund(SENDER, 500n * USDT);
 });
@@ -110,9 +109,34 @@ describe('shares', () => {
 });
 
 describe('a gift', () => {
-  test('starts closed; an admin opens it', async () => {
+  test('starts closed and without tokens; an admin opens it and adds tokens Sepex has', async () => {
     await rejects(make(), 403, 'off');
     await saveGiftSettings({ enabled: true }, 'admin', pool);
+    // internal transfers are still off here: they have nothing to do with gifts
+    await rejects(make(), 400, 'asset');
+    assert.ok((await adminGifts(pool)).choices.some((a) => a.code === 'USDT'));
+    await rejects(saveGiftAsset({ asset: 'NOPE' }, 'admin', pool), 400);
+    await rejects(saveGiftAsset({ asset: 'USDT', minAmount: '5', dailyCap: '1' }, 'admin', pool), 400);
+    await rejects(saveGiftAsset({ asset: 'USDT', minAmount: '-5' }, 'admin', pool), 400);
+    await saveGiftAsset({ asset: 'usdt', minAmount: '0.01', dailyCap: '1000' }, 'admin', pool);
+    const { assets, choices } = await adminGifts(pool);
+    assert.deepEqual(assets.map((a) => [a.code, a.minAmount, a.dailyCap]), [['USDT', '10000', '1000000000']]);
+    assert.ok(!choices.some((a) => a.code === 'USDT'));
+  });
+
+  test('a token that is taken out or delisted makes no new gift; the open one goes on', async () => {
+    const g = await make({ people: 2 });
+    await removeGiftAsset('USDT', pool);
+    await rejects(make(), 400, 'asset');
+    assert.equal((await claim('late', g.code)).amount, '500000');
+    await saveGiftAsset({ asset: 'USDT', minAmount: '0.01', dailyCap: '' }, 'admin', pool);
+    assert.equal((await adminGifts(pool)).assets[0].dailyCap, null);
+    await pool.query("UPDATE assets SET is_active = false WHERE code = 'USDT'");
+    await rejects(make(), 400, 'asset');
+    await rejects(saveGiftAsset({ asset: 'USDT' }, 'admin', pool), 400);
+    await pool.query("UPDATE assets SET is_active = true WHERE code = 'USDT'");
+    await saveGiftAsset({ asset: 'USDT', minAmount: '0.01', dailyCap: '1000' }, 'admin', pool);
+    await stopGift(g.id, 'admin', pool);
   });
 
   test('asks for the PIN, locks the money at once, and a second click makes no second gift', async () => {
@@ -238,15 +262,16 @@ describe('a gift', () => {
     assert.equal(await free('many'), 20n * USDT);
   });
 
-  test('gifts and transfers share the daily cap, and gifts count for the limit of large sends', async () => {
+  test('the daily limit counts what was really given, and gifts count for the limit of large sends', async () => {
     await fund('capped', 900n * USDT);
-    await pool.query("UPDATE internal_transfer_assets SET daily_cap = 10000000 WHERE asset = 'USDT'");
+    await saveGiftAsset({ asset: 'USDT', dailyCap: '10' }, 'admin', pool);
     const g = await make({ total: '6', people: 2 }, 'capped');
     await rejects(make({ total: '5' }, 'capped'), 400);
-    assert.deepEqual(await usage('capped', pool), { count: 0, byAsset: { USDT: '6000000' } });
+    assert.deepEqual(await givenToday('capped', pool), { USDT: '6000000' });
     await claim('g1', g.code);
     await stopGift(g.id, 'admin', pool); // 3 came back
-    await pool.query("UPDATE internal_transfer_assets SET daily_cap = 1000000000 WHERE asset = 'USDT'");
+    assert.deepEqual(await givenToday('capped', pool), { USDT: '3000000' });
+    await saveGiftAsset({ asset: 'USDT', dailyCap: '1000' }, 'admin', pool);
     await pool.query('UPDATE hot_wallet_settings SET second_factor_above_usd = 5 WHERE id');
     await make({ total: '1' }, 'capped'); // 3 + 1
     await assert.rejects(make({ total: '2' }, 'capped'), (e: unknown) => e instanceof SecurityError && e.info?.need === 'telegram');

@@ -1294,5 +1294,9 @@
  "This gift has ended.": "Ce cadeau est terminé.",
  "This gift is paused for now.": "Ce cadeau est en pause pour le moment.",
  "This gift is only for users with a verified identity.": "Ce cadeau est réservé aux utilisateurs dont l'identité est vérifiée.",
- "This gift was already opened on this device with another account.": "Ce cadeau a déjà été ouvert sur cet appareil avec un autre compte."
+ "This gift was already opened on this device with another account.": "Ce cadeau a déjà été ouvert sur cet appareil avec un autre compte.",
+ "Search tokens": "Rechercher des tokens",
+ "Token": "Token",
+ "No token has been added for gifts yet.": "Aucun token n'a encore été ajouté pour les cadeaux.",
+ "Gifts of this token are not possible right now.": "Les cadeaux avec ce token ne sont pas possibles pour le moment."
 }

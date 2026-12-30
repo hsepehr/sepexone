@@ -1689,5 +1689,9 @@
  "This gift has ended.": "د دې ډالۍ وخت پای ته رسېدلی دی.",
  "This gift is paused for now.": "دا ډالۍ اوس مهال درول شوې ده.",
  "This gift is only for users with a verified identity.": "دا ډالۍ یوازې د هغو کاروونکو لپاره ده چې هویت یې تایید شوی وي.",
- "This gift was already opened on this device with another account.": "دا ډالۍ په همدې وسیله کې له بل حساب سره پرانیستل شوې ده."
+ "This gift was already opened on this device with another account.": "دا ډالۍ په همدې وسیله کې له بل حساب سره پرانیستل شوې ده.",
+ "Search tokens": "ټوکن ولټوئ",
+ "Token": "ټوکن",
+ "No token has been added for gifts yet.": "تر اوسه د ډالیو لپاره کوم ټوکن نه دی زیات شوی.",
+ "Gifts of this token are not possible right now.": "اوس مهال په دې ټوکن ډالۍ نه شي جوړېدای."
 }

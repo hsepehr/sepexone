@@ -6,7 +6,7 @@
 --   after 24 hours sender locked 'gift:<id>'  -> sender available, what is left   (gift_refund)
 -- Every gift has a locked account of its own, which cannot go below zero, so a gift can never pay more than it holds.
 --
--- Starts SWITCHED OFF: an admin opens it. Which tokens can be sent, and how much a day, follows internal transfers.
+-- Starts SWITCHED OFF and without tokens: an admin opens it and adds the tokens that can be given away.
 
 ALTER TABLE ledger_transactions DROP CONSTRAINT ledger_transactions_type_check;
 ALTER TABLE ledger_transactions ADD CONSTRAINT ledger_transactions_type_check CHECK (type IN (
@@ -25,6 +25,15 @@ CREATE TABLE gift_settings (
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO gift_settings (updated_by) VALUES ('migration');
+
+-- The tokens gifts can be made of. Taking one out ends nothing: open gifts of it go on.
+CREATE TABLE gift_assets (
+  asset       text PRIMARY KEY REFERENCES assets(code) ON UPDATE CASCADE ON DELETE CASCADE,
+  min_amount  numeric(78, 0) NOT NULL DEFAULT 0 CHECK (min_amount >= 0),   -- the smallest gift
+  daily_cap   numeric(78, 0) CHECK (daily_cap > 0),                        -- of one sender in 24 hours; NULL = no limit
+  updated_by  text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE gifts (
   id           bigserial PRIMARY KEY,
