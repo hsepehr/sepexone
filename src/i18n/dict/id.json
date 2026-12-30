@@ -1219,5 +1219,7 @@
  "Collect": "Terima",
  "It was not accepted last time.": "Terakhir kali tidak diterima.",
  "Your username or link": "Nama pengguna atau tautan Anda",
- "This reward is paid from your own account, so you cannot collect it.": "Hadiah ini dibayar dari akun Anda sendiri, jadi Anda tidak bisa menerimanya."
+ "This reward is paid from your own account, so you cannot collect it.": "Hadiah ini dibayar dari akun Anda sendiri, jadi Anda tidak bisa menerimanya.",
+ "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "Musim belum dimulai. Yang Anda selesaikan tetap dihitung, dan poinnya diterima saat musim dimulai.",
+ "Done · waits for the season": "Selesai · menunggu musim"
 }

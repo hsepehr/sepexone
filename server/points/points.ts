@@ -243,11 +243,12 @@ export function syncSoon(): void {
 /* tasks                                                                */
 /* ------------------------------------------------------------------ */
 
-/** done = collected; ready = finished but waits for the identity check; open = not finished. */
+/** claim = finished, the user can collect it now; ready = finished, waits for the identity check; soon = finished, waits for a season; done = collected. */
 export interface TaskState {
   code: string;
+  /** all that can be collected now, or what one time gives */
   points: number;
-  state: 'done' | 'ready' | 'open';
+  state: 'done' | 'claim' | 'ready' | 'soon' | 'open';
   /** how far, for tasks that take several days */
   progress?: { done: number; of: number };
   /** times collected this season, for tasks that repeat */
@@ -264,15 +265,41 @@ const utcDay = (d: Date) => Math.floor(d.getTime() / DAY);
 const mondayOf = (day: number) => day - ((day + 3) % 7);
 const dayText = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
 
-/** Looks at what the user really did, collects what is finished, and returns the task list. */
-export async function userTasks(uid: string, pool: pg.Pool = getPool()): Promise<TaskState[]> {
+/** The first day before the season with Spot trades worth enough that paid a fee. */
+async function earlierSpotDay(uid: string, before: Date, prices: Prices, pool: pg.Pool): Promise<Finished[]> {
+  const r = await pool.query<{ day: number; asset: string; amount: string; at: Date }>(
+    `SELECT floor(extract(epoch FROM t.created_at) / 86400)::int AS day, m.quote_asset AS asset, sum(t.quote_amount)::text AS amount, max(t.created_at) AS at
+       FROM (SELECT id, side, market FROM orders WHERE owner_type = 'user' AND owner_id = $1 ORDER BY id DESC LIMIT 500) o
+       JOIN trades t ON (t.maker_order_id = o.id OR t.taker_order_id = o.id)
+       JOIN markets m ON m.symbol = o.market
+      WHERE t.created_at < $2 AND (CASE WHEN o.side = 'buy' THEN t.buyer_fee ELSE t.seller_fee END) > 0
+      GROUP BY 1, 2 ORDER BY 1`,
+    [uid, before],
+  );
+  const usd = new Map<number, number>();
+  for (const x of r.rows) {
+    const total = (usd.get(x.day) ?? 0) + ((await usdValue(prices, x.asset, x.amount)) ?? 0);
+    usd.set(x.day, total);
+    if (total >= TASK_MIN_USD - 1e-6) return [{ key: 'once', at: x.at }];
+  }
+  return [];
+}
+
+/**
+ * Looks at what the user really did and returns the task list. `collect` is the code of a task whose finished times are
+ * collected first (the user pressed Collect). First times (deposit, trade, P2P order) also count from before the season.
+ */
+export async function userTasks(uid: string, pool: pg.Pool = getPool(), collect?: string): Promise<TaskState[]> {
   const [s, all, settings] = await Promise.all([currentSeason(pool), listTasks(pool), getSettings(pool)]);
   const tasks = all.filter((t) => t.enabled && (t.code !== 'telegram' || settings.telegramChannel));
-  if (!s) return tasks.map((t) => ({ code: t.code, points: t.points, state: 'open' }));
 
   const now = new Date();
-  const end = new Date(Math.min(now.getTime(), s.ends_at.getTime()));
-  const open = isRunning(s);
+  const [from, to] = s ? [s.starts_at, s.ends_at] : [now, now];
+  const end = new Date(Math.min(now.getTime(), to.getTime()));
+  // no season, or the last one can no longer be collected: what is finished waits for the next
+  const between = !s || now.getTime() >= to.getTime() + GRACE_DAYS * DAY;
+  const open = isRunning(s) || between;
+  const until = between ? now : to;
   const prices = priceBook(pool);
   const worth = async (asset: string, units: string) => ((await usdValue(prices, asset, units)) ?? 0) >= TASK_MIN_USD - 1e-6;
   const [kyc, totp, deposits, days, p2p, stakes, member, collected] = await Promise.all([
@@ -280,24 +307,24 @@ export async function userTasks(uid: string, pool: pg.Pool = getPool()): Promise
     pool.query("SELECT 1 FROM user_totp WHERE uid = $1 AND enabled_at IS NOT NULL", [uid]),
     pool.query<{ asset: string; amount: string; created_at: Date }>(
       `SELECT asset, amount::text, created_at FROM chain_deposits
-        WHERE uid = $1 AND status IN ('credited', 'manual_credited') AND asset IS NOT NULL AND created_at BETWEEN $2 AND $3 ORDER BY id LIMIT 200`,
-      [uid, s.starts_at, s.ends_at],
+        WHERE uid = $1 AND status IN ('credited', 'manual_credited') AND asset IS NOT NULL AND created_at <= $2 ORDER BY id LIMIT 200`,
+      [uid, until],
     ),
     // only days with trades that paid a fee
     pool.query<{ day: number; at: Date }>(
       `SELECT floor(extract(epoch FROM occurred_at) / 86400)::int AS day, max(occurred_at) AS at FROM points_events
         WHERE season_id = $1 AND uid = $2 AND kind = 'spot' AND points > 0 GROUP BY 1 HAVING sum(volume_usd) >= $3 ORDER BY 1`,
-      [s.id, uid, TASK_MIN_USD - 1e-6],
+      [s?.id ?? 0, uid, TASK_MIN_USD - 1e-6],
     ),
     pool.query<{ asset: string; amount: string; finished_at: Date }>(
       `SELECT asset, amount::text, finished_at FROM p2p_orders
-        WHERE (buyer_uid = $1 OR seller_uid = $1) AND status = 'completed' AND finished_at BETWEEN $2 AND $3 ORDER BY id LIMIT 200`,
-      [uid, s.starts_at, s.ends_at],
+        WHERE (buyer_uid = $1 OR seller_uid = $1) AND status = 'completed' AND finished_at <= $2 ORDER BY id LIMIT 200`,
+      [uid, until],
     ),
     pool.query<{ asset: string; amount: string; from: Date; to: Date }>(
       `SELECT asset, amount::text, greatest(created_at, $2) AS from, least(coalesce(closed_at, $3), $3) AS to FROM stakes
         WHERE uid = $1 AND created_at < $3 AND (closed_at IS NULL OR closed_at > $2)`,
-      [uid, s.starts_at, end],
+      [uid, from, end],
     ),
     pool.query<{ checked_at: Date }>('SELECT checked_at FROM points_telegram_members WHERE uid = $1', [uid]),
     pool.query<{ source_key: string; season_id: number }>("SELECT source_key, season_id FROM points_events WHERE uid = $1 AND task IS NOT NULL", [uid]),
@@ -317,41 +344,40 @@ export async function userTasks(uid: string, pool: pg.Pool = getPool()): Promise
   for (const x of stakes.rows) if (await worth(x.asset, x.amount)) stakedFor = Math.max(stakedFor, (x.to.getTime() - x.from.getTime()) / DAY);
   const stakeMonths = Math.floor(stakedFor / STAKE_DAYS);
 
+  const hasSpot = collected.rows.some((r) => r.source_key === `task:first_spot:${uid}:once`);
   const finished: Record<string, Finished[]> = {
     kyc: verified && open ? [{ key: 'once', at: now }] : [],
     authenticator: totp.rowCount && open ? [{ key: 'once', at: now }] : [],
     first_deposit: await firstWorth(deposits.rows, (i) => deposits.rows[i].created_at),
-    first_spot: days.rows.length ? [{ key: 'once', at: days.rows[0].at }] : [],
+    first_spot: days.rows.length ? [{ key: 'once', at: days.rows[0].at }] : hasSpot ? [] : await earlierSpotDay(uid, between ? now : from, prices, pool),
     first_p2p: await firstWorth(p2p.rows, (i) => p2p.rows[i].finished_at),
     telegram: member.rowCount && open ? [{ key: 'once', at: now }] : [],
     weekly_trader: [...weeks].filter(([, at]) => at.length >= WEEKLY_DAYS).map(([monday, at]) => ({ key: dayText(monday), at: at[WEEKLY_DAYS - 1] })),
-    staking_30d: Array.from({ length: stakeMonths }, (_, i) => ({ key: `s${s.id}-${i + 1}`, at: end })),
+    staking_30d: Array.from({ length: stakeMonths }, (_, i) => ({ key: `s${s?.id}-${i + 1}`, at: end })),
   };
 
-  const mayCollect = verified && now.getTime() < s.ends_at.getTime() + GRACE_DAYS * DAY;
   const have = new Map(collected.rows.map((r) => [r.source_key, r.season_id]));
   const out: TaskState[] = [];
   for (const t of tasks) {
     const prefix = `task:${t.code}:${uid}:`;
-    const waiting: Finished[] = [];
-    for (const f of finished[t.code] ?? []) {
-      const key = prefix + f.key;
-      if (have.has(key)) continue;
-      if (!mayCollect) waiting.push(f);
-      else {
-        await addEvent(pool, s.id, { uid, kind: 'task', points: t.points, key, task: t.code, at: f.at });
-        have.set(key, s.id);
+    let waiting = (finished[t.code] ?? []).filter((f) => !have.has(prefix + f.key) && (!between || f.key === 'once'));
+    if (t.code === collect && s && !between && verified) {
+      for (const f of waiting) {
+        await addEvent(pool, s.id, { uid, kind: 'task', points: t.points, key: prefix + f.key, task: t.code, at: f.at < from ? now : f.at });
+        have.set(prefix + f.key, s.id);
       }
+      waiting = [];
     }
+    const waits: TaskState['state'] | null = !waiting.length ? null : between ? 'soon' : verified ? 'claim' : 'ready';
     const mine = [...have].filter(([k]) => k.startsWith(prefix));
-    const times = mine.filter(([, season]) => season === s.id).length;
-    const base = { code: t.code, points: t.points };
+    const times = mine.filter(([, season]) => season === s?.id).length;
+    const base = { code: t.code, points: t.points * Math.max(1, waiting.length) };
     if (t.code === 'weekly_trader') {
       const doneNow = have.has(prefix + dayText(mondayOf(utcDay(now))));
-      out.push({ ...base, state: doneNow ? 'done' : waiting.length ? 'ready' : 'open', progress: { done: Math.min(thisWeek, WEEKLY_DAYS), of: WEEKLY_DAYS }, times });
+      out.push({ ...base, state: waits ?? (doneNow ? 'done' : 'open'), progress: { done: Math.min(thisWeek, WEEKLY_DAYS), of: WEEKLY_DAYS }, times });
     } else if (t.code === 'staking_30d') {
-      out.push({ ...base, state: waiting.length ? 'ready' : 'open', progress: { done: Math.floor(stakedFor - stakeMonths * STAKE_DAYS), of: STAKE_DAYS }, times });
-    } else out.push({ ...base, state: mine.length ? 'done' : waiting.length ? 'ready' : 'open' });
+      out.push({ ...base, state: waits ?? 'open', progress: { done: Math.floor(stakedFor - stakeMonths * STAKE_DAYS), of: STAKE_DAYS }, times });
+    } else out.push({ ...base, state: waits ?? (mine.length ? 'done' : 'open') });
   }
   return out;
 }

@@ -1219,5 +1219,7 @@
  "Collect": "Ödülü al",
  "It was not accepted last time.": "Geçen sefer kabul edilmedi.",
  "Your username or link": "Kullanıcı adınız veya bağlantınız",
- "This reward is paid from your own account, so you cannot collect it.": "Bu ödül kendi hesabınızdan ödeniyor, bu yüzden onu alamazsınız."
+ "This reward is paid from your own account, so you cannot collect it.": "Bu ödül kendi hesabınızdan ödeniyor, bu yüzden onu alamazsınız.",
+ "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "Sezon henüz başlamadı. Tamamladıklarınız sayılır, puanlarını sezon başlayınca alırsınız.",
+ "Done · waits for the season": "Tamam · sezon bekleniyor"
 }

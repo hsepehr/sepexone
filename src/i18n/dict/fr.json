@@ -1219,5 +1219,7 @@
  "Collect": "Recevoir",
  "It was not accepted last time.": "Refusé la dernière fois.",
  "Your username or link": "Votre nom d’utilisateur ou lien",
- "This reward is paid from your own account, so you cannot collect it.": "Cette récompense est payée depuis votre propre compte, vous ne pouvez donc pas la recevoir."
+ "This reward is paid from your own account, so you cannot collect it.": "Cette récompense est payée depuis votre propre compte, vous ne pouvez donc pas la recevoir.",
+ "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "La saison n’a pas encore commencé. Ce que vous terminez compte, et vous recevrez les points au début de la saison.",
+ "Done · waits for the season": "Terminé · en attente de la saison"
 }
