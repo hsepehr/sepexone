@@ -245,6 +245,7 @@ export async function deleteAsset(codeIn: string, adminUid: string, pool: pg.Poo
       `SELECT EXISTS (SELECT 1 FROM accounts WHERE asset = $1)
            OR EXISTS (SELECT 1 FROM chain_deposits WHERE asset = $1)
            OR EXISTS (SELECT 1 FROM withdrawals WHERE asset = $1)
+           OR EXISTS (SELECT 1 FROM points_custom_tasks WHERE asset = $1)
            OR EXISTS (SELECT 1 FROM markets WHERE $1 IN (base_asset, quote_asset)) AS used`,
       [code],
     );

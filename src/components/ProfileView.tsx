@@ -10,13 +10,12 @@ import {
   Loader2,
   Unlink,
   KeyRound,
-  ListChecks,
   LogOut,
   Pencil,
   Pickaxe,
   RefreshCw,
   ShieldCheck,
-  Users,
+  Sparkles,
 } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import type { NavSection } from '../types/exchange';
@@ -309,10 +308,9 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
   const evmNonZero = evmBalances.filter((b) => Number(b.balance) > 0).slice(0, 4);
 
   const rewards = [
-    { id: 'referral', icon: Users, title: L('رفرال', 'Referrals'), text: L('دوستان را دعوت کنید و پاداش بگیرید', 'Invite friends, earn rewards'), soon: true },
-    { id: 'tasks', icon: ListChecks, title: L('تسک‌ها', 'Tasks'), text: L('تسک روزانه انجام دهید', 'Complete daily tasks'), soon: true },
-    { id: 'staking', icon: Coins, title: L('استیکینگ', 'Staking'), text: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), soon: false },
-    { id: 'mining', icon: Pickaxe, title: L('ماینینگ', 'Mining'), text: L('ماینینگ روزانه', 'Daily mining'), soon: true },
+    { id: 'points' as const, icon: Sparkles, title: L('پوینت', 'Points'), text: L('پوینت معامله و تسک‌ها', 'Points for trades and tasks'), soon: false },
+    { id: 'staking' as const, icon: Coins, title: L('استیکینگ', 'Staking'), text: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), soon: false },
+    { id: 'mining' as const, icon: Pickaxe, title: L('ماینینگ', 'Mining'), text: L('ماینینگ روزانه', 'Daily mining'), soon: true },
   ];
 
   return (
@@ -362,7 +360,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
               <>
                 <h1 className="text-xl sm:text-2xl font-bold text-white">{accountKind === 'guest' ? L('شما مهمان هستید', 'You are a guest') : L('وارد نشده‌اید', 'Not signed in')}</h1>
                 <p className="text-sm text-slate-400 max-w-xl">
-                  {L('با گوگل یا تلگرام حساب بسازید تا نام و عکس شما نمایش داده شود و در رفرال، تسک، استیکینگ و ماینینگ شرکت کنید. برای خرید و فروش ساده، فقط کیف پول وصل کنید.', 'Create an account with Google or Telegram to keep a profile and join referrals, tasks, staking and mining. To just buy or sell, connect a wallet.')}
+                  {L('با گوگل یا تلگرام حساب بسازید تا نام و عکس شما نمایش داده شود و در پوینت، تسک، استیکینگ و ماینینگ شرکت کنید. برای خرید و فروش ساده، فقط کیف پول وصل کنید.', 'Create an account with Google or Telegram to keep a profile and join points, tasks, staking and mining. To just buy or sell, connect a wallet.')}
                 </p>
               </>
             )}
@@ -506,7 +504,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
                     key={r.id}
                     type="button"
                     disabled={!clickable}
-                    onClick={() => clickable && onNavigate('staking')}
+                    onClick={() => r.id !== 'mining' && onNavigate(r.id)}
                     className={`relative text-start p-3 rounded-xl border ${
                       clickable ? 'bg-emerald-950/30 border-emerald-800/50 hover:border-emerald-500/60 cursor-pointer' : 'bg-slate-900/60 border-slate-800 cursor-default'
                     }`}

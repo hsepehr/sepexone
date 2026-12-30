@@ -13,7 +13,7 @@ import {
   Target,
   Sprout,
   Pickaxe,
-  Gift,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { LanguageMenu } from './LanguageMenu';
@@ -95,7 +95,7 @@ export const HEADER_MENU_SLOT_ID = 'sepex-header-menu-slot';
 type MenuGroup = 'trade' | 'earn';
 interface MenuItem {
   /** a page of the exchange, or a coming-soon entry */
-  id: NavSection | 'predict' | 'mining' | 'referral';
+  id: NavSection | 'predict' | 'mining';
   label: string;
   hint: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -165,8 +165,8 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
       items: [
         { id: 'pools', label: L('استخر', 'Pool'), hint: L('تأمین نقدینگی و کارمزد', 'Provide liquidity, earn fees'), icon: Droplets },
         { id: 'staking', label: labels.nav.staking, hint: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), icon: Coins },
+        { id: 'points', label: L('پوینت', 'Points'), hint: L('پوینت معامله و تسک‌ها', 'Points for trades and tasks'), icon: Sparkles },
         { id: 'mining', label: L('ماینینگ', 'Mining'), hint: L('ماینینگ روزانه', 'Daily mining'), icon: Pickaxe, soon: true },
-        { id: 'referral', label: L('رفرال', 'Referral'), hint: L('دعوت دوستان و پاداش', 'Invite friends, earn rewards'), icon: Gift, soon: true },
       ],
     },
   };
