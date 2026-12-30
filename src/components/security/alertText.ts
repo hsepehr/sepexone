@@ -38,6 +38,10 @@ export function alertText(alert: string, vars: string[]): { title: string; body:
       return { title: 'Card topped up', body: `$${vars[0]} was added to your virtual card.` };
     case 'card_refused':
       return { title: 'Card order not completed', body: `${vars[0]} USDT is back in your balance. Reason: ${vars[1]}` };
+    case 'task_paid':
+      return { title: 'Task accepted', body: `${vars[1]} was added to your account for "${vars[0]}".` };
+    case 'task_refused':
+      return { title: 'Task not accepted', body: `"${vars[0]}" was not accepted.${vars[1] ? ` Reason: ${vars[1]}` : ''} You can try it again.` };
     default:
       return null;
   }

@@ -1,7 +1,7 @@
 /** Points page: the season, how points are earned, tasks and the ranking. Trading fees are only named here, never on Swap. */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  BadgeCheck, CalendarCheck, Check, CheckCircle2, ChevronDown, Coins, Clock, Handshake, KeyRound, LineChart, ListChecks, Send, Sparkles, Trophy, Wallet, Zap,
+  BadgeCheck, CalendarCheck, Check, CheckCircle2, ChevronDown, Coins, Clock, Gift, Handshake, KeyRound, LineChart, ListChecks, Send, Sparkles, Trophy, Wallet, Zap,
 } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../../firebase';
@@ -9,12 +9,14 @@ import { dateLocale, tr } from '../../i18n';
 import type { NavSection } from '../../types/exchange';
 import { Notice, PrimaryButton } from '../portfolio/Sheet';
 import { card, inner } from '../staking/PoolStaking';
+import { RewardTasks, written, type ClaimState, type CustomTask } from './RewardTasks';
 
 interface Shared {
   season: { number: number; startsAt: string; endsAt: string; running: boolean } | null;
   rates: { taker: number; maker: number; p2pMax: number };
   tasks: Array<{ code: string; points: number }>;
   channel: string | null;
+  custom: CustomTask[];
   top: Array<{ rank: number; nickname: string | null; number: string; points: string }>;
 }
 interface TaskState {
@@ -31,9 +33,13 @@ interface Mine {
     spot: string;
     p2p: string;
     tasks: string;
-    recent: Array<{ id: string; kind: 'spot' | 'p2p' | 'task' | 'adjust'; task: string | null; points: string; note: string | null; at: string }>;
+    recent: Array<{ id: string; kind: 'spot' | 'p2p' | 'task' | 'adjust'; task: string | null; title: string | null; title_en: string | null; points: string; note: string | null; at: string }>;
   } | null;
   tasks: TaskState[];
+  custom: ClaimState[];
+  /** tokens from tasks so far */
+  tokens: Array<{ asset: string; amount: string }>;
+  verified: boolean;
   /** the number of this user's own row in the ranking */
   place: string | null;
 }
@@ -176,6 +182,15 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
               </PrimaryButton>
             </div>
           )}
+          {mine && mine.tokens.length > 0 && (
+            <button type="button" onClick={() => onNavigate('portfolio')} className="flex w-full cursor-pointer flex-wrap items-center gap-2 rounded-2xl border border-amber-400/20 bg-amber-400/[0.06] p-3.5 text-start text-sm text-slate-200">
+              <Gift className="h-4 w-4 text-amber-300" />
+              {tr('توکن‌هایی که از تسک‌ها گرفته‌اید:', 'Tokens you got from tasks:')}
+              {mine.tokens.map((t) => (
+                <span key={t.asset} dir="ltr" className="font-mono-num font-bold text-amber-300">{fmt(t.amount, 9)} {t.asset}</span>
+              ))}
+            </button>
+          )}
           {meError && uid && <Notice kind="error">{meError}</Notice>}
           {failed && <Notice kind="error">{tr('پوینت‌ها بارگذاری نشد. کمی بعد دوباره امتحان کنید.', 'Points could not be loaded. Please try again later.')}</Notice>}
 
@@ -202,6 +217,19 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
           </p>
         </div>
       </section>
+
+      {all && (
+        <RewardTasks
+          tasks={all.custom}
+          states={mine?.custom ?? []}
+          signedIn={Boolean(uid)}
+          verified={mine?.verified ?? true}
+          running={running}
+          onSignIn={() => setAuthModalOpen(true)}
+          onVerify={() => onNavigate('profile')}
+          onChange={loadMe}
+        />
+      )}
 
       <div className="grid items-start gap-5 lg:grid-cols-[1.25fr_1fr]">
         <section className={card}>
@@ -340,7 +368,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
                   <li key={e.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                     <div className="min-w-0">
                       <div className="truncate text-slate-100">
-                        {e.kind === 'spot' ? tr('معاملهٔ اسپات', 'Spot trade') : e.kind === 'p2p' ? tr('معاملهٔ P2P', 'P2P order') : e.kind === 'task' ? taskInfo(e.task ?? '').title : tr('اصلاح پشتیبانی', 'Correction by support')}
+                        {e.kind === 'spot' ? tr('معاملهٔ اسپات', 'Spot trade') : e.kind === 'p2p' ? tr('معاملهٔ P2P', 'P2P order') : e.title ? written(e.title, e.title_en) : e.kind === 'task' ? taskInfo(e.task ?? '').title : tr('اصلاح پشتیبانی', 'Correction by support')}
                       </div>
                       <div className="text-xs text-slate-500">
                         {new Date(e.at).toLocaleDateString(dateLocale('fa-AF-u-ca-gregory', 'en-GB'), { day: 'numeric', month: 'long' })}

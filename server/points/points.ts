@@ -156,15 +156,16 @@ interface EventInput {
   volumeUsd?: number;
   key: string;
   task?: string;
+  customTask?: number;
   note?: string;
   at: Date;
   by?: string;
 }
-async function addEvent(db: Db, seasonId: number, e: EventInput): Promise<boolean> {
+export async function addEvent(db: Db, seasonId: number, e: EventInput): Promise<boolean> {
   const r = await db.query(
-    `INSERT INTO points_events (season_id, uid, kind, points, fee_usd, volume_usd, source_key, task, note, occurred_at, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (source_key) DO NOTHING`,
-    [seasonId, e.uid, e.kind, e.points.toFixed(4), (e.feeUsd ?? 0).toFixed(8), (e.volumeUsd ?? 0).toFixed(8), e.key, e.task ?? null, e.note ?? null, e.at, e.by ?? 'system'],
+    `INSERT INTO points_events (season_id, uid, kind, points, fee_usd, volume_usd, source_key, task, custom_task, note, occurred_at, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (source_key) DO NOTHING`,
+    [seasonId, e.uid, e.kind, e.points.toFixed(4), (e.feeUsd ?? 0).toFixed(8), (e.volumeUsd ?? 0).toFixed(8), e.key, e.task ?? null, e.customTask ?? null, e.note ?? null, e.at, e.by ?? 'system'],
   );
   return Boolean(r.rowCount);
 }
@@ -299,7 +300,7 @@ export async function userTasks(uid: string, pool: pg.Pool = getPool()): Promise
       [uid, s.starts_at, end],
     ),
     pool.query<{ checked_at: Date }>('SELECT checked_at FROM points_telegram_members WHERE uid = $1', [uid]),
-    pool.query<{ source_key: string; season_id: number }>("SELECT source_key, season_id FROM points_events WHERE uid = $1 AND kind = 'task'", [uid]),
+    pool.query<{ source_key: string; season_id: number }>("SELECT source_key, season_id FROM points_events WHERE uid = $1 AND task IS NOT NULL", [uid]),
   ]);
   const verified = userView(kyc).status === 'verified';
 
@@ -396,7 +397,7 @@ export interface MyPoints {
   spot: string;
   p2p: string;
   tasks: string;
-  recent: Array<{ id: string; kind: string; task: string | null; points: string; note: string | null; at: Date }>;
+  recent: Array<{ id: string; kind: string; task: string | null; title: string | null; title_en: string | null; points: string; note: string | null; at: Date }>;
 }
 export async function myPoints(uid: string, seasonId: number, db: Db = getPool()): Promise<MyPoints> {
   const [sum, rank, recent] = await Promise.all([
@@ -410,8 +411,9 @@ export async function myPoints(uid: string, seasonId: number, db: Db = getPool()
     ),
     db.query<{ rank: number }>(`SELECT rank FROM (${TOTALS}) t WHERE uid = $2`, [seasonId, uid]),
     db.query<MyPoints['recent'][number]>(
-      `SELECT id::text, kind, task, round(points, 2)::text AS points, note, occurred_at AS at FROM points_events
-        WHERE season_id = $1 AND uid = $2 AND points <> 0 ORDER BY occurred_at DESC, id DESC LIMIT 10`,
+      `SELECT e.id::text, e.kind, e.task, c.title, c.title_en, round(e.points, 2)::text AS points, e.note, e.occurred_at AS at
+         FROM points_events e LEFT JOIN points_custom_tasks c ON c.id = e.custom_task
+        WHERE e.season_id = $1 AND e.uid = $2 AND e.points <> 0 ORDER BY e.occurred_at DESC, e.id DESC LIMIT 10`,
       [seasonId, uid],
     ),
   ]);
@@ -454,7 +456,7 @@ export async function adminOverview(pool: pg.Pool = getPool()) {
               round(coalesce(sum(fee_usd), 0), 2)::text AS fee_usd FROM points_events WHERE season_id = $1`,
       [season.id],
     ),
-    pool.query<{ task: string; n: number }>("SELECT task, count(*)::int AS n FROM points_events WHERE season_id = $1 AND kind = 'task' GROUP BY task", [season.id]),
+    pool.query<{ task: string; n: number }>("SELECT task, count(*)::int AS n FROM points_events WHERE season_id = $1 AND task IS NOT NULL GROUP BY task", [season.id]),
     leaderboard(season.id, pool),
   ]);
   return { season, settings, tasks, totals: totals.rows[0], counts: Object.fromEntries(counts.rows.map((c) => [c.task, c.n])), top };

@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { authedPost } from '../firebase';
 import { Badge, Btn, Card, Empty, ErrorText, Field, Input, Modal, Notice, Num } from '../p2p/ui';
+import { CustomTasks } from './admin/CustomTasks';
 import { shortTime, useConsole, useLoad, usePager } from './admin/ui';
 
 interface AdminData {
@@ -120,8 +121,10 @@ export function AdminPointsPanel({ fa }: { fa: boolean }) {
         </Btn>
       </Card>
 
+      <CustomTasks fa={fa} />
+
       <Card className="p-5">
-        <h2 className="mb-3 text-base font-bold">{L('Tasks', 'تسک‌ها')}</h2>
+        <h2 className="mb-3 text-base font-bold">{L('Built-in tasks', 'تسک‌های ثابت')}</h2>
         <div className="divide-y divide-[#1c2742]">
           {data.tasks.map((t) => {
             const value = taskPoints[t.code] ?? String(t.points);

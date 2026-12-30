@@ -58,6 +58,7 @@ async function usedToday(db: Db, uid: string) {
     `SELECT asset, sum(amount)::text AS total, count(*)::text AS n FROM (
        SELECT i.asset, i.amount FROM internal_transfers i
         WHERE i.from_uid = $1 AND i.payout_batch IS NOT NULL AND i.created_at > now() - interval '24 hours'
+          AND NOT EXISTS (SELECT 1 FROM payout_batches b WHERE b.public_id = i.payout_batch AND b.nonce LIKE 'task:%') -- task rewards have their own limit
           AND NOT EXISTS (SELECT 1 FROM partner_transfers h WHERE h.payout_batch = i.payout_batch AND h.expires_at IS NOT NULL)
        UNION ALL
        SELECT t.asset, t.amount FROM partner_transfers t JOIN partner_projects p ON p.id = t.project_id
@@ -383,7 +384,7 @@ export async function confirmPayout(uid: string, token: unknown, dir: UserDirect
 export async function listPayoutBatches(uid: string, pool: pg.Pool = getPool()) {
   const r = await pool.query<{ public_id: string; asset: string; decimals: number; lines: number; total: string; created_at: Date }>(
     `SELECT b.public_id, b.asset, a.decimals, b.lines, b.total::text, b.created_at
-       FROM payout_batches b JOIN assets a ON a.code = b.asset WHERE b.sender_uid = $1 ORDER BY b.id DESC LIMIT 50`,
+       FROM payout_batches b JOIN assets a ON a.code = b.asset WHERE b.sender_uid = $1 AND b.nonce NOT LIKE 'task:%' ORDER BY b.id DESC LIMIT 50`,
     [uid],
   );
   return r.rows.map((b) => ({ id: b.public_id, asset: b.asset, decimals: b.decimals, lines: b.lines, total: b.total, createdAt: b.created_at }));

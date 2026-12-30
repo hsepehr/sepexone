@@ -43,6 +43,59 @@ INSERT INTO points_tasks (code, points, position, updated_by) VALUES
   ('weekly_trader', 30, 7, 'migration'),
   ('staking_30d', 50, 8, 'migration');
 
+-- Tasks that an admin writes: a post to share, a page to visit, a daily visit. The reward is points, or a token that is
+-- transferred from the exchange balance of the admin who confirmed it (payer_uid) with their PIN.
+-- See server/points/customTasks.ts.
+CREATE TABLE points_custom_tasks (
+  id            serial PRIMARY KEY,
+  title         text NOT NULL CHECK (length(title) BETWEEN 1 AND 80),
+  description   text NOT NULL DEFAULT '' CHECK (length(description) <= 240),
+  title_en      text CHECK (length(title_en) BETWEEN 1 AND 80),
+  description_en text CHECK (length(description_en) BETWEEN 1 AND 240),
+  url           text CHECK (length(url) <= 500 AND url ~ '^(https://|/)'),
+  button        text CHECK (length(button) BETWEEN 1 AND 24),
+  repeat_hours  int CHECK (repeat_hours BETWEEN 1 AND 8760),            -- NULL = once
+  verify        text NOT NULL CHECK (verify IN ('click', 'manual')),    -- manual: an admin looks at every one
+  points        int CHECK (points BETWEEN 1 AND 10000),
+  asset         text REFERENCES assets(code) ON UPDATE CASCADE,
+  amount        numeric(78, 0) CHECK (amount > 0),                      -- smallest units
+  payer_uid     text,
+  max_people    int CHECK (max_people BETWEEN 1 AND 1000000),          -- how many users can do it; NULL = everyone
+  enabled       boolean NOT NULL DEFAULT true,
+  deleted_at    timestamptz,
+  created_by    text NOT NULL,
+  updated_by    text NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  CHECK ((points IS NULL) = (asset IS NOT NULL)),
+  CHECK (num_nonnulls(asset, amount, payer_uid) IN (0, 3))
+);
+
+-- started: opened the link; pending: waits for an admin; paid: has the reward. The reward is copied from the task when
+-- it is claimed, so a later edit does not change what someone already did.
+CREATE TABLE points_task_claims (
+  id            bigserial PRIMARY KEY,
+  task_id       int NOT NULL REFERENCES points_custom_tasks(id),
+  uid           text NOT NULL CHECK (length(uid) BETWEEN 1 AND 128),
+  status        text NOT NULL CHECK (status IN ('started', 'pending', 'paid', 'rejected')),
+  proof         text CHECK (length(proof) <= 300),
+  points        int,
+  asset         text REFERENCES assets(code) ON UPDATE CASCADE,
+  amount        numeric(78, 0),
+  payer_uid     text,
+  payout_batch  text REFERENCES payout_batches(public_id),
+  note          text CHECK (length(note) <= 200),
+  started_at    timestamptz NOT NULL DEFAULT now(),
+  claimed_at    timestamptz,                                            -- the hours until the next time count from here
+  decided_at    timestamptz,
+  decided_by    text,
+  CHECK (status = 'started' OR (claimed_at IS NOT NULL AND num_nonnulls(points, asset) = 1))
+);
+CREATE UNIQUE INDEX points_task_claims_open_idx ON points_task_claims (task_id, uid) WHERE status IN ('started', 'pending');
+CREATE INDEX points_task_claims_uid_idx ON points_task_claims (uid, task_id, id DESC);
+CREATE INDEX points_task_claims_task_idx ON points_task_claims (task_id, status, uid);
+CREATE INDEX points_task_claims_pending_idx ON points_task_claims (id) WHERE status = 'pending';
+
 CREATE TABLE points_events (
   id           bigserial PRIMARY KEY,
   season_id    int NOT NULL REFERENCES points_seasons(id),
@@ -53,11 +106,12 @@ CREATE TABLE points_events (
   volume_usd   numeric(24, 8) NOT NULL DEFAULT 0 CHECK (volume_usd >= 0),
   source_key   text NOT NULL UNIQUE,   -- what it is for, so nothing is ever counted twice
   task         text REFERENCES points_tasks(code),
+  custom_task  int REFERENCES points_custom_tasks(id),
   note         text CHECK (length(note) <= 300),
   occurred_at  timestamptz NOT NULL,
   created_by   text NOT NULL,
   created_at   timestamptz NOT NULL DEFAULT now(),
-  CHECK ((kind = 'task') = (task IS NOT NULL)),
+  CHECK (num_nonnulls(task, custom_task) = CASE WHEN kind = 'task' THEN 1 ELSE 0 END),
   CHECK (kind <> 'adjust' OR note IS NOT NULL)
 );
 CREATE INDEX points_events_uid_idx ON points_events (season_id, uid, id DESC);
