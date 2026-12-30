@@ -1219,5 +1219,7 @@
  "Collect": "استلام",
  "It was not accepted last time.": "لم تُقبل في المرة السابقة.",
  "Your username or link": "اسم المستخدم أو الرابط",
- "This reward is paid from your own account, so you cannot collect it.": "تُدفع هذه المكافأة من حسابك أنت، لذلك لا يمكنك استلامها."
+ "This reward is paid from your own account, so you cannot collect it.": "تُدفع هذه المكافأة من حسابك أنت، لذلك لا يمكنك استلامها.",
+ "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "لم يبدأ الموسم بعد. ما تنجزه يُحتسب، وتستلم نقاطه عند بدء الموسم.",
+ "Done · waits for the season": "تم · بانتظار الموسم"
 }

@@ -22,7 +22,7 @@ interface Shared {
 interface TaskState {
   code: string;
   points: number;
-  state: 'done' | 'ready' | 'open';
+  state: 'done' | 'claim' | 'ready' | 'soon' | 'open';
   progress?: { done: number; of: number };
   times?: number;
 }
@@ -89,6 +89,8 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
   const [meError, setMeError] = useState('');
   const [checking, setChecking] = useState(false);
   const [tgError, setTgError] = useState('');
+  const [collecting, setCollecting] = useState('');
+  const [collectError, setCollectError] = useState<{ code: string; text: string } | null>(null);
   const [showAll, setShowAll] = useState(false);
 
   const loadMe = useCallback(async () => {
@@ -122,6 +124,14 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
     if (r.ok) await loadMe();
     else setTgError(r.data.error || 'Could not check Telegram');
     setChecking(false);
+  };
+  const collect = async (code: string) => {
+    setCollecting(code);
+    setCollectError(null);
+    const r = await authedPost('/api/points/claim', { code }).catch((e: Error) => ({ ok: false, data: { error: e.message } }));
+    if (!r.ok) setCollectError({ code, text: r.data.error || tr('انجام نشد. کمی بعد دوباره امتحان کنید.', 'It did not work. Please try again later.') });
+    await loadMe();
+    setCollecting('');
   };
   const open = (go: NavSection | '/p2p') => {
     if (!uid && go !== 'spot') setAuthModalOpen(true);
@@ -247,10 +257,15 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
               </Notice>
             </div>
           )}
+          {all && !running && (
+            <div className="px-1 pb-2">
+              <Notice kind="warn">{tr('فصل هنوز شروع نشده است. کارهای انجام‌شده حساب می‌شود و پوینت آن را با شروع فصل می‌گیرید.', 'The season has not started yet. What you finish counts, and you collect its points when the season starts.')}</Notice>
+            </div>
+          )}
           <ul className="space-y-2">
             {tasks.map((t) => {
               const info = taskInfo(t.code);
-              const done = t.state === 'done';
+              const done = t.state === 'done' || t.state === 'claim' || t.state === 'soon';
               return (
                 <li key={t.code} className="rounded-[22px] bg-[#0B0F19] p-3.5">
                   <div className="flex items-center gap-3">
@@ -263,7 +278,13 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
                     </div>
                     <div className="flex flex-none flex-col items-end gap-1.5">
                       <Points n={t.points} />
-                      {done ? (
+                      {t.state === 'claim' ? (
+                        <button type="button" disabled={collecting !== ''} onClick={() => void collect(t.code)} className={collectBtn}>
+                          {collecting === t.code ? '…' : tr('دریافت', 'Collect')}
+                        </button>
+                      ) : t.state === 'soon' ? (
+                        <span className="text-xs text-emerald-400">{tr('انجام شد · منتظر فصل', 'Done · waits for the season')}</span>
+                      ) : done ? (
                         <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           {tr('انجام شد', 'Done')}
@@ -299,6 +320,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
                       </span>
                     </div>
                   )}
+                  {collectError?.code === t.code && <p className="mt-2 text-xs text-rose-300">{collectError.text}</p>}
                   {t.code === 'telegram' && tgError && <p className="mt-2 text-xs text-rose-300">{tgError}</p>}
                 </li>
               );
@@ -387,6 +409,8 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
   );
 }
 
+const collectBtn =
+  'inline-flex min-h-[34px] cursor-pointer items-center rounded-full bg-emerald-500 px-4 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50';
 const smallBtn =
   'inline-flex min-h-[32px] cursor-pointer items-center rounded-full bg-white/[0.07] px-3.5 text-xs font-semibold text-white hover:bg-white/[0.12] disabled:opacity-50';
 

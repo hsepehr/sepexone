@@ -94,6 +94,15 @@ export function registerPointsRoutes(app: Express, deps: SecureRouteDeps): void 
     throw new PointsError(409, 'You are not in the channel yet');
   });
 
+  route('post', '/api/points/claim', 'Could not collect the points', async (req) => {
+    const { uid } = await requireUser(req, deps);
+    limit(`points-task:${uid}`, 60, 10 * 60_000);
+    const code = String(req.body?.code ?? '');
+    const before = (await userTasks(uid)).find((t) => t.code === code);
+    if (before?.state !== 'claim') throw new PointsError(409, 'There is nothing to collect for this task yet');
+    await userTasks(uid, getPool(), code);
+    return { points: before.points };
+  });
   route('post', '/api/points/custom/start', 'Could not open the task', async (req) => {
     const { uid } = await requireUser(req, deps);
     limit(`points-start:${uid}`, 60, 10 * 60_000);

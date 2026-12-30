@@ -1219,5 +1219,7 @@
  "Collect": "Получить",
  "It was not accepted last time.": "В прошлый раз не принято.",
  "Your username or link": "Ваше имя пользователя или ссылка",
- "This reward is paid from your own account, so you cannot collect it.": "Эта награда выплачивается с вашего счёта, поэтому вы не можете её получить."
+ "This reward is paid from your own account, so you cannot collect it.": "Эта награда выплачивается с вашего счёта, поэтому вы не можете её получить.",
+ "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "Сезон ещё не начался. Всё выполненное учитывается, а баллы вы получите с началом сезона.",
+ "Done · waits for the season": "Готово · ждёт начала сезона"
 }

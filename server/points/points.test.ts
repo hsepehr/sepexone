@@ -45,7 +45,9 @@ async function trade(seller: string, buyer: string, paisa: bigint) {
 }
 const verify = (uid: string) => pool.query("INSERT INTO user_kyc (uid, status, full_name, country, updated_by) VALUES ($1, 'verified', 'Name', 'AF', 'test')", [uid]);
 const total = async (uid: string) => Number((await myPoints(uid, (await currentSeason(pool))!.id, pool)).total);
-const task = async (uid: string, code: string) => (await userTasks(uid, pool)).find((t) => t.code === code)!;
+/** collects what is finished, and returns the task after that */
+const task = async (uid: string, code: string) => (await userTasks(uid, pool, code)).find((t) => t.code === code)!;
+const look = async (uid: string, code: string) => (await userTasks(uid, pool)).find((t) => t.code === code)!;
 const rejects = (p: Promise<unknown>, status: number, re: RegExp) => assert.rejects(p, (e: unknown) => e instanceof PointsError && e.status === status && re.test(e.message));
 /** Moves the season's start back, as if it had been running for a while. */
 const ageSeason = (days: number) => pool.query('UPDATE points_seasons SET starts_at = starts_at - make_interval(days => $1)', [days]);
@@ -64,11 +66,20 @@ describe('points from Spot fees', () => {
   test('nothing counts before a season starts', async () => {
     await trade('early-s', 'early-b', 100_000n);
     assert.equal(await syncPoints(pool), 0);
-    assert.equal((await userTasks('early-b', pool)).every((t) => t.state === 'open'), true);
+    // what is already finished waits for the season, and cannot be collected yet
+    assert.deepEqual([(await task('early-b', 'first_spot')).state, (await task('early-b', 'kyc')).state], ['soon', 'open']);
+    await verify('early-b');
+    assert.equal((await task('early-b', 'kyc')).state, 'soon');
     await rejects(startSeason(0, ADMIN, pool), 400, /1 to 365/);
     await startSeason(90, ADMIN, pool);
     await rejects(startSeason(90, ADMIN, pool), 409, /already running/);
     assert.equal(await syncPoints(pool), 0);
+    // now the first trade of before counts for the task, but its fee gives no points
+    assert.deepEqual([(await look('early-b', 'first_spot')).state, (await look('early-b', 'kyc')).state], ['claim', 'claim']);
+    assert.equal(await total('early-b'), 0);
+    assert.equal((await task('early-b', 'first_spot')).state, 'done');
+    assert.equal((await look('early-b', 'kyc')).state, 'claim');
+    assert.equal(await total('early-b'), 30);
   });
 
   test('100 points for each dollar of fee: 20 per $100 for the taker, 10 for the maker', async () => {
@@ -136,8 +147,10 @@ describe('tasks', () => {
     assert.equal((await task('ali', 'first_p2p')).state, 'open');
     const beforeKyc = await total('ali');
     await verify('ali');
+    assert.equal((await look('ali', 'first_spot')).state, 'claim');
+    assert.equal(await total('ali'), beforeKyc); // nothing until the user collects
+    await Promise.all(['first_spot', 'first_spot', 'kyc', 'kyc'].map((c) => userTasks('ali', pool, c)));
     assert.equal((await task('ali', 'first_spot')).state, 'done');
-    await Promise.all([userTasks('ali', pool), userTasks('ali', pool)]);
     assert.equal(await total('ali'), beforeKyc + 100 + 30); // identity + first trade
   });
 
@@ -152,6 +165,12 @@ describe('tasks', () => {
     assert.equal((await task('small', 'first_deposit')).state, 'open');
     await dep('h2', 10n * USDT);
     assert.equal((await task('small', 'first_deposit')).state, 'done');
+    // a deposit from before the season counts too, and its points are dated in the season
+    await verify('old-user');
+    await pool.query("INSERT INTO chain_deposits (chain, tx_hash, asset, amount, uid, status, created_at) VALUES ('TON', 'h3', 'USDT', $1, 'old-user', 'credited', now() - interval '200 days')", [(50n * USDT).toString()]);
+    assert.equal((await look('old-user', 'first_deposit')).state, 'claim');
+    assert.equal((await task('old-user', 'first_deposit')).state, 'done');
+    assert.equal(await total('old-user'), 50);
   });
 
   test('a task that is off is hidden and gives nothing', async () => {
