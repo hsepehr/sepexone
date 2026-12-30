@@ -1143,7 +1143,6 @@
  "Turn on Google Authenticator": "Google Authenticator آن کریں",
  "Also keeps your account safer": "آپ کا اکاؤنٹ بھی زیادہ محفوظ رکھتا ہے",
  "First deposit": "پہلا ڈپازٹ",
- "At least $10 to your exchange account": "آپ کے ایکسچینج اکاؤنٹ میں کم از کم $10",
  "First Spot trade": "پہلی اسپاٹ ٹریڈ",
  "At least $10 in one day": "ایک دن میں کم از کم $10",
  "First P2P order": "پہلا P2P آرڈر",
@@ -1221,5 +1220,6 @@
  "Your username or link": "آپ کا یوزر نیم یا لنک",
  "This reward is paid from your own account, so you cannot collect it.": "یہ انعام آپ کے اپنے اکاؤنٹ سے ادا ہوتا ہے، اس لیے آپ اسے نہیں لے سکتے۔",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "سیزن ابھی شروع نہیں ہوا۔ جو آپ مکمل کریں گے وہ شمار ہوگا، اور اس کے پوائنٹس سیزن شروع ہونے پر ملیں گے۔",
- "Done · waits for the season": "مکمل · سیزن کا انتظار"
+ "Done · waits for the season": "مکمل · سیزن کا انتظار",
+ "At least $10 in your exchange account": "آپ کے ایکسچینج اکاؤنٹ میں کم از کم $10"
 }

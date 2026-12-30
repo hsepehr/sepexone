@@ -171,6 +171,12 @@ describe('tasks', () => {
     assert.equal((await look('old-user', 'first_deposit')).state, 'claim');
     assert.equal((await task('old-user', 'first_deposit')).state, 'done');
     assert.equal(await total('old-user'), 50);
+    // no single deposit, but all tokens on the exchange together are worth $10
+    await verify('holder');
+    await fund('holder', 'USDT', 6n * USDT);
+    assert.equal((await look('holder', 'first_deposit')).state, 'open');
+    await fund('holder', 'PAISA', 4_000n * PAISA);
+    assert.equal((await look('holder', 'first_deposit')).state, 'claim');
   });
 
   test('a task that is off is hidden and gives nothing', async () => {
