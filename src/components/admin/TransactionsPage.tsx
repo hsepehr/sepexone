@@ -41,6 +41,7 @@ export const kindNames = (L: Lf): Record<Kind, string> => ({
   return: L('Returns to projects', 'برگشت به پروژه‌ها'),
   trade: L('Spot trades', 'معامله اسپات'),
   p2p: L('P2P orders', 'سفارش P2P'),
+  gift: 'Lema Gift',
 });
 
 export const ledgerTypeName = (t: string, L: Lf) =>
@@ -64,6 +65,9 @@ export const ledgerTypeName = (t: string, L: Lf) =>
     p2p_escrow: L('P2P escrow', 'امانت P2P'),
     p2p_release: L('P2P release', 'رهاسازی P2P'),
     p2p_refund: L('P2P refund', 'برگشت P2P'),
+    gift_lock: L('Lema Gift made', 'ساخت Lema Gift'),
+    gift_claim: L('Lema Gift share', 'سهم Lema Gift'),
+    gift_refund: L('Lema Gift returned', 'برگشت Lema Gift'),
   })[t] ?? t;
 
 type Tone = 'green' | 'yellow' | 'red' | 'slate' | 'blue';

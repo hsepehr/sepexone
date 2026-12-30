@@ -9,6 +9,7 @@ import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { siteHosts } from '../site.ts';
 
 import { runSigner, wakeSigner, type SignerRun } from './signerWake.ts';
+import { expireGifts } from '../gifts/gifts.ts';
 import { deliverWebhooks, expireHeldTransfers } from '../partners/partners.ts';
 import { expireReturns } from '../partners/returns.ts';
 import { registerBscRoutes } from './bscRoutes.ts';
@@ -554,6 +555,10 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       const queued = Number(
         (await getPool().query<{ n: string }>(`SELECT count(*)::text AS n FROM withdrawals WHERE status IN ('approved', 'signing')`)).rows[0]?.n || 0,
       );
+      const giftsEnded = await expireGifts(getPool()).catch((err: unknown) => {
+        console.error('[gifts] expiry failed', err);
+        return null;
+      });
       // Held project transfers nobody claimed go back, and returns the project did not answer; then webhooks, new and failed before (the database is awake anyway).
       const webhooks = Promise.all([expireHeldTransfers(getPool()), expireReturns(getPool())]).then(([expired, returnsExpired]) => deliverWebhooks(getPool()).then((w) => ({ expired, returnsExpired, ...w }))).catch((err: unknown) => {
         console.error('[partners] webhook retry', err);
@@ -571,7 +576,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
           [CRON_HEARTBEAT_KEY, JSON.stringify({ at: new Date().toISOString(), queued })],
         )
         .catch(() => undefined);
-      res.json({ scan, promoted, queued, signer, webhooks: await webhooks });
+      res.json({ scan, promoted, queued, signer, giftsEnded, webhooks: await webhooks });
     } catch (err) {
       fail(res, err, 'Payments tick failed');
     }

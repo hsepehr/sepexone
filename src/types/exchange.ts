@@ -1,6 +1,6 @@
 export type { Language } from '../i18n';
 
-export type NavSection = 'swap' | 'spot' | 'futures' | 'pools' | 'staking' | 'points' | 'portfolio' | 'profile' | 'admin';
+export type NavSection = 'swap' | 'spot' | 'futures' | 'pools' | 'staking' | 'points' | 'gifts' | 'portfolio' | 'profile' | 'admin';
 
 export interface UserProfile {
   uid: string;

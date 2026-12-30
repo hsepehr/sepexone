@@ -7,7 +7,7 @@ import { Btn, cx, Num, useL } from '../../p2p/ui';
 
 export type Section =
   | 'overview' | 'treasury' | 'transactions' | 'withdrawals' | 'kyc' | 'listings' | 'users' | 'messages'
-  | 'wallets' | 'markets' | 'staking' | 'projects' | 'transfers' | 'swap' | 'cards' | 'points';
+  | 'wallets' | 'markets' | 'staking' | 'projects' | 'transfers' | 'swap' | 'cards' | 'points' | 'gifts';
 
 export interface Party {
   uid: string;
@@ -16,7 +16,7 @@ export interface Party {
   system?: boolean;
 }
 export type Owner = { user: string } | { system: string };
-export type Kind = 'all' | 'transfer' | 'deposit' | 'withdrawal' | 'project' | 'return' | 'trade' | 'p2p';
+export type Kind = 'all' | 'transfer' | 'deposit' | 'withdrawal' | 'project' | 'return' | 'trade' | 'p2p' | 'gift';
 export interface TxFilter {
   kind: Kind;
   user?: string;
@@ -162,6 +162,7 @@ export const lockReason = (r: string, L: (en: string, fa: string) => string) =>
     staked: L('staking', 'استیکینگ'),
     spot: L('open Spot orders', 'سفارش‌های باز اسپات'),
     withdrawal: L('withdrawals', 'برداشت‌ها'),
+    gift: 'Lema Gift',
     p2p_ad: L('P2P ads', 'آگهی‌های P2P'),
     p2p_order: L('P2P escrow', 'امانت P2P'),
     partner_claim: L('held for a new user', 'نگه‌داشته برای کاربر جدید'),

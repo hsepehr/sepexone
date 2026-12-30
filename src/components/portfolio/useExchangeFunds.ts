@@ -80,6 +80,18 @@ export interface TransferRow {
   createdAt: string;
 }
 
+/** Lema Gift: a share received, a gift sent, or what came back of it. */
+export interface GiftMove {
+  id: string;
+  what: 'received' | 'sent' | 'returned';
+  asset: string;
+  decimals: number;
+  amount: string;
+  from: string | null;
+  title: string;
+  at: string;
+}
+
 /** Everything the exchange account needs: balances, deposit/withdraw config, transfers, history. */
 export function useExchangeFunds() {
   const { user } = useAuthBridge();
@@ -98,6 +110,7 @@ export function useExchangeFunds() {
   const [transferMe, setTransferMe] = useState<TransferMe | null>(null);
   const [transferUnavailable, setTransferUnavailable] = useState('');
   const [transfers, setTransfers] = useState<TransferRow[]>([]);
+  const [gifts, setGifts] = useState<GiftMove[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
@@ -109,7 +122,7 @@ export function useExchangeFunds() {
       authedGet<{ wallets: LinkedWallet[] }>('/api/wallet/links'),
       authedGet<{ withdrawals: Withdrawal[] }>('/api/withdrawals'),
       authedGet<TransferMe>('/api/transfers/me'),
-      authedGet<{ transfers: TransferRow[] }>('/api/transfers'),
+      authedGet<{ transfers: TransferRow[]; gifts?: GiftMove[] }>('/api/transfers'),
       authedGet<BscInfo>('/api/bsc/info'),
     ]).catch(() => [] as never);
     if (!dep) return;
@@ -129,7 +142,10 @@ export function useExchangeFunds() {
       setTransferMe(me.data);
       setTransferUnavailable('');
     } else if (me.status === 503) setTransferUnavailable(me.data.error || 'Not available yet');
-    if (trs.ok) setTransfers(trs.data.transfers || []);
+    if (trs.ok) {
+      setTransfers(trs.data.transfers || []);
+      setGifts(trs.data.gifts || []);
+    }
     if (bsc?.ok) setBscInfo(bsc.data);
     setLoaded(true);
   }, [user]);
@@ -167,6 +183,13 @@ export function useExchangeFunds() {
     return m;
   }, [balances]);
 
+  /** Part of `locked` that is in open Lema Gifts. */
+  const giftLocked = useMemo(() => {
+    const m: Record<string, bigint> = {};
+    for (const b of balances) if (b.kind === 'locked' && b.sub.startsWith('gift:')) m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
+    return m;
+  }, [balances]);
+
   /** Part of `locked` that is in staking pools. */
   const staked = useMemo(() => {
     const m: Record<string, bigint> = {};
@@ -185,6 +208,7 @@ export function useExchangeFunds() {
     available,
     locked,
     p2pLocked,
+    giftLocked,
     staked,
     wallets,
     bscInfo,
@@ -192,6 +216,7 @@ export function useExchangeFunds() {
     transferMe,
     transferUnavailable,
     transfers,
+    gifts,
     decimalsOf,
   };
 }

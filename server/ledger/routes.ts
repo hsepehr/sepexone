@@ -3,6 +3,7 @@ import type { Express, Request, Response } from 'express';
 import pg from 'pg';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { getPool, isLedgerConfigured } from './db.ts';
+import { expireGifts } from '../gifts/gifts.ts';
 import { getUserBalances, reconcile } from './ledger.ts';
 import { runMigrations } from './migrate.ts';
 import { spotHealth } from '../spot/engine.ts';
@@ -64,6 +65,8 @@ export function registerLedgerRoutes(app: Express, deps: SecureRouteDeps): void 
         return;
       }
       const user = await requireUser(req, deps);
+      // a Lema Gift that is over gives its rest back now, not only at the next hourly tick
+      await expireGifts(getPool(), user.uid).catch((e: unknown) => console.error('[gifts] expiry failed', e));
       const rows = await getUserBalances(user.uid);
       res.json({ balances: rows.map((r) => ({ ...r, balance: r.balance.toString() })) });
     } catch (err) {

@@ -38,6 +38,7 @@ import { useEvmVerify } from './portfolio/useEvmVerify';
 import { TransferSheet } from './portfolio/TransferSheet';
 import { TxSearch } from './portfolio/TxSearch';
 import { TxSheet, type OpenTx, type StatusOf } from './portfolio/TxSheet';
+import { GIFT_NAME } from '../lib/gifts';
 import { explorerTx } from '../lib/explorer';
 import { dateLocale, tr, trPair } from '../i18n';
 
@@ -216,7 +217,8 @@ export function PortfolioView() {
       const lk = funds.locked[code] || 0n;
       const p2p = funds.p2pLocked[code] || 0n;
       const stk = funds.staked[code] || 0n;
-      const spot = lk - p2p - stk;
+      const gift = funds.giftLocked[code] || 0n;
+      const spot = lk - p2p - stk - gift;
       if (av + lk <= 0n) continue;
       const dec = funds.decimalsOf(code);
       const amount = toNum(formatUnits(av + lk, dec, 6));
@@ -243,6 +245,12 @@ export function PortfolioView() {
                   {formatUnits(stk, dec, 4)} {L('در استیک', 'Staked')}
                 </span>
               )}
+              {gift > 0n && (
+                <span className="inline-flex items-center gap-1 text-amber-300/90">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  {formatUnits(gift, dec, 4)} {L('در Lema Gift', 'in Lema Gift')}
+                </span>
+              )}
               {p2p > 0n && (
                 <a href="/p2p#/ads" className="inline-flex items-center gap-1 text-amber-300 hover:underline">
                   <Lock className="w-3 h-3 shrink-0" />
@@ -255,7 +263,7 @@ export function PortfolioView() {
     }
     return rows.sort((a, b) => b.usd - a.usd || b.amount - a.amount);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [funds.available, funds.locked, funds.p2pLocked, funds.staked, funds.decimalsOf, meta, language]);
+  }, [funds.available, funds.locked, funds.p2pLocked, funds.giftLocked, funds.staked, funds.decimalsOf, meta, language]);
 
   /* ---------- On-chain wallets: scan, keep only balances > 0 ---------- */
   const tonRows: AssetRow[] = useMemo(() => {
@@ -371,6 +379,23 @@ export function PortfolioView() {
         open: { id: t.id },
       });
     }
+    for (const g of funds.gifts) {
+      const title = g.what === 'returned' ? L('برگشت Lema Gift', 'Lema Gift returned') : GIFT_NAME;
+      const amount = `${formatUnits(g.amount, g.decimals, 6)} ${g.asset}`;
+      items.push({
+        key: `gift-${g.what}-${g.id}`,
+        icon: g.what === 'sent' ? 'out' : 'in',
+        title,
+        sub: g.from ? L('از', 'From') : '',
+        name: g.from || undefined,
+        note: g.title,
+        amount: `${g.what === 'sent' ? '-' : '+'}${amount}`,
+        positive: g.what !== 'sent',
+        status: 'completed',
+        when: toDate(g.at),
+        open: g.what === 'received' ? { id: g.id, kind: 'gift' } : { title, amount, status: 'completed', network: 'Sepex', hash: '', when: toDate(g.at) },
+      });
+    }
     for (const tx of txHistory) {
       const lbl = TX_LABEL[tx.type] || { fa: tx.type, en: tx.type };
       const chain = tx.chain === 'ORDERLY' ? L('فیوچرز', 'Futures') : tx.chain;
@@ -397,7 +422,7 @@ export function PortfolioView() {
     }
     return items.sort((a, b) => (b.when?.getTime() || 0) - (a.when?.getTime() || 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [funds.withdrawals, funds.transfers, funds.decimalsOf, txHistory, language, cancelWithdrawal]);
+  }, [funds.withdrawals, funds.transfers, funds.gifts, funds.decimalsOf, txHistory, language, cancelWithdrawal]);
 
   const shownActivity = showAllActivity ? activity : activity.slice(0, 6);
 
