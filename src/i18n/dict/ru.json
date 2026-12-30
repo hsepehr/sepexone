@@ -1221,5 +1221,10 @@
  "This reward is paid from your own account, so you cannot collect it.": "Эта награда выплачивается с вашего счёта, поэтому вы не можете её получить.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "Сезон ещё не начался. Всё выполненное учитывается, а баллы вы получите с началом сезона.",
  "Done · waits for the season": "Готово · ждёт начала сезона",
- "At least $10 in your exchange account": "Не менее $10 на вашем счёте на бирже"
+ "At least $10 in your exchange account": "Не менее $10 на вашем счёте на бирже",
+ "Swap on TON": "Своп в сети TON",
+ "Swap on EVM networks": "Своп в сетях EVM",
+ "Swap between two networks": "Своп между двумя сетями",
+ "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "Войдите в аккаунт до свопа, чтобы получить баллы. Каждый своп проверяется в блокчейне, а его комиссия должна быть в токене с надёжной ценой.",
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Свопы на проверке в блокчейне: {0}. Баллы добавятся после подтверждения."
 }

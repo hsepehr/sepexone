@@ -1221,5 +1221,10 @@
  "This reward is paid from your own account, so you cannot collect it.": "Hadiah ini dibayar dari akun Anda sendiri, jadi Anda tidak bisa menerimanya.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "Musim belum dimulai. Yang Anda selesaikan tetap dihitung, dan poinnya diterima saat musim dimulai.",
  "Done · waits for the season": "Selesai · menunggu musim",
- "At least $10 in your exchange account": "Minimal $10 di akun bursa Anda"
+ "At least $10 in your exchange account": "Minimal $10 di akun bursa Anda",
+ "Swap on TON": "Swap di TON",
+ "Swap on EVM networks": "Swap di jaringan EVM",
+ "Swap between two networks": "Swap antara dua jaringan",
+ "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "Masuk sebelum swap untuk mendapat poin. Setiap swap diperiksa di blockchain, dan biayanya harus dalam token dengan harga yang tepercaya.",
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Swap yang sedang diperiksa di blockchain: {0}. Poinnya ditambahkan setelah dikonfirmasi."
 }

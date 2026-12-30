@@ -1221,5 +1221,10 @@
  "This reward is paid from your own account, so you cannot collect it.": "یہ انعام آپ کے اپنے اکاؤنٹ سے ادا ہوتا ہے، اس لیے آپ اسے نہیں لے سکتے۔",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "سیزن ابھی شروع نہیں ہوا۔ جو آپ مکمل کریں گے وہ شمار ہوگا، اور اس کے پوائنٹس سیزن شروع ہونے پر ملیں گے۔",
  "Done · waits for the season": "مکمل · سیزن کا انتظار",
- "At least $10 in your exchange account": "آپ کے ایکسچینج اکاؤنٹ میں کم از کم $10"
+ "At least $10 in your exchange account": "آپ کے ایکسچینج اکاؤنٹ میں کم از کم $10",
+ "Swap on TON": "TON پر سواپ",
+ "Swap on EVM networks": "EVM نیٹ ورکس پر سواپ",
+ "Swap between two networks": "دو نیٹ ورکس کے درمیان سواپ",
+ "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "پوائنٹس کمانے کے لیے سواپ سے پہلے سائن ان کریں۔ ہر سواپ بلاک چین پر چیک ہوتا ہے، اور اس کی فیس ایسے ٹوکن میں ہونی چاہیے جس کی قیمت قابلِ اعتماد ہو۔",
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "بلاک چین پر چیک ہونے والے سواپ: {0}۔ تصدیق کے بعد ان کے پوائنٹس شامل ہو جائیں گے۔"
 }

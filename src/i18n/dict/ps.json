@@ -1616,5 +1616,10 @@
  "This reward is paid from your own account, so you cannot collect it.": "دا جایزه ستاسو له خپل حساب څخه ورکول کېږي، نو تاسو یې نه شئ اخیستی.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "فصل لا نه دی پیل شوی. هغه څه چې بشپړوئ حسابېږي او پواینټونه یې د فصل په پیل کې اخلئ.",
  "Done · waits for the season": "ترسره شو · د فصل په تمه",
- "At least $10 in your exchange account": "لږ تر لږه ۱۰ ډالر ستاسو د صرافۍ په حساب کې"
+ "At least $10 in your exchange account": "لږ تر لږه ۱۰ ډالر ستاسو د صرافۍ په حساب کې",
+ "Swap on TON": "په TON کې سواپ",
+ "Swap on EVM networks": "په EVM شبکو کې سواپ",
+ "Swap between two networks": "د دوو شبکو ترمنځ سواپ",
+ "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "د پوینټ ګټلو لپاره له سواپ مخکې حساب ته ننوځئ. هر سواپ په بلاکچین کې کتل کېږي، او فیس یې باید په داسې توکن وي چې باوري بیه ولري.",
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "په بلاکچین کې تر کتنې لاندې سواپونه: {0}. پوینټونه یې له تایید وروسته زیاتېږي."
 }

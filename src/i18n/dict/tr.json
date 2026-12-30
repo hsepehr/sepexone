@@ -1221,5 +1221,10 @@
  "This reward is paid from your own account, so you cannot collect it.": "Bu ödül kendi hesabınızdan ödeniyor, bu yüzden onu alamazsınız.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "Sezon henüz başlamadı. Tamamladıklarınız sayılır, puanlarını sezon başlayınca alırsınız.",
  "Done · waits for the season": "Tamam · sezon bekleniyor",
- "At least $10 in your exchange account": "Borsa hesabınızda en az 10 $"
+ "At least $10 in your exchange account": "Borsa hesabınızda en az 10 $",
+ "Swap on TON": "TON'da swap",
+ "Swap on EVM networks": "EVM ağlarında swap",
+ "Swap between two networks": "İki ağ arasında swap",
+ "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "Puan kazanmak için swaptan önce giriş yapın. Her swap blokzincirde kontrol edilir ve ücreti güvenilir fiyatı olan bir tokenda olmalıdır.",
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Blokzincirde kontrol edilen swaplar: {0}. Puanları onaylandıktan sonra eklenir."
 }
