@@ -8,6 +8,7 @@ interface Project {
   name: string;
   accountNo: string | null;
   enabled: boolean;
+  readHoldings: boolean;
   senderEnabled: boolean;
   keyHint: string | null;
   webhookUrl: string | null;
@@ -293,6 +294,18 @@ export function AdminPartnerApiPanel({ fa }: { fa: boolean }) {
             </button>
             <button type="button" disabled={busy} onClick={() => createKey(p)} className={`${btn} ${confirmKey === p.id ? 'bg-rose-700 hover:bg-rose-600' : 'bg-sky-700 hover:bg-sky-600'}`}>
               {confirmKey === p.id ? L('کلید قبلی از کار می‌افتد؛ مطمئنم', 'The old key stops working; confirm') : p.keyHint ? L('کلید جدید', 'New key') : L('ساخت کلید', 'Create key')}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2">
+            <p className="flex-1 min-w-48 text-slate-400">
+              {L(
+                'خواندن بیلانس: سرور پروژه می‌تواند بیلانس و استیک کاربران تلگرام خودش را ببیند؛ فقط همان توکنی که سقف روزانه دارد.',
+                "Read balances: the project's server can see the balance and stake of its own Telegram users, only for tokens with a daily limit.",
+              )}{' '}
+              <span className="text-slate-200">{p.readHoldings ? L('روشن', 'On') : L('خاموش', 'Off')}</span>
+            </p>
+            <button type="button" disabled={busy} onClick={() => save({ id: p.id, readHoldings: !p.readHoldings })} className={`${btn} ${p.readHoldings ? 'bg-rose-700 hover:bg-rose-600' : 'bg-emerald-700 hover:bg-emerald-600'}`}>
+              {p.readHoldings ? L('خاموش کردن خواندن بیلانس', 'Turn off reading') : L('روشن کردن خواندن بیلانس', 'Turn on reading')}
             </button>
           </div>
           <div className="border-t border-slate-800 pt-2 space-y-2">

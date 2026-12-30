@@ -16,7 +16,7 @@ import { setPayoutSender } from '../transfers/payouts.ts';
 import { ensureAccountNo, type DirectoryUser, type UserDirectory } from '../transfers/transfers.ts';
 import {
   authenticateKey, CLAIM_DAYS, claimHeldTransfers, createPartnerProject, createPartnerTransfer, deliverWebhooks, expireHeldTransfers, getPartnerTransfer, listPartnerProjects, lookupAccount, MAX_WEBHOOK_ATTEMPTS,
-  newApiKey, parseWebhookUrl, partnerInfo, rotatePartnerKey, testPartnerWebhook, updatePartnerProject, type PartnerProject,
+  MAX_HOLDINGS_IDS, newApiKey, parseWebhookUrl, partnerHoldings, partnerInfo, rotatePartnerKey, testPartnerWebhook, updatePartnerProject, type PartnerProject,
 } from './partners.ts';
 import { acceptReturn, createReturn, expireReturns, getReturn, listReturnUsers, listUserReturns, pickTelegramId, rejectReturn, returnOptions, RETURNS_PER_DAY, setReturnLimit, setReturnUser } from './returns.ts';
 import { registerPartnerRoutes } from './routes.ts';
@@ -400,6 +400,37 @@ describe('returns: from Sepex back to the project', () => {
   });
 });
 
+test('holdings: only an allowed project, only its token, only the ids it asks for; linked ids share one account', async () => {
+  const ask = (telegramIds: unknown, asset = 'USDT') => partnerHoldings(project, { asset, telegramIds }, dir, SECRET, pool);
+  add('hold1', 'Holder');
+  await postTransaction(
+    {
+      idempotencyKey: 'fund:holdings', type: 'deposit', createdBy: 'test',
+      legs: [
+        { account: SYSTEM.deposits('USDT'), amount: -100n * USDT },
+        { account: userAccount('hold1', 'USDT'), amount: 25_500_000n },
+        { account: userAccount('hold1', 'USDT', 'staked'), amount: 60n * USDT },
+        { account: userAccount('hold1', 'USDT', 'locked', 'withdrawal:1'), amount: 14_500_000n },
+      ],
+    },
+    pool,
+  );
+  links.set('810000001', 'hold1');
+  links.set('810000002', 'hold1');
+  links.set('810000009', 'proj');
+  await code(ask(['810000001']), 403, 'holdings_disabled');
+  assert.equal((await updatePartnerProject({ id, readHoldings: true }, 'admin', pool)).find((p) => p.id === id)?.readHoldings, true);
+  await updatePartnerProject({ id, enabled: true }, 'admin', pool);
+
+  const r = await ask(['810000001', '810000002', '810000001', '810000009', '899999999']);
+  assert.deepEqual(r.holdings.map((h) => [h.telegramId, h.available, h.staked]), [['810000001', '25.5', '60'], ['810000002', '25.5', '60']], 'locked tokens, the project itself and unknown ids are left out');
+  assert.equal(r.holdings[0].account, r.holdings[1].account);
+  assert.ok(!JSON.stringify(r).includes('hold1'), 'the uid is not given away');
+
+  await code(ask(['810000001'], 'TON'), 403, 'asset_not_enabled');
+  for (const bad of [undefined, [], [810000001], ['x'], Array(MAX_HOLDINGS_IDS + 1).fill('810000001')]) await code(ask(bad), 400, 'invalid_request');
+});
+
 test('HTTP: no or wrong key is 401 in the documented shape, admin routes need sign-in', async () => {
   process.env.DATABASE_URL ||= url;
   process.env.INTERNAL_TRANSFER_SECRET = SECRET;
@@ -409,7 +440,7 @@ test('HTTP: no or wrong key is 401 in the documented shape, admin routes need si
   const server = app.listen(0);
   try {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    for (const [method, path] of [['GET', 'me'], ['GET', 'accounts'], ['POST', 'transfers'], ['GET', 'transfers/x'], ['GET', 'returns/x'], ['POST', 'returns/x/accept'], ['POST', 'returns/x/reject']]) {
+    for (const [method, path] of [['GET', 'me'], ['GET', 'accounts'], ['POST', 'transfers'], ['GET', 'transfers/x'], ['GET', 'returns/x'], ['POST', 'holdings'], ['POST', 'returns/x/accept'], ['POST', 'returns/x/reject']]) {
       const r = await fetch(`${base}/api/partner/v1/${path}`, { method, headers: { Authorization: 'Bearer spx_no' } });
       assert.equal(r.status, 401);
       assert.equal(((await r.json()) as { error: { code: string } }).error.code, 'invalid_api_key');
