@@ -81,6 +81,20 @@ this id was never accepted.
 `{"exists": true, "name": "Ah***d", "signupUrl": "https://..."}`. Show the masked name so the user can check an
 account number before confirming.
 
+### `POST /holdings`
+What your own users hold on Sepex, for example to give them a benefit in your app. Only tokens you have a daily limit for.
+It is off (`403 holdings_disabled`) until the Sepex admin turns on **Read balances** for your project.
+```json
+{ "asset": "ANTS", "telegramIds": ["123456789", "987654321"] }
+```
+```json
+{ "asset": "ANTS", "holdings": [{ "telegramId": "123456789", "account": "5f0c…", "available": "40000", "staked": "100000" }] }
+```
+- 1 to 200 ids per request. Ids without a Sepex account or without a balance are left out.
+- `available` is free to use, `staked` is locked in Sepex staking. Tokens in open orders or withdrawals are not counted.
+- Two Telegram ids with the same `account` are one Sepex account: count it once.
+- Your project's own account is never in the answer.
+
 ### `GET /me`
 The project's balances, limits and today's use.
 

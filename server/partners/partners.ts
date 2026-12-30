@@ -382,6 +382,44 @@ export async function partnerInfo(project: PartnerProject, pool: pg.Pool = getPo
   };
 }
 
+export const MAX_HOLDINGS_IDS = 200;
+
+/**
+ * What the given Telegram users hold of one of the project's tokens. Only for projects an admin allowed, only for
+ * tokens the project has a daily limit for, and only for ids the project asks for: it can never list Sepex users.
+ * Ids without an account or without a balance are left out. The project's own account is never a holder.
+ */
+export async function partnerHoldings(project: PartnerProject, body: Record<string, unknown>, dir: UserDirectory, secret: string, pool: pg.Pool = getPool()) {
+  const ids = body.telegramIds;
+  if (!Array.isArray(ids) || !ids.length || ids.length > MAX_HOLDINGS_IDS || !ids.every((v) => typeof v === 'string' && /^[1-9]\d{4,19}$/.test(v))) {
+    throw new TransferError(400, `telegramIds must hold 1 to ${MAX_HOLDINGS_IDS} numeric Telegram ids as text`, 'invalid_request');
+  }
+  const allowed = await pool.query('SELECT 1 FROM partner_projects WHERE id = $1 AND read_holdings', [project.id]);
+  if (!allowed.rowCount) throw new TransferError(403, 'Reading balances is not turned on for this project', 'holdings_disabled');
+  const asset = (await payoutInfo(project.sender_uid, pool))?.assets.find((a) => a.code === body.asset);
+  if (!asset) throw new TransferError(403, 'This token is not enabled for the project', 'asset_not_enabled');
+
+  // The same account a transfer to this Telegram user goes to.
+  const uidOf = new Map(await Promise.all([...new Set(ids as string[])].map(async (id) => [id, (await dir.linkedTelegramUid?.(id)) || `tg_${id}`] as const)));
+  const rows = await pool.query<{ uid: string; available: string; staked: string }>(
+    `SELECT owner_id AS uid, coalesce(sum(balance) FILTER (WHERE kind = 'available' AND sub = ''), 0)::text AS available,
+            coalesce(sum(balance) FILTER (WHERE kind = 'staked'), 0)::text AS staked
+       FROM accounts WHERE owner_type = 'user' AND asset = $1 AND owner_id = ANY($2) AND owner_id <> $3 GROUP BY owner_id`,
+    [asset.code, [...new Set(uidOf.values())], project.sender_uid],
+  );
+  const byUid = new Map(rows.rows.map((r) => [r.uid, r]));
+  return {
+    asset: asset.code,
+    holdings: [...uidOf].flatMap(([telegramId, uid]) => {
+      const r = byUid.get(uid);
+      if (!r || (r.available === '0' && r.staked === '0')) return [];
+      // One account can have several Telegram ids. `account` is the same for all of them and says nothing else.
+      const account = hmac(secret, `holdings:${project.id}:${uid}`).slice(0, 24);
+      return [{ telegramId, account, available: human(r.available, asset.decimals), staked: human(r.staked, asset.decimals) }];
+    }),
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* webhooks                                                            */
 /* ------------------------------------------------------------------ */
@@ -481,11 +519,11 @@ export async function deliverWebhooks(
 
 export async function listPartnerProjects(pool: pg.Pool = getPool()) {
   const r = await pool.query<{
-    id: string; enabled: boolean; webhook_url: string | null; key_hint: string | null; label: string; sender_enabled: boolean;
+    id: string; enabled: boolean; read_holdings: boolean; webhook_url: string | null; key_hint: string | null; label: string; sender_enabled: boolean;
     account_no: string | null; transfers: string; held: string; last_at: Date | null; waiting: string; failed: string; last_error: string | null;
     returns: string; return_limits: { asset: string; cap: string; decimals: number }[];
   }>(
-    `SELECT p.id, p.enabled, p.webhook_url, p.key_hint, s.label, s.enabled AS sender_enabled,
+    `SELECT p.id, p.enabled, p.read_holdings, p.webhook_url, p.key_hint, s.label, s.enabled AS sender_enabled,
             (SELECT account_no FROM user_account_numbers WHERE uid = p.sender_uid) AS account_no,
             (SELECT count(*) FROM partner_transfers t WHERE t.project_id = p.id)::text AS transfers,
             (SELECT count(*) FROM partner_transfers t WHERE t.project_id = p.id AND t.status = 'pending')::text AS held,
@@ -503,6 +541,7 @@ export async function listPartnerProjects(pool: pg.Pool = getPool()) {
     name: p.label,
     accountNo: p.account_no,
     enabled: p.enabled,
+    readHoldings: p.read_holdings,
     senderEnabled: p.sender_enabled,
     keyHint: p.key_hint,
     webhookUrl: p.webhook_url,
@@ -540,12 +579,12 @@ export async function createPartnerProject(
 }
 
 /** Changes a project's webhook address or its on/off switch. */
-export async function updatePartnerProject(input: { id?: unknown; enabled?: unknown; webhookUrl?: unknown }, adminUid: string, pool: pg.Pool = getPool()) {
+export async function updatePartnerProject(input: { id?: unknown; enabled?: unknown; readHoldings?: unknown; webhookUrl?: unknown }, adminUid: string, pool: pg.Pool = getPool()) {
   const url = input.webhookUrl === undefined ? undefined : parseWebhookUrl(input.webhookUrl);
   const r = await pool.query(
     `UPDATE partner_projects SET enabled = coalesce($2::boolean, enabled), webhook_url = CASE WHEN $3 THEN $4 ELSE webhook_url END,
-            updated_by = $5, updated_at = now() WHERE id = $1`,
-    [String(input.id ?? ''), typeof input.enabled === 'boolean' ? input.enabled : null, url !== undefined, url ?? null, adminUid],
+            read_holdings = coalesce($6::boolean, read_holdings), updated_by = $5, updated_at = now() WHERE id = $1`,
+    [String(input.id ?? ''), typeof input.enabled === 'boolean' ? input.enabled : null, url !== undefined, url ?? null, adminUid, typeof input.readHoldings === 'boolean' ? input.readHoldings : null],
   );
   if (!r.rowCount) throw new TransferError(404, 'Project not found');
   return listPartnerProjects(pool);

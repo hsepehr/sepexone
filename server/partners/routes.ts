@@ -13,6 +13,7 @@ import {
   getPartnerTransfer,
   listPartnerProjects,
   lookupAccount,
+  partnerHoldings,
   partnerInfo,
   rotatePartnerKey,
   testPartnerWebhook,
@@ -81,6 +82,8 @@ export function registerPartnerRoutes(app: Express, deps: SecureRouteDeps): void
   );
 
   app.get('/api/partner/v1/transfers/:externalId', api(120, async (p, req, res) => void res.json({ transfer: await getPartnerTransfer(p, req.params.externalId) })));
+
+  app.post('/api/partner/v1/holdings', api(60, async (p, req, res) => void res.json(await partnerHoldings(p, (req.body || {}) as Record<string, unknown>, dir, confirmSecret()))));
 
   app.get('/api/partner/v1/returns/:id', api(120, async (p, req, res) => void res.json({ return: await getReturn(p, req.params.id) })));
   app.post('/api/partner/v1/returns/:id/accept', api(120, async (p, req, res) => void res.json({ return: await acceptReturn(p, req.params.id) })));
