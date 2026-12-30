@@ -47,6 +47,10 @@ export function GiftsView({ onNavigate }: { onNavigate: (s: NavSection) => void 
   }, [uid]);
   useEffect(() => void loadMine(), [loadMine]);
 
+  const loadFunds = funds.load;
+  // the list first: it sends back what is left of gifts that are over
+  const refresh = useCallback(() => loadMine().then(loadFunds), [loadMine, loadFunds]);
+
   const closed = status && !status.enabled;
   return (
     <div className="mx-auto max-w-5xl space-y-5 px-3 py-6 pb-28 sm:px-6 md:pb-10">
@@ -85,7 +89,7 @@ export function GiftsView({ onNavigate }: { onNavigate: (s: NavSection) => void 
         )}
         {uid && (status?.enabled || gifts.length > 0) && (
           <div ref={mineRef} className="scroll-mt-20">
-            <MyGifts gifts={gifts} onRefresh={loadMine} />
+            <MyGifts gifts={gifts} onRefresh={refresh} />
           </div>
         )}
       </div>

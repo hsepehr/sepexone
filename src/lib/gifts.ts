@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { telegramStartParam } from './telegram';
 
 /**
@@ -13,6 +14,17 @@ export interface GiftToken {
   decimals: number;
   minAmount: string;
   dailyCap: string | null;
+}
+/** How long a gift can stay open; the server has the same list. */
+export const GIFT_HOURS = [1, 3, 6, 24, 72];
+export function hoursText(hours: number): string {
+  switch (hours) {
+    case 1: return tr('۱ ساعت', '1 hour');
+    case 3: return tr('۳ ساعت', '3 hours');
+    case 6: return tr('۶ ساعت', '6 hours');
+    case 72: return tr('۳ روز', '3 days');
+    default: return tr('۲۴ ساعت', '24 hours');
+  }
 }
 export const GIFT_NAME = 'Lema Gift';
 const CODE_KEY = 'sepex_gift';

@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, ChevronDown, Copy, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import { authedGet } from '../../firebase';
 import { dateLocale, tr } from '../../i18n';
-import { giftLink, showCode, telegramGiftLink } from '../../lib/gifts';
+import { giftLink, hoursText, showCode, telegramGiftLink } from '../../lib/gifts';
 import { formatUnits } from '../../lib/units';
 import { card } from '../staking/PoolStaking';
 
@@ -49,6 +49,11 @@ export function MyGifts({ gifts, onRefresh }: { gifts: MyGift[]; onRefresh: () =
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
+  // when the time of a gift is over, loading the list brings the rest back
+  const over = gifts.filter((g) => g.status === 'open' && Date.parse(g.expiresAt) <= now).map((g) => g.id).join();
+  useEffect(() => {
+    if (over) void onRefresh();
+  }, [over, onRefresh]);
   return (
     <section className={card}>
       <div className="flex items-center justify-between px-3 pb-2 pt-2">
@@ -86,6 +91,7 @@ const GiftItem: React.FC<{ g: MyGift; bot: string | null; now: number }> = ({ g,
     `🎁 ${g.title}`,
     tr('{0} برای {1} نفر در Lema Gift، صرافی Sepex', '{0} for {1} people in Lema Gift on Sepex', show(g.total), g.people),
     g.kycOnly ? tr('فقط برای کاربران تأییدشده', 'For verified users only') : '',
+    tr('مدت: {0}، یا تا وقتی همهٔ سهم‌ها گرفته شود', 'Open for {0}, or until all shares are taken', hoursText(Math.round((Date.parse(g.expiresAt) - Date.parse(g.createdAt)) / 3_600_000))),
     `${tr('کد:', 'Code:')} ${showCode(g.code)}`,
   ].filter(Boolean).join('\n');
 
@@ -112,7 +118,7 @@ const GiftItem: React.FC<{ g: MyGift; bot: string | null; now: number }> = ({ g,
           </div>
         </div>
         <span className={`flex-none rounded-full px-2.5 py-1 text-xs font-semibold ${open ? 'bg-emerald-500/12 text-emerald-300' : 'bg-white/[0.06] text-slate-400'}`}>
-          {open ? timeLeft(g.expiresAt, now) : g.status === 'finished' ? tr('همه گرفته شد', 'All taken') : g.status === 'stopped' ? tr('متوقف شد', 'Stopped') : tr('تمام شد', 'Ended')}
+          {open ? timeLeft(g.expiresAt, Math.max(now, Date.parse(g.createdAt))) : g.status === 'finished' ? tr('همه گرفته شد', 'All taken') : g.status === 'stopped' ? tr('متوقف شد', 'Stopped') : tr('تمام شد', 'Ended')}
         </span>
       </div>
 
