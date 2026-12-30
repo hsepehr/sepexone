@@ -26,21 +26,25 @@ import {
 import {
   addPayout,
   ammAccount,
-  ammOwnerId,
   anchorPool,
   housePrice,
   baseForBudget,
   baseToPrice,
   costToBuy,
+  dailyCap,
   inventory,
   loadPool,
+  paidToday,
   payoutRoomToday,
+  poolOwnerId,
   proceedsOfSell,
+  routedReserves,
   saveReserves,
   spotPrice,
   type Pool,
 } from './amm.ts';
-import { tradablePrice } from './oracle.ts';
+import { dexLiquidityUsd, poolTradePrice, tradablePrice } from './oracle.ts';
+import { poolAlert } from './poolAlerts.ts';
 
 /**
  * Reference price for house pools in 'oracle' mode (null = no usable price: the house does not trade).
@@ -52,25 +56,238 @@ export function setHousePriceProvider(f: HousePriceProvider | null) {
   houseReference = f ?? tradablePrice;
 }
 
-/** The market's house reference price, fetched BEFORE the market transaction (no network wait inside it). */
-async function referenceFor(db: pg.Pool, symbol: string): Promise<bigint | null> {
-  const r = await db.query<{ price_mode: string }>('SELECT price_mode FROM amm_pools WHERE market = $1 AND enabled', [symbol]);
-  if (r.rows[0]?.price_mode !== 'oracle') return null;
-  return houseReference(symbol, db).catch(() => null);
+/** Default minimum DEX liquidity for an auto pool without its own setting (admin: project_listing_settings). */
+async function defaultMinDexLiquidity(db: pg.Pool): Promise<number> {
+  const r = await db.query<{ v: string }>('SELECT min_dex_liquidity_usd::text AS v FROM project_listing_settings WHERE id').catch(() => null);
+  return Number(r?.rows[0]?.v ?? 0) || 0;
 }
+
+/**
+ * The market's house reference price, fetched BEFORE the market transaction (no network wait inside it).
+ * 'oracle' pools: the live price. Auto pools (projects): the live DEX price while the token's DEX liquidity is
+ * at least the pool's minimum, else null (the pool then prices itself from its reserves). A pool without the
+ * jump guard trades an unconfirmed jump at the new price (and the admin is alerted).
+ */
+async function referenceFor(db: pg.Pool, symbol: string): Promise<bigint | null> {
+  const r = await db.query<{ price_mode: string; auto_mode: boolean; jump_guard: boolean; min_liq: string | null }>(
+    'SELECT price_mode, auto_mode, jump_guard, min_dex_liquidity_usd::text AS min_liq FROM amm_pools WHERE market = $1 AND enabled AND route_market IS NULL',
+    [symbol],
+  );
+  const p = r.rows[0];
+  if (!p) return null;
+  if (p.auto_mode) {
+    const min = p.min_liq !== null ? Number(p.min_liq) : await defaultMinDexLiquidity(db);
+    const liq = await dexLiquidityUsd(symbol, db).catch(() => 0);
+    if (!(liq > 0) || liq < min) return null;
+  } else if (p.price_mode !== 'oracle') {
+    return null;
+  }
+  if (houseReference !== tradablePrice || p.jump_guard) return houseReference(symbol, db).catch(() => null);
+  return poolTradePrice(symbol, db, false, (kind, msg) => poolAlert(symbol, kind, `traded through a ${kind} (guard off): ${msg}`)).catch(() => null);
+}
+
+/** Reference prices of the two pools a routed market (a project's second pair) trades through. */
+export interface RouteRefs {
+  prim: bigint | null;
+  bridge: bigint | null;
+}
+
+/** For a routed market: the reference prices of its project pool and its bridge pool (before the transaction). */
+async function routeRefsFor(db: pg.Pool, symbol: string): Promise<RouteRefs | null> {
+  const r = await db.query<{ route_market: string; bridge_market: string }>(
+    'SELECT route_market, bridge_market FROM amm_pools WHERE market = $1 AND enabled AND route_market IS NOT NULL',
+    [symbol],
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  const [prim, bridge] = await Promise.all([referenceFor(db, row.route_market), referenceFor(db, row.bridge_market)]);
+  return { prim, bridge };
+}
+
+/**
+ * A routed market's two pools inside one fill. Example KAFN/GRAM: prim = the project's KAFN/USDT pool,
+ * bridge = the exchange's GRAM/USDT pool. A buy: the user's GRAM is sold to the bridge, its USDT buys KAFN from
+ * the project pool. A sell: the reverse. Both in one ledger transaction: all or nothing.
+ */
+interface Route {
+  primM: MarketRow;
+  bridgeM: MarketRow;
+  prim: Pool;
+  bridge: Pool;
+}
+type TakerPoolT = Pool & { route?: Route };
+
+/**
+ * Exact amounts of one routed fill of `b` base: `q` in the routed market's quote (GRAM) the user pays (buy) or
+ * gets (sell), and `u` in the project pool's quote (USDT) that moves between the two pools. q = 0: not possible.
+ */
+function routedQuote(r: Route, isBuy: boolean, b: bigint): { q: bigint; u: bigint } {
+  if (b <= 0n) return { q: 0n, u: 0n };
+  if (isBuy) {
+    if (b >= r.prim.x) return { q: 0n, u: 0n };
+    const u = costToBuy(r.prim, b);
+    if (u >= r.bridge.y) return { q: 0n, u };
+    // the least GRAM the bridge pool takes for u USDT (rounded up: the pool never loses on rounding)
+    return { q: ceilDiv(u * r.bridge.x, r.bridge.y - u), u };
+  }
+  const u = proceedsOfSell(r.prim, b);
+  return { q: baseForBudget(r.bridge, u), u };
+}
+
+/** 'oracle' or 'curve' right now: an auto pool follows the DEX only while it has a reference price. */
+const effectiveMode = (p: Pool, ref: bigint | null): 'curve' | 'oracle' => (p.autoMode ? (ref !== null && ref > 0n ? 'oracle' : 'curve') : p.priceMode);
 
 /**
  * The pool a taker on `side` trades with: a 'curve' pool as stored; an 'oracle' pool re-centred on the
  * house price for that side (reference +/- spread/2), or null when there is no usable reference price.
  */
-async function takerPool(c: pg.PoolClient, m: MarketRow, side: Side, ref: bigint | null): Promise<Pool | null> {
+async function takerPool(c: pg.PoolClient, m: MarketRow, side: Side, ref: bigint | null, rr?: RouteRefs | null): Promise<TakerPoolT | null> {
   const p = await loadPool(c, m.symbol, true);
   if (!p?.enabled) return null;
-  if (p.priceMode !== 'oracle') return p;
+  if (p.routeMarket && p.bridgeMarket) return routedPool(c, m, p, side, rr ?? null);
+  if (effectiveMode(p, ref) !== 'oracle') return p;
   if (ref === null || ref <= 0n) return null;
   const target = housePrice(ref, p.spreadBps, side);
   if (target <= 0n) return null;
   return anchorPool(p, target, m.price_base_decimals);
+}
+
+/**
+ * A routed market's pool: both underlying pools locked and loaded for this side, and the synthetic reserves
+ * (project curve, quote converted at the bridge ratio) used for price limits and display.
+ */
+async function routedPool(c: pg.PoolClient, m: MarketRow, p: Pool, side: Side, rr: RouteRefs | null): Promise<TakerPoolT | null> {
+  // markets locked in one order (a routed order is the only one holding more than one market lock)
+  for (const s of [p.routeMarket!, p.bridgeMarket!].sort()) await lockMarket(c, s);
+  const primM = await getMarket(p.routeMarket!, c);
+  const bridgeM = await getMarket(p.bridgeMarket!, c);
+  if (!primM || !bridgeM || primM.status !== 'active' || bridgeM.status !== 'active') return null;
+  if (primM.base_asset !== m.base_asset || bridgeM.base_asset !== m.quote_asset || bridgeM.quote_asset !== primM.quote_asset) return null;
+  const prim = await takerPool(c, primM, side, rr?.prim ?? null);
+  // a buyer of the token sells the routed quote (GRAM) to the bridge pool, a seller buys it from it
+  const bridge = await takerPool(c, bridgeM, side === 'buy' ? 'sell' : 'buy', rr?.bridge ?? null);
+  if (!prim || !bridge || prim.route || bridge.route) return null;
+  return { ...p, ...routedReserves(prim, bridge), route: { primM, bridgeM, prim, bridge } };
+}
+
+/**
+ * How much of `b` a routed fill may take: the project pool's guards and inventory (like a direct trade on
+ * its own market) and the bridge pool's inventory and daily payout room.
+ */
+async function routedRoom(
+  c: pg.PoolClient,
+  r: Route,
+  isBuy: boolean,
+  b: bigint,
+  cap: { tradeCap: bigint | null; poolUsed: bigint },
+): Promise<{ b: bigint; poolLimited: 'pool_empty' | 'pool_limit' | null; tradeCap: bigint | null }> {
+  const { prim, bridge, primM, bridgeM } = r;
+  const invP = await inventory(c, primM.symbol, primM.base_asset, primM.quote_asset, prim.ownerId);
+  const invB = await inventory(c, bridgeM.symbol, bridgeM.base_asset, bridgeM.quote_asset, bridge.ownerId);
+  let poolLimited: 'pool_empty' | 'pool_limit' | null = null;
+  let tradeCap = cap.tradeCap;
+  const warnP = prim.guardAction === 'warn';
+  if (isBuy) {
+    if (prim.maxTradeBps > 0) {
+      tradeCap ??= (invP.base * BigInt(prim.maxTradeBps)) / 10000n;
+      const left = tradeCap > cap.poolUsed ? tradeCap - cap.poolUsed : 0n;
+      if (b > left) {
+        if (warnP) poolAlert(primM.symbol, 'max_trade', `a buy larger than ${prim.maxTradeBps / 100}% of the pool's ${primM.base_asset}`);
+        else {
+          b = left;
+          poolLimited = 'pool_limit';
+        }
+      }
+    }
+    if (b > invP.base) {
+      b = invP.base;
+      poolLimited = 'pool_empty';
+    }
+    if (b >= prim.x) b = prim.x - 1n;
+    // the bridge pays the USDT out: its inventory and today's payout room
+    const paid = await paidToday(c, bridgeM.symbol);
+    const capToday = dailyCap(bridge, invB.quote, paid);
+    let room = capToday > paid ? capToday - paid : 0n;
+    if (bridge.guardAction === 'warn' && bridge.dailyCapBps > 0) {
+      if (b > 0n && costToBuy(prim, b) > room) poolAlert(bridgeM.symbol, 'daily_cap', `paid more than ${bridge.dailyCapBps / 100}% of its ${bridgeM.quote_asset} today`);
+      room = invB.quote;
+    }
+    let maxU = room < invB.quote ? room : invB.quote;
+    if (maxU >= bridge.y) maxU = bridge.y - 1n;
+    if (b > 0n && costToBuy(prim, b) > maxU) {
+      b = baseForBudget(prim, maxU > 0n ? maxU : 0n);
+      poolLimited = invB.quote <= room ? 'pool_empty' : 'pool_limit';
+    }
+    return { b, poolLimited, tradeCap };
+  }
+  const paid = await paidToday(c, primM.symbol);
+  const capToday = dailyCap(prim, invP.quote, paid);
+  let room = capToday > paid ? capToday - paid : 0n;
+  if (warnP && prim.dailyCapBps > 0) {
+    if (proceedsOfSell(prim, b) > room) poolAlert(primM.symbol, 'daily_cap', `paid sellers more than ${prim.dailyCapBps / 100}% of its ${primM.quote_asset} today`);
+    room = invP.quote;
+  }
+  if (prim.maxTradeBps > 0) {
+    tradeCap ??= (invP.quote * BigInt(prim.maxTradeBps)) / 10000n;
+    const perTrade = tradeCap > cap.poolUsed ? tradeCap - cap.poolUsed : 0n;
+    if (proceedsOfSell(prim, b) > perTrade) {
+      if (warnP) poolAlert(primM.symbol, 'max_trade', `a sell larger than ${prim.maxTradeBps / 100}% of the pool's ${primM.quote_asset}`);
+      else if (perTrade < room) room = perTrade;
+    }
+  }
+  let maxQuote = room < invP.quote ? room : invP.quote;
+  let empty = invP.quote <= room;
+  // the bridge pays the routed quote (GRAM) out of its inventory: the most USDT it can convert
+  const maxByBridge = invB.base < bridge.x ? (invB.base * bridge.y) / (bridge.x - invB.base) : maxQuote;
+  if (maxByBridge < maxQuote) {
+    maxQuote = maxByBridge;
+    empty = true;
+  }
+  if (proceedsOfSell(prim, b) > maxQuote) {
+    b = maxQuote < prim.y ? (maxQuote * prim.x) / (prim.y - maxQuote) : b;
+    poolLimited = empty ? 'pool_empty' : 'pool_limit';
+  }
+  return { b, poolLimited, tradeCap };
+}
+
+/**
+ * What a routed pair shows (order book, header price, admin, bot): the same two pools a taker would trade with,
+ * each priced like the engine prices it (an oracle pool at its live reference, not its stored reserves).
+ * ask = what a buyer pays (spreads on both pools), bid = what a seller gets, mid = no spread.
+ */
+export async function routedHousePools(db: pg.Pool, symbol: string): Promise<{ bid: Pool; ask: Pool; mid: Pool } | null> {
+  const p = await loadPool(db, symbol);
+  if (!p?.enabled || !p.routeMarket || !p.bridgeMarket) return null;
+  const primM = await getMarket(p.routeMarket, db);
+  const bridgeM = await getMarket(p.bridgeMarket, db);
+  const prim = await loadPool(db, p.routeMarket);
+  const bridge = await loadPool(db, p.bridgeMarket);
+  if (!primM || !bridgeM || !prim?.enabled || !bridge?.enabled || prim.routeMarket || bridge.routeMarket) return null;
+  const rr = await routeRefsFor(db, symbol);
+  const priced = (q: Pool, qm: MarketRow, ref: bigint | null, side: Side | null): Pool | null => {
+    if (effectiveMode(q, ref) !== 'oracle') return q;
+    if (ref === null || ref <= 0n) return null;
+    const target = side ? housePrice(ref, q.spreadBps, side) : ref;
+    return target > 0n ? anchorPool(q, target, qm.price_base_decimals) : null;
+  };
+  const build = (side: Side | null): Pool | null => {
+    const a = priced(prim, primM, rr?.prim ?? null, side);
+    // a buyer of the token sells GRAM to the bridge pool, a seller buys GRAM from it
+    const b = priced(bridge, bridgeM, rr?.bridge ?? null, side === null ? null : side === 'buy' ? 'sell' : 'buy');
+    return a && b ? { ...p, ...routedReserves(a, b), priceMode: 'curve' } : null;
+  };
+  const ask = build('buy');
+  const bid = build('sell');
+  const mid = build(null);
+  return ask && bid && mid ? { bid, ask, mid } : null;
+}
+
+/** A market's pool as shown: a routed pair at its live mid price, any other pool as stored. */
+export async function shownPool(db: pg.Pool, symbol: string): Promise<Pool | null> {
+  const p = await loadPool(db, symbol);
+  if (!p?.routeMarket) return p;
+  const r = await routedHousePools(db, symbol);
+  return r ? r.mid : { ...p, enabled: false };
 }
 
 export class SpotError extends Error {
@@ -85,8 +302,9 @@ export type Side = 'buy' | 'sell';
 export type OrderType = 'limit' | 'market';
 export type Tif = 'GTC' | 'IOC' | 'POST_ONLY';
 
-/** Market orders never trade more than this far from the first price they hit. */
-export const MARKET_ORDER_BAND_BPS = 1000n; // 10%
+/** Range of a price impact limit: 0.1% to 90%. The limit itself is markets.max_impact_bps (admin panel). */
+export const MIN_IMPACT_BPS = 10;
+export const MAX_IMPACT_BPS = 9000;
 const MAX_FILLS_PER_ORDER = 500;
 
 export interface MarketRow {
@@ -107,6 +325,10 @@ export interface MarketRow {
   max_open_orders: number;
   maker_fee_bps: number;
   taker_fee_bps: number;
+  /** a market order never moves the price further than this from the best price it starts at (admin setting) */
+  max_impact_bps: number;
+  /** set when the limit above belongs to another market: a project's second pair uses its first market's limit */
+  impact_market: string | null;
   status: 'active' | 'cancel_only' | 'halted';
   display_order: number;
 }
@@ -168,6 +390,8 @@ export interface PlaceOrderInput {
   /** market buys: quote units to spend */
   quoteBudget?: bigint;
   clientOrderId?: string;
+  /** market orders: the user's own price impact limit in bps; the market's limit still applies above it */
+  maxImpactBps?: number;
 }
 
 export interface PlaceOrderResult {
@@ -200,8 +424,10 @@ const MARKET_SQL = `
   SELECT m.symbol, m.base_asset, m.quote_asset, b.decimals AS base_decimals, q.decimals AS quote_decimals,
          m.price_decimals, b.decimals + m.price_decimals - q.decimals AS price_base_decimals,
          m.price_tick::text, m.min_order_base::text, m.qty_step::text, m.max_order_base::text,
-         m.min_notional::text, m.max_open_orders, m.maker_fee_bps, m.taker_fee_bps, m.status, m.display_order
-    FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset`;
+         m.min_notional::text, m.max_open_orders, m.maker_fee_bps, m.taker_fee_bps, m.status, m.display_order,
+         coalesce(rm.max_impact_bps, m.max_impact_bps) AS max_impact_bps, rm.symbol AS impact_market
+    FROM markets m JOIN assets b ON b.code = m.base_asset JOIN assets q ON q.code = m.quote_asset
+    LEFT JOIN amm_pools rp ON rp.market = m.symbol LEFT JOIN markets rm ON rm.symbol = rp.route_market`;
 
 const ORDER_COLS = `id::text, public_id::text, owner_type, owner_id, client_order_id, market, side, type, tif,
   price::text, base_qty::text, quote_budget::text, filled_base::text, filled_quote::text, fee_paid::text,
@@ -220,6 +446,15 @@ export async function listMarkets(db: pg.Pool | pg.PoolClient = getPool(), inclu
       ORDER BY m.display_order, m.symbol`,
   );
   return r.rows;
+}
+
+/** The price impact limit of one market order: the user's own, never above the market's. */
+export function impactLimitBps(m: Pick<MarketRow, 'max_impact_bps'>, own?: number): number {
+  if (own === undefined) return m.max_impact_bps;
+  if (!Number.isInteger(own) || own < MIN_IMPACT_BPS || own > MAX_IMPACT_BPS) {
+    throw new SpotError(400, `maxImpactBps must be a whole number from ${MIN_IMPACT_BPS} to ${MAX_IMPACT_BPS}`);
+  }
+  return Math.min(own, m.max_impact_bps);
 }
 
 async function lockMarket(c: pg.PoolClient, symbol: string) {
@@ -254,7 +489,31 @@ async function withMarketTx<T>(pool: pg.Pool, symbol: string, fn: (c: pg.PoolCli
 /* validation                                                                                  */
 /* ------------------------------------------------------------------------------------------ */
 
-function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: string; lockAmount: bigint | null; tif: Tif } {
+/** What the owner can use of an asset right now. */
+async function balanceOf(c: pg.PoolClient, owner: Owner, asset: string): Promise<bigint> {
+  const r = await c.query<{ balance: string }>(
+    `SELECT balance::text AS balance FROM accounts WHERE owner_type = $1 AND owner_id = $2 AND asset = $3 AND kind = 'available' AND sub = ''`,
+    [owner.type, owner.id, asset],
+  );
+  return r.rowCount ? BigInt(r.rows[0].balance) : 0n;
+}
+
+/**
+ * `sellAll`: the order sells everything the owner has of the token (in whole lots). Such a sell may be below the
+ * market minimum, so a holder can always sell what they have, e.g. after a buy by amount that filled less than
+ * the minimum quantity, or the rest after a partial sell.
+ */
+/** true when a sell is below the market minimum but is all the owner holds of the token (rounded down to lots). */
+async function sellsEverything(c: pg.PoolClient, m: MarketRow, input: PlaceOrderInput): Promise<boolean> {
+  if (input.side !== 'sell' || input.baseQty === undefined || input.baseQty <= 0n) return false;
+  if (input.baseQty >= BigInt(m.min_order_base) && (input.type !== 'limit' || input.price === undefined ||
+      quoteOf(input.price, input.baseQty, m.price_base_decimals) >= BigInt(m.min_notional))) return false;
+  const have = await balanceOf(c, input.owner, m.base_asset);
+  const step = BigInt(m.qty_step);
+  return have > 0n && input.baseQty === have - (have % step);
+}
+
+function validateOrder(m: MarketRow, input: PlaceOrderInput, sellAll = false): { lockAsset: string; lockAmount: bigint | null; tif: Tif } {
   if (input.side !== 'buy' && input.side !== 'sell') throw new SpotError(400, 'side must be buy or sell');
   if (input.type !== 'limit' && input.type !== 'market') throw new SpotError(400, 'type must be limit or market');
   if (input.clientOrderId !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(input.clientOrderId)) {
@@ -268,7 +527,7 @@ function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: strin
   const checkQty = (q: bigint) => {
     if (q <= 0n) throw new SpotError(400, 'Quantity must be positive');
     if (q % step !== 0n) throw new SpotError(400, 'Quantity is not a multiple of the lot size');
-    if (q < BigInt(m.min_order_base)) throw new SpotError(400, 'Quantity is below the market minimum');
+    if (q < BigInt(m.min_order_base) && !sellAll) throw new SpotError(400, 'Quantity is below the market minimum');
     const max = BigInt(m.max_order_base);
     if (max > 0n && q > max) throw new SpotError(400, 'Quantity is above the market maximum');
   };
@@ -280,7 +539,7 @@ function validateOrder(m: MarketRow, input: PlaceOrderInput): { lockAsset: strin
     if (input.price % BigInt(m.price_tick) !== 0n) throw new SpotError(400, 'Price is not a multiple of the tick size');
     checkQty(input.baseQty);
     const notional = quoteOf(input.price, input.baseQty, m.price_base_decimals);
-    if (notional <= 0n || notional < BigInt(m.min_notional)) throw new SpotError(400, 'Order value is below the minimum');
+    if (notional <= 0n || (notional < BigInt(m.min_notional) && !sellAll)) throw new SpotError(400, 'Order value is below the minimum');
     return input.side === 'buy'
       ? { lockAsset: m.quote_asset, lockAmount: ceilDiv(input.price * input.baseQty, pow10(m.price_base_decimals)), tif }
       : { lockAsset: m.base_asset, lockAmount: input.baseQty, tif };
@@ -452,15 +711,15 @@ async function ammFill(
     taker.side === 'buy'
       ? [
           { account: locked(owner, m.quote_asset), amount: -quote },
-          { account: ammAccount(m.symbol, m.quote_asset), amount: quote },
-          { account: ammAccount(m.symbol, m.base_asset), amount: -base },
+          { account: ammAccount(m.symbol, m.quote_asset, pool.ownerId), amount: quote },
+          { account: ammAccount(m.symbol, m.base_asset, pool.ownerId), amount: -base },
           { account: available(owner, m.base_asset), amount: base - fee },
           { account: SYSTEM.fees(m.base_asset), amount: fee },
         ]
       : [
           { account: locked(owner, m.base_asset), amount: -base },
-          { account: ammAccount(m.symbol, m.base_asset), amount: base },
-          { account: ammAccount(m.symbol, m.quote_asset), amount: -quote },
+          { account: ammAccount(m.symbol, m.base_asset, pool.ownerId), amount: base },
+          { account: ammAccount(m.symbol, m.quote_asset, pool.ownerId), amount: -quote },
           { account: available(owner, m.quote_asset), amount: quote - fee },
           { account: SYSTEM.fees(m.quote_asset), amount: fee },
         ];
@@ -491,6 +750,78 @@ async function ammFill(
   return { taker: await applyFill(c, taker, base, quote, fee, actor), trade: tr.rows[0] };
 }
 
+/** One routed fill: the taker trades with the project pool through the bridge pool, in one ledger transaction. */
+async function routedFill(
+  c: pg.PoolClient,
+  m: MarketRow,
+  amm: TakerPoolT,
+  taker: OrderRow,
+  base: bigint,
+  actor: string,
+): Promise<{ taker: OrderRow; trade: TradeRow; used: bigint }> {
+  const r = amm.route!;
+  const isBuy = taker.side === 'buy';
+  const { q, u } = routedQuote(r, isBuy, base);
+  if (q <= 0n || u <= 0n) throw new Error('amm: invalid routed fill');
+  const owner = ownerOf(taker);
+  const fee = ((isBuy ? base : q) * BigInt(m.taker_fee_bps)) / 10000n;
+  const P = r.primM;
+  const B = r.bridgeM;
+  const pAcc = (a: string) => ammAccount(P.symbol, a, r.prim.ownerId);
+  const bAcc = (a: string) => ammAccount(B.symbol, a, r.bridge.ownerId);
+  const legs = isBuy
+    ? [
+        { account: locked(owner, m.quote_asset), amount: -q },
+        { account: bAcc(B.base_asset), amount: q },
+        { account: bAcc(B.quote_asset), amount: -u },
+        { account: pAcc(P.quote_asset), amount: u },
+        { account: pAcc(P.base_asset), amount: -base },
+        { account: available(owner, m.base_asset), amount: base - fee },
+        { account: SYSTEM.fees(m.base_asset), amount: fee },
+      ]
+    : [
+        { account: locked(owner, m.base_asset), amount: -base },
+        { account: pAcc(P.base_asset), amount: base },
+        { account: pAcc(P.quote_asset), amount: -u },
+        { account: bAcc(B.quote_asset), amount: u },
+        { account: bAcc(B.base_asset), amount: -q },
+        { account: available(owner, m.quote_asset), amount: q - fee },
+        { account: SYSTEM.fees(m.quote_asset), amount: fee },
+      ];
+  const price = (q * pow10(m.price_base_decimals)) / base;
+  const txId = await postTransactionInClient(c, {
+    idempotencyKey: `spot:amm:${taker.id}:${taker.filled_base}:${taker.filled_quote}`,
+    type: 'trade',
+    createdBy: actor,
+    reference: { market: m.symbol, maker: 'amm', via: [P.symbol, B.symbol], taker: taker.public_id, price: price.toString(), [P.quote_asset]: u.toString() },
+    legs: legs.filter((l) => l.amount !== 0n),
+  });
+  const tr = await c.query<TradeRow>(
+    `INSERT INTO trades (market, price, base_amount, quote_amount, taker_side, maker_order_id, maker_kind, taker_order_id,
+                         buyer_fee, seller_fee, ledger_tx_id)
+     VALUES ($1, $2, $3, $4, $5, NULL, 'amm', $6, $7, $8, $9) RETURNING ${TRADE_COLS}`,
+    [m.symbol, (price > 0n ? price : 1n).toString(), base.toString(), q.toString(), taker.side, taker.id,
+     (isBuy ? fee : 0n).toString(), (isBuy ? 0n : fee).toString(), txId],
+  );
+  if (isBuy) {
+    r.prim.x -= base;
+    r.prim.y += u;
+    r.bridge.x += q;
+    r.bridge.y -= u;
+    await addPayout(c, B.symbol, u);
+  } else {
+    r.prim.x += base;
+    r.prim.y -= u;
+    r.bridge.x -= q;
+    r.bridge.y += u;
+    await addPayout(c, P.symbol, u);
+  }
+  await saveReserves(c, r.prim);
+  await saveReserves(c, r.bridge);
+  Object.assign(amm, routedReserves(r.prim, r.bridge));
+  return { taker: await applyFill(c, taker, base, q, fee, actor), trade: tr.rows[0], used: isBuy ? base : u };
+}
+
 /* ------------------------------------------------------------------------------------------ */
 /* public API                                                                                  */
 /* ------------------------------------------------------------------------------------------ */
@@ -501,7 +832,8 @@ export async function placeOrder(input: PlaceOrderInput, pool: pg.Pool = getPool
     if (existing) return { order: existing, trades: await tradesOfOrder(pool, existing.id), duplicate: true };
   }
   const ref = await referenceFor(pool, input.market);
-  return withMarketTx(pool, input.market, async (c) => (await execute(c, input, false, ref)).result);
+  const rr = await routeRefsFor(pool, input.market);
+  return withMarketTx(pool, input.market, async (c) => (await execute(c, input, false, ref, false, rr)).result);
 }
 
 export interface OrderPreview {
@@ -519,6 +851,8 @@ export interface OrderPreview {
   poolPriceAfter: string | null;
   /** (avg - before) / before in basis points, signed */
   impactBps: number | null;
+  /** the price impact limit applied to a market order (null for limit orders) */
+  maxImpactBps: number | null;
   /** true when the whole quantity / budget would fill */
   complete: boolean;
   stopReason: string | null;
@@ -530,6 +864,7 @@ export interface OrderPreview {
  */
 export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clientOrderId'>, pool: pg.Pool = getPool()): Promise<OrderPreview> {
   const ref = await referenceFor(pool, input.market);
+  const rr = await routeRefsFor(pool, input.market);
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
@@ -550,8 +885,8 @@ export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clien
       });
     }
     const tif = input.type === 'limit' ? 'IOC' : input.tif;
-    const before = await referencePrice(c, m, input.side, await takerPool(c, m, input.side, ref));
-    const { result: r, amm: after } = await execute(c, { ...input, tif, owner }, true, ref);
+    const before = await referencePrice(c, m, input.side, await takerPool(c, m, input.side, ref, rr));
+    const { result: r, amm: after } = await execute(c, { ...input, tif, owner }, true, ref, false, rr);
     const o = r.order;
     const base = BigInt(o.filled_base);
     const quote = BigInt(o.filled_quote);
@@ -566,6 +901,7 @@ export async function previewOrder(input: Omit<PlaceOrderInput, 'owner' | 'clien
       priceBefore: before?.toString() ?? null,
       poolPriceAfter: after?.enabled ? spotPrice(after, m.price_base_decimals).toString() : null,
       impactBps: impact,
+      maxImpactBps: input.type === 'market' ? impactLimitBps(m, input.maxImpactBps) : null,
       complete: o.status === 'filled',
       stopReason: o.status === 'filled' ? null : o.cancel_reason,
     };
@@ -596,11 +932,12 @@ async function execute(
   preview: boolean,
   ref: bigint | null,
   house = false,
+  rr: RouteRefs | null = null,
 ): Promise<{ result: PlaceOrderResult; amm: Pool | null }> {
   const actor = `${input.owner.type}:${input.owner.id}`;
   const m = await getMarket(input.market, c);
   if (!m) throw new SpotError(404, 'Unknown market');
-  const v = validateOrder(m, input);
+  const v = validateOrder(m, input, await sellsEverything(c, m, input));
   const tif = v.tif;
   let lockAmount = v.lockAmount;
 
@@ -619,18 +956,30 @@ async function execute(
   }
 
   // the house's own sweep orders only meet users' resting orders, never the pool or the bot
-  const amm = house ? null : await takerPool(c, m, input.side, ref);
+  const amm = house ? null : await takerPool(c, m, input.side, ref, rr);
+  const route = amm?.route;
   const isBuy = input.side === 'buy';
   const step = BigInt(m.qty_step);
 
   // limit price for matching: the order's own price, or the price band around the best price for market orders
   let limit: bigint | null = input.type === 'limit' ? input.price! : null;
+  /** a market buy by quantity whose balance does not cover the worst price of the band */
+  let shortFunds = false;
   if (input.type === 'market') {
     const best = await referencePrice(c, m, input.side, amm);
     if (best === null) throw new SpotError(409, 'No liquidity in this market yet');
-    const band = (best * MARKET_ORDER_BAND_BPS) / 10000n;
+    const band = (best * BigInt(impactLimitBps(m, input.maxImpactBps))) / 10000n;
     limit = isBuy ? best + band : best - band > 0n ? best - band : 1n;
-    if (lockAmount === null) lockAmount = ceilDiv(limit * input.baseQty!, pow10(m.price_base_decimals));
+    if (lockAmount === null) {
+      lockAmount = ceilDiv(limit * input.baseQty!, pow10(m.price_base_decimals));
+      // the real cost is far below the worst case of a wide band: lock what the buyer has, and refuse the whole
+      // order if a fill turns out to cost more than that
+      const have = await balanceOf(c, input.owner, m.quote_asset);
+      if (have > 0n && have < lockAmount) {
+        lockAmount = have;
+        shortFunds = true;
+      }
+    }
   }
 
   if (tif === 'POST_ONLY') {
@@ -674,6 +1023,9 @@ async function execute(
   const trades: TradeRow[] = [];
   let endReason: 'done' | 'no_liquidity' | 'self_trade_prevention' | 'budget' | 'band' | 'pool_limit' | 'pool_empty' = 'no_liquidity';
   const better = (a: bigint, b: bigint) => (isBuy ? a <= b : a >= b); // a is at least as good as b for the taker
+  // per-order cap of a pool with maxTradeBps: fixed from the inventory at the first pool fill
+  let tradeCap: bigint | null = null;
+  let poolUsed = 0n; // base (buy) or quote (sell) this order took from the pool so far
 
   for (let i = 0; i < MAX_FILLS_PER_ORDER; i++) {
     if (taker.status === 'filled') {
@@ -693,22 +1045,57 @@ async function execute(
       const rem =
         taker.base_qty !== null
           ? BigInt(taker.base_qty) - BigInt(taker.filled_base)
-          : baseForBudget(amm!, BigInt(taker.locked_remaining));
+          : route
+            ? baseForBudget(route.prim, proceedsOfSell(route.bridge, BigInt(taker.locked_remaining)))
+            : baseForBudget(amm!, BigInt(taker.locked_remaining));
       let limitedByRem = false;
       if (rem < b) {
         b = rem;
         limitedByRem = true;
       }
-      const inv = await inventory(c, m.symbol, m.base_asset, m.quote_asset);
-      // what stops the pool: its real inventory ('pool_empty') or today's payout cap ('pool_limit')
+      // what stops the pool: its real inventory ('pool_empty') or a guard: today's payout cap or the
+      // per-trade cap ('pool_limit'). A guard set to 'warn' does not stop the pool; the admin is alerted.
       let poolLimited: 'pool_empty' | 'pool_limit' | null = null;
-      if (isBuy) {
+      const warnOnly = amm!.guardAction === 'warn';
+      if (route) {
+        const g = await routedRoom(c, route, isBuy, b, { tradeCap, poolUsed });
+        b = g.b;
+        poolLimited = g.poolLimited;
+        tradeCap = g.tradeCap;
+      } else if (isBuy) {
+        const inv = await inventory(c, m.symbol, m.base_asset, m.quote_asset, amm!.ownerId);
+        if (amm!.maxTradeBps > 0) {
+          tradeCap ??= (inv.base * BigInt(amm!.maxTradeBps)) / 10000n;
+          const cap = tradeCap > poolUsed ? tradeCap - poolUsed : 0n;
+          if (b > cap) {
+            if (warnOnly) poolAlert(m.symbol, 'max_trade', `a buy larger than ${amm!.maxTradeBps / 100}% of the pool's ${m.base_asset}`);
+            else {
+              b = cap;
+              poolLimited = 'pool_limit';
+            }
+          }
+        }
         if (b > inv.base) {
           b = inv.base;
           poolLimited = 'pool_empty';
         }
       } else {
-        const room = await payoutRoomToday(c, amm!);
+        const inv = await inventory(c, m.symbol, m.base_asset, m.quote_asset, amm!.ownerId);
+        const paid = await paidToday(c, m.symbol);
+        const capToday = dailyCap(amm!, inv.quote, paid);
+        let room = capToday > paid ? capToday - paid : 0n;
+        if (warnOnly && amm!.dailyCapBps > 0) {
+          if (proceedsOfSell(amm!, b) > room) poolAlert(m.symbol, 'daily_cap', `paid sellers more than ${amm!.dailyCapBps / 100}% of its ${m.quote_asset} today`);
+          room = inv.quote;
+        }
+        if (amm!.maxTradeBps > 0) {
+          tradeCap ??= (inv.quote * BigInt(amm!.maxTradeBps)) / 10000n;
+          const perTrade = tradeCap > poolUsed ? tradeCap - poolUsed : 0n;
+          if (proceedsOfSell(amm!, b) > perTrade) {
+            if (warnOnly) poolAlert(m.symbol, 'max_trade', `a sell larger than ${amm!.maxTradeBps / 100}% of the pool's ${m.quote_asset}`);
+            else if (perTrade < room) room = perTrade;
+          }
+        }
         const maxQuote = room < inv.quote ? room : inv.quote;
         if (proceedsOfSell(amm!, b) > maxQuote) {
           b = maxQuote < amm!.y ? (maxQuote * amm!.x) / (amm!.y - maxQuote) : b;
@@ -717,14 +1104,18 @@ async function execute(
       }
       b -= b % step;
       let q = 0n;
+      if (shortFunds && b > 0n && (route ? routedQuote(route, true, b).q : costToBuy(amm!, b)) > BigInt(taker.locked_remaining)) {
+        throw new SpotError(400, 'Insufficient balance');
+      }
       while (b > 0n) {
-        q = isBuy ? costToBuy(amm!, b) : proceedsOfSell(amm!, b);
+        q = route ? routedQuote(route, isBuy, b).q : isBuy ? costToBuy(amm!, b) : proceedsOfSell(amm!, b);
         const affordable = isBuy ? q <= BigInt(taker.locked_remaining) : true;
         if (affordable && q > 0n) break;
         b -= step;
       }
       if (b > 0n && q > 0n) {
-        const r = await ammFill(c, m, amm!, taker, b, q, actor);
+        const r = route ? await routedFill(c, m, amm!, taker, b, actor) : { ...(await ammFill(c, m, amm!, taker, b, q, actor)), used: isBuy ? b : q };
+        poolUsed += r.used;
         taker = r.taker;
         trades.push(r.trade);
         continue;
@@ -758,13 +1149,16 @@ async function execute(
       endReason = 'budget';
       break;
     }
+    if (shortFunds && quoteOf(bookPrice!, base, m.price_base_decimals) > BigInt(taker.locked_remaining)) {
+      throw new SpotError(400, 'Insufficient balance');
+    }
     const r = await fill(c, m, book, taker, base, actor);
     taker = r.taker;
     trades.push(r.trade);
   }
 
-  if (input.type === 'market' && endReason === 'no_liquidity' && trades.length) {
-    // stopped at the band while liquidity remains beyond it?
+  if (input.type === 'market' && endReason === 'no_liquidity') {
+    // stopped at the price impact limit while liquidity remains beyond it?
     const beyond = (await bestOpposite(c, m.symbol, input.side, null)) || amm;
     if (beyond) endReason = 'band';
   }
@@ -799,8 +1193,8 @@ export async function houseSweep(symbol: string, pool: pg.Pool = getPool()): Pro
   return withMarketTx(pool, symbol, async (c) => {
     const m = await getMarket(symbol, c);
     const p = await loadPool(c, symbol, true);
-    if (!m || m.status !== 'active' || !p?.enabled || p.priceMode !== 'oracle') return 0;
-    const owner: Owner = { type: 'system', id: ammOwnerId(symbol) };
+    if (!m || m.status !== 'active' || !p?.enabled || effectiveMode(p, ref) !== 'oracle') return 0;
+    const owner: Owner = { type: 'system', id: poolOwnerId(p) };
     const step = BigInt(m.qty_step);
     const maxOrder = BigInt(m.max_order_base);
     let fills = 0;
@@ -816,11 +1210,11 @@ export async function houseSweep(symbol: string, pool: pg.Pool = getPool()): Pro
       );
       let qty = BigInt(crossing.rows[0].base);
       if (qty <= 0n) continue;
-      const inv = await inventory(c, symbol, m.base_asset, m.quote_asset);
+      const inv = await inventory(c, symbol, m.base_asset, m.quote_asset, p.ownerId);
       if (houseSide === 'sell') {
         if (qty > inv.base) qty = inv.base;
       } else {
-        const room = await payoutRoomToday(c, p);
+        const room = p.guardAction === 'warn' && p.dailyCapBps > 0 ? inv.quote : await payoutRoomToday(c, p, inv.quote);
         const quoteCap = room < inv.quote ? room : inv.quote;
         const maxBase = (quoteCap * pow10(m.price_base_decimals)) / limit;
         if (qty > maxBase) qty = maxBase;
@@ -1011,6 +1405,24 @@ export async function listOwnerTrades(owner: Owner, opts: { market?: string; lim
     [owner.type, owner.id, opts.market ?? null, Math.max(1, Math.min(500, opts.limit ?? 100))],
   );
   return r.rows;
+}
+
+/** One of the owner's orders with every fill it got, oldest first. Null when it is not theirs. */
+export async function getOwnerOrder(owner: Owner, publicId: string, pool: pg.Pool = getPool()) {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(publicId)) return null;
+  const o = await pool.query<OrderRow>(`SELECT ${ORDER_COLS} FROM orders WHERE public_id = $1 AND owner_type = $2 AND owner_id = $3`, [
+    publicId,
+    owner.type,
+    owner.id,
+  ]);
+  const order = o.rows[0];
+  if (!order) return null;
+  const trades = (await tradesOfOrder(pool, order.id)).map((t) => ({
+    ...t,
+    role: t.maker_order_id === order.id ? ('maker' as const) : ('taker' as const),
+    fee: order.side === 'buy' ? t.buyer_fee : t.seller_fee,
+  }));
+  return { order, trades };
 }
 
 export async function spotHealth(pool: pg.Pool = getPool()) {

@@ -11,7 +11,7 @@ import { postTransactionInClient, toLedgerError, userAccount } from '../ledger/l
 import { parseAmount } from '../payments/withdrawals.ts';
 import { ammAccount, inventory, loadPool, spotPrice } from './amm.ts';
 import { invalidateFeedConfigs, livePrice, resetMarketPrice, type FeedSource } from './oracle.ts';
-import { cancelAllInMarket, SpotError } from './engine.ts';
+import { cancelAllInMarket, getMarket, MAX_IMPACT_BPS, MIN_IMPACT_BPS, shownPool, SpotError } from './engine.ts';
 
 const CODE_RE = /^[A-Z0-9]{2,16}$/;
 
@@ -26,6 +26,14 @@ function units(value: unknown, decimals: number, field: string): bigint {
 function bps(value: unknown, field: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 0 || n > 1000) throw new SpotError(400, `${field} must be 0-1000 bps`);
+  return n;
+}
+
+function impactBps(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < MIN_IMPACT_BPS || n > MAX_IMPACT_BPS) {
+    throw new SpotError(400, `The price impact limit must be from ${MIN_IMPACT_BPS / 100}% to ${MAX_IMPACT_BPS / 100}%`);
+  }
   return n;
 }
 
@@ -160,7 +168,7 @@ export interface DeleteAssetResult {
  *  - a market using it that is not halted (halting cancels its orders and unlocks the funds first),
  *  - any user balance (available, locked or staked) or open order,
  *  - a withdrawal that is not finished,
- *  - tokens held by the virtual pool or the market-maker bot (move them out first).
+ *  - tokens held by the virtual pool, a project's liquidity account or the market-maker bot (move them out first).
  * A legacy duplicate of the native coin (TON) first has its balances moved to GRAM.
  * A token that was never used is deleted for real; otherwise it is delisted so the ledger history
  * that mentions it stays valid. Re-adding the same code + contract later restores it.
@@ -220,7 +228,7 @@ export async function deleteAsset(codeIn: string, adminUid: string, pool: pg.Poo
     const held = await c.query<{ owner_type: string; owner_id: string; total: string }>(
       `SELECT owner_type, owner_id, sum(balance)::text AS total FROM accounts
         WHERE asset = $1 AND balance <> 0
-          AND (owner_type = 'user' OR owner_id = 'market_maker' OR owner_id LIKE 'amm:%' OR owner_id = 'staking_rewards_pool')
+          AND (owner_type = 'user' OR owner_id = 'market_maker' OR owner_id LIKE 'amm:%' OR owner_id LIKE 'pl:%' OR owner_id = 'staking_rewards_pool')
         GROUP BY owner_type, owner_id ORDER BY owner_type, owner_id`,
       [code],
     );
@@ -277,6 +285,8 @@ export interface NewMarketInput {
   minNotional?: string;
   makerFeeBps?: number;
   takerFeeBps?: number;
+  /** price impact limit of market orders (default 1000 = 10%) */
+  maxImpactBps?: number;
   maxOpenOrders?: number;
   displayOrder?: number;
 }
@@ -313,12 +323,12 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
     await pool.query(
       `INSERT INTO markets (symbol, base_asset, quote_asset, price_tick, min_order_base, qty_step, max_order_base,
                             min_notional, maker_fee_bps, taker_fee_bps, max_open_orders, display_order, status, updated_by,
-                            price_decimals)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'halted', $13, $14)`,
+                            price_decimals, max_impact_bps)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'halted', $13, $14, $15)`,
       [
         `${base}/${quote}`, base, quote, tick.toString(), minOrder.toString(), step.toString(), maxOrder.toString(),
         minNotional.toString(), bps(input.makerFeeBps ?? 10, 'makerFeeBps'), bps(input.takerFeeBps ?? 20, 'takerFeeBps'),
-        maxOpen, Number(input.displayOrder ?? 100) | 0, adminUid, pd,
+        maxOpen, Number(input.displayOrder ?? 100) | 0, adminUid, pd, impactBps(input.maxImpactBps ?? 1000),
       ],
     );
   } catch (err) {
@@ -329,11 +339,40 @@ export async function createMarket(input: NewMarketInput, adminUid: string, pool
 }
 
 /**
- * patch keys: status ('active' | 'cancel_only' | 'halted'), makerFeeBps, takerFeeBps, minOrder, maxOrder,
+ * patch keys: status ('active' | 'cancel_only' | 'halted'), makerFeeBps, takerFeeBps, maxImpactBps, minOrder, maxOrder,
  * minNotional, maxOpenOrders, displayOrder, priceTick (finer any time; coarser only without open orders),
  * priceDecimals (raise only, market halted; see rescaleMarketPrices), qtyStep (lot size: finer any time;
  * otherwise only while the market is halted, because resting orders were validated against it). Halting cancels every resting order and unlocks funds.
  */
+/**
+ * A project pool opens only once the project account holds the admin's minimum deposit (min_initial_deposit_usd,
+ * 0 = none) on BOTH sides, valued at the pool price. Other markets are not affected.
+ */
+async function requireProjectDeposit(symbol: string, pool: pg.Pool): Promise<void> {
+  const p = await loadPool(pool, symbol);
+  if (!p?.ownerId) return;
+  // a second pair (KAFN/GRAM) holds nothing itself: it trades from the main pool, which needs the deposit
+  if (p.routeMarket) return requireProjectDeposit(p.routeMarket, pool);
+  const r = await pool.query<{ min: string }>('SELECT min_initial_deposit_usd::text AS min FROM project_listing_settings WHERE id');
+  const min = Number(r.rows[0]?.min ?? 0);
+  if (!(min > 0)) return;
+  const a = await marketAssets(pool, symbol);
+  const inv = await inventory(pool, symbol, a.base, a.quote, p.ownerId);
+  const { defaultQuoteUsd } = await import('../listings/listings.ts');
+  const qUsd = await defaultQuoteUsd(a.quote, pool).catch(() => NaN);
+  if (!(qUsd > 0)) throw new SpotError(409, `No USD price for ${a.quote} right now: try again in a minute`);
+  const quoteUsd = (Number(inv.quote) / 10 ** a.qd) * qUsd;
+  const priceQuote = Number(spotPrice(p, a.pbd)) / 10 ** a.pd;
+  const baseUsd = (Number(inv.base) / 10 ** a.bd) * priceQuote * qUsd;
+  if (quoteUsd < min || baseUsd < min) {
+    throw new SpotError(
+      409,
+      `The project pool needs at least $${min} on each side before the market opens ` +
+        `(now ${a.base} about $${baseUsd.toFixed(2)}, ${a.quote} about $${quoteUsd.toFixed(2)}). The owner moves funds in on the project's liquidity page.`,
+    );
+  }
+}
+
 export async function updateMarket(symbol: string, patch: Record<string, unknown>, adminUid: string, pool: pg.Pool = getPool()) {
   if (patch.priceDecimals !== undefined && patch.priceDecimals !== '') {
     await rescaleMarketPrices(symbol, patch.priceDecimals, adminUid, pool);
@@ -410,6 +449,7 @@ export async function updateMarket(symbol: string, patch: Record<string, unknown
             `Raise the price decimals (e.g. to ${pd + 6}) and set a finer tick before activating ${symbol}`,
         );
       }
+      await requireProjectDeposit(symbol, pool);
     }
     add('status', patch.status);
   }
@@ -429,6 +469,11 @@ export async function updateMarket(symbol: string, patch: Record<string, unknown
   }
   if (patch.makerFeeBps !== undefined) add('maker_fee_bps', bps(patch.makerFeeBps, 'makerFeeBps'));
   if (patch.takerFeeBps !== undefined) add('taker_fee_bps', bps(patch.takerFeeBps, 'takerFeeBps'));
+  if (patch.maxImpactBps !== undefined) {
+    const from = (await getMarket(symbol, pool))?.impact_market;
+    if (from) throw new SpotError(409, `${symbol} uses the price impact limit of ${from}: set it there`);
+    add('max_impact_bps', impactBps(patch.maxImpactBps));
+  }
   if (patch.minOrder !== undefined) {
     const v = units(patch.minOrder, bd, 'minOrder');
     if (v <= 0n || v % step !== 0n) throw new SpotError(400, 'Minimum order must be a positive multiple of the lot size');
@@ -532,8 +577,9 @@ async function marketAssets(db: pg.Pool | pg.PoolClient, symbol: string) {
 
 export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
   const a = await marketAssets(pool, symbol);
-  const p = await loadPool(pool, symbol);
-  const inv = await inventory(pool, symbol, a.base, a.quote);
+  // a routed pair shows the price it really trades at (its own reserves are placeholders)
+  const p = await shownPool(pool, symbol);
+  const inv = await inventory(pool, symbol, a.base, a.quote, p?.ownerId);
   const feed = await pool.query<{ source: string; manual_price: string | null; max_jump_bps: number }>(
     'SELECT source, manual_price::text, max_jump_bps FROM market_price_feeds WHERE market = $1',
     [symbol],
@@ -561,6 +607,19 @@ export async function getPoolAdmin(symbol: string, pool: pg.Pool = getPool()) {
     inventoryQuote: inv.quote.toString(),
     priceMode: p?.priceMode ?? 'oracle',
     spreadBps: p?.spreadBps ?? 40,
+    /** project pools trade from the project's own account (pl:<listing>); null = the exchange's pool */
+    ownerId: p?.ownerId ?? null,
+    autoMode: p?.autoMode ?? false,
+    minDexLiquidityUsd: p?.minDexLiquidityUsd ?? null,
+    maxTradeBps: p?.maxTradeBps ?? 0,
+    dailyCapBps: p?.dailyCapBps ?? 0,
+    guardAction: p?.guardAction ?? 'stop',
+    jumpGuard: p?.jumpGuard ?? true,
+    /** price impact limit of market orders here (a market setting) */
+    maxImpactBps: (await getMarket(symbol, pool))?.max_impact_bps ?? 1000,
+    /** a project's second pair: trades from this market's pool, converting through the bridge pool */
+    routeMarket: p?.routeMarket ?? null,
+    bridgeMarket: p?.bridgeMarket ?? null,
     feed: {
       source: (feed.rows[0]?.source ?? 'auto') as FeedSource,
       manualPrice: feed.rows[0]?.manual_price ?? null,
@@ -628,6 +687,18 @@ export async function setPool(
     /** 'oracle' = live market price; 'curve' = virtual, the reserves set the price */
     priceMode?: string;
     spreadBps?: unknown;
+    /** project pools: follow the DEX price while its liquidity is enough, else price from the reserves */
+    autoMode?: unknown;
+    /** auto pools: minimum DEX liquidity in USD ('' / null = use the listing default) */
+    minDexLiquidityUsd?: unknown;
+    /** largest single fill in bps of the pool's inventory (0 = off) */
+    maxTradeBps?: unknown;
+    /** daily payout cap in bps of the quote inventory (0 = use dailySellCap) */
+    dailyCapBps?: unknown;
+    /** 'warn' = guards only alert the admin, 'stop' = guards limit the pool */
+    guardAction?: unknown;
+    /** wait for a sudden price jump to be confirmed before trading at it */
+    jumpGuard?: unknown;
   },
   adminUid: string,
   pool: pg.Pool = getPool(),
@@ -640,6 +711,9 @@ export async function setPool(
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock(727274100, hashtext($1))', [symbol]);
     const cur = await loadPool(c, symbol, true);
+    if (cur?.routeMarket && Object.keys(patch).some((k) => k !== 'enabled')) {
+      throw new SpotError(409, `${symbol} trades from the ${cur.routeMarket} pool: change that pool instead (here only on/off)`);
+    }
     const x = patch.baseReserve !== undefined ? units(patch.baseReserve, a.bd, 'baseReserve') : cur?.x;
     const y = patch.quoteReserve !== undefined ? units(patch.quoteReserve, a.qd, 'quoteReserve') : cur?.y;
     if (!x || !y || x <= 0n || y <= 0n) throw new SpotError(400, 'Both reserves must be positive');
@@ -659,14 +733,48 @@ export async function setPool(
       if (!Number.isInteger(n) || n < 0 || n > 2000) throw new SpotError(400, 'spreadBps must be a whole number from 0 to 2000');
       spread = n;
     }
+    const bps = (v: unknown, field: string, cur: number) => {
+      if (v === undefined || v === '' || v === null) return cur;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 10000) throw new SpotError(400, `${field} must be a whole number from 0 to 10000`);
+      return n;
+    };
+    const bool = (v: unknown, field: string, cur: boolean) => {
+      if (v === undefined) return cur;
+      if (typeof v !== 'boolean') throw new SpotError(400, `${field} must be true or false`);
+      return v;
+    };
+    const autoMode = bool(patch.autoMode, 'autoMode', cur?.autoMode ?? false);
+    const jumpGuard = bool(patch.jumpGuard, 'jumpGuard', cur?.jumpGuard ?? true);
+    const maxTrade = bps(patch.maxTradeBps, 'maxTradeBps', cur?.maxTradeBps ?? 0);
+    const dailyBps = bps(patch.dailyCapBps, 'dailyCapBps', cur?.dailyCapBps ?? 0);
+    let guard = cur?.guardAction ?? 'stop';
+    if (patch.guardAction !== undefined) {
+      if (patch.guardAction !== 'warn' && patch.guardAction !== 'stop') throw new SpotError(400, "guardAction must be 'warn' or 'stop'");
+      guard = patch.guardAction;
+    }
+    let minLiq: number | null = cur?.minDexLiquidityUsd ?? null;
+    if (patch.minDexLiquidityUsd !== undefined) {
+      if (patch.minDexLiquidityUsd === null || patch.minDexLiquidityUsd === '') minLiq = null;
+      else {
+        const n = Number(patch.minDexLiquidityUsd);
+        if (!Number.isFinite(n) || n < 0) throw new SpotError(400, 'minDexLiquidityUsd must be 0 or more');
+        minLiq = n;
+      }
+    }
     await c.query(
-      `INSERT INTO amm_pools (market, enabled, base_reserve, quote_reserve, daily_sell_cap_quote, price_mode, spread_bps, updated_by, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+      `INSERT INTO amm_pools (market, enabled, base_reserve, quote_reserve, daily_sell_cap_quote, price_mode, spread_bps, updated_by, updated_at,
+                              auto_mode, min_dex_liquidity_usd, max_trade_bps, daily_cap_bps, guard_action, jump_guard)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $10, $11, $12, $13, $14)
        ON CONFLICT (market) DO UPDATE SET enabled = EXCLUDED.enabled, base_reserve = EXCLUDED.base_reserve,
          quote_reserve = EXCLUDED.quote_reserve, daily_sell_cap_quote = EXCLUDED.daily_sell_cap_quote,
          price_mode = EXCLUDED.price_mode, spread_bps = EXCLUDED.spread_bps,
+         auto_mode = EXCLUDED.auto_mode, min_dex_liquidity_usd = EXCLUDED.min_dex_liquidity_usd,
+         max_trade_bps = EXCLUDED.max_trade_bps, daily_cap_bps = EXCLUDED.daily_cap_bps,
+         guard_action = EXCLUDED.guard_action, jump_guard = EXCLUDED.jump_guard,
          updated_by = EXCLUDED.updated_by, updated_at = now()`,
-      [symbol, enabled, x.toString(), y.toString(), cap.toString(), mode, spread, adminUid],
+      [symbol, enabled, x.toString(), y.toString(), cap.toString(), mode, spread, adminUid,
+       autoMode, minLiq, maxTrade, dailyBps, guard, jumpGuard],
     );
     await c.query('COMMIT');
   } catch (err) {
@@ -696,6 +804,8 @@ export async function movePoolInventory(
   if (amount <= 0n) throw new SpotError(400, 'Amount must be positive');
   if (direction !== 'fund' && direction !== 'withdraw') throw new SpotError(400, 'Invalid direction');
   const sign = direction === 'fund' ? 1n : -1n;
+  const owned = await loadPool(pool, symbol);
+  if (owned?.ownerId) throw new SpotError(409, "This is a project pool: its money is the project owner's and moves from the project's liquidity page");
   const c = await pool.connect();
   try {
     await c.query('BEGIN');

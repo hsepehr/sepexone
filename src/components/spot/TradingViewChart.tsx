@@ -5,9 +5,10 @@
  * When the library files are not installed it falls back to the simple lightweight-charts chart.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { SPOT_CHART_BG as CHART_BG, loadTradingView, TRADINGVIEW_LIBRARY_PATH, type TvWidget } from '../../lib/tradingview';
+import { CHART_BG, loadTradingView, TRADINGVIEW_LIBRARY_PATH, type TvWidget } from '../../lib/tradingview';
 import { startAutoRefresh } from '../../lib/autoRefresh';
 import { INTERVAL_SEC, pairBars, type Bar, type ChartFeed, type Interval } from './chartData';
+import { ChartToolbar, SPOT_RESOLUTIONS } from './ChartToolbar';
 import { SpotChart } from './SpotChart';
 import { TradingViewAttribution } from './TradingViewAttribution';
 
@@ -22,23 +23,50 @@ const UP = '#10b981';
 const DOWN = '#f43f5e';
 
 const RESOLUTIONS: Record<string, Interval> = { '1': '1m', '5': '5m', '15': '15m', '60': '1h', '240': '4h', '1D': '1d', D: '1d' };
-const SUPPORTED = ['1', '5', '15', '60', '240', '1D'];
 /** How often the newest candle is refreshed while the tab is visible. */
 const POLL_MS: Record<Interval, number> = { '1m': 5000, '5m': 8000, '15m': 10000, '1h': 15000, '4h': 30000, '1d': 60000 };
 /** GeckoTerminal allows ~30 calls a minute per visitor: DEX pairs refresh more slowly. */
 const DEX_MIN_POLL_MS = 30000;
 const INTERVAL_KEY = 'sepex_spot_tv_interval';
+const CHART_TYPE_KEY = 'sepex_spot_tv_chart_type';
+const CANDLES = 1;
 
 const pricescale = (dp: number) => 10 ** Math.min(12, Math.max(2, dp));
 
 function savedInterval(): string {
   try {
     const v = localStorage.getItem(INTERVAL_KEY);
-    return v && SUPPORTED.includes(v) ? v : '15';
+    return v && SPOT_RESOLUTIONS.includes(v) ? v : '15';
   } catch {
     return '15';
   }
 }
+
+function savedChartType(): number {
+  try {
+    const v = Number(localStorage.getItem(CHART_TYPE_KEY) ?? CANDLES);
+    return Number.isInteger(v) && v >= 0 ? v : CANDLES;
+  } catch {
+    return CANDLES;
+  }
+}
+
+/** The site's green and red for the other bar and candle types too. */
+const typeColors = Object.fromEntries(
+  ['hollowCandleStyle', 'haStyle'].flatMap((s) => [
+    [`mainSeriesProperties.${s}.upColor`, UP],
+    [`mainSeriesProperties.${s}.downColor`, DOWN],
+    [`mainSeriesProperties.${s}.borderUpColor`, UP],
+    [`mainSeriesProperties.${s}.borderDownColor`, DOWN],
+    [`mainSeriesProperties.${s}.wickUpColor`, UP],
+    [`mainSeriesProperties.${s}.wickDownColor`, DOWN],
+  ]).concat(
+    ['barStyle', 'columnStyle'].flatMap((s) => [
+      [`mainSeriesProperties.${s}.upColor`, UP],
+      [`mainSeriesProperties.${s}.downColor`, DOWN],
+    ]),
+  ),
+);
 
 function timezone(): string {
   try {
@@ -71,7 +99,7 @@ function makeDatafeed(markets: { current: Markets }) {
       }
     },
     onReady(cb: (c: unknown) => void) {
-      setTimeout(() => cb({ supported_resolutions: SUPPORTED, exchanges: [], symbols_types: [] }), 0);
+      setTimeout(() => cb({ supported_resolutions: SPOT_RESOLUTIONS, exchanges: [], symbols_types: [] }), 0);
     },
     searchSymbols(_q: string, _e: string, _t: string, onResult: (r: unknown[]) => void) {
       onResult([]);
@@ -98,8 +126,10 @@ function makeDatafeed(markets: { current: Markets }) {
           has_intraday: true,
           has_daily: true,
           has_weekly_and_monthly: false,
-          supported_resolutions: SUPPORTED,
+          supported_resolutions: SPOT_RESOLUTIONS,
+          // candles of the other timeframes are built by the library from these
           intraday_multipliers: ['1', '5', '15', '60', '240'],
+          daily_multipliers: ['1'],
           volume_precision: 2,
           data_status: 'streaming',
         });
@@ -169,10 +199,13 @@ export function TradingViewChart({
   market,
   priceDp,
   livePrice,
+  phone = false,
 }: {
   market: ChartMarket;
   priceDp: number;
   livePrice: number | null;
+  /** the phone layout: this site's own toolbar, as on Futures, in place of TradingView's */
+  phone?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const widget = useRef<TvWidget | null>(null);
@@ -183,6 +216,8 @@ export function TradingViewChart({
   const wanted = useRef(market.symbol);
   wanted.current = market.symbol;
   const [failed, setFailed] = useState(false);
+  const [resolution, setResolution] = useState(savedInterval);
+  const [chartType, setChartType] = useState(savedChartType);
 
   markets.current.set(market.symbol, { ...market, priceDp, livePrice });
   const datafeed = useRef<ReturnType<typeof makeDatafeed> | null>(null);
@@ -216,12 +251,27 @@ export function TradingViewChart({
           toolbar_bg: CHART_BG,
           custom_css_url: '/tradingview-theme.css',
           loading_screen: { backgroundColor: CHART_BG, foregroundColor: '#38bdf8' },
-          disabled_features: ['header_symbol_search', 'symbol_search_hot_key', 'header_compare', 'popup_hints', 'use_localstorage_for_settings'],
+          disabled_features: [
+            'header_symbol_search',
+            'symbol_search_hot_key',
+            'header_compare',
+            'popup_hints',
+            'use_localstorage_for_settings',
+            ...(phone ? ['header_widget', 'timeframes_toolbar', 'go_to_date', 'timezone_menu', 'display_market_status'] : []),
+          ],
           enabled_features: ['hide_left_toolbar_by_default'],
           overrides: {
+            'mainSeriesProperties.style': savedChartType(),
+            ...typeColors,
             'paneProperties.background': CHART_BG,
             'paneProperties.backgroundType': 'solid',
             'mainSeriesProperties.statusViewStyle.showExchange': false,
+            ...(phone && {
+              'scalesProperties.fontSize': 8,
+              'paneProperties.legendProperties.showSeriesTitle': false,
+              'paneProperties.legendProperties.showStudyTitles': false,
+              'paneProperties.legendProperties.showStudyValues': false,
+            }),
             'paneProperties.vertGridProperties.color': grid,
             'paneProperties.horzGridProperties.color': grid,
             'scalesProperties.textColor': '#94a3b8',
@@ -246,12 +296,20 @@ export function TradingViewChart({
         };
         whenReady(() => {
           ready.current = true;
-          // keep the chosen timeframe for the next visit
+          // keep the chosen timeframe and chart type for the next visit
           try {
-            const chart = (w as unknown as { activeChart(): { onIntervalChanged(): { subscribe(o: null, f: (i: string) => void): void } } }).activeChart();
-            chart.onIntervalChanged().subscribe(null, (i) => {
+            w.activeChart().onIntervalChanged().subscribe(null, (i) => {
+              setResolution(i);
               try {
                 localStorage.setItem(INTERVAL_KEY, i);
+              } catch {
+                /* storage unavailable */
+              }
+            });
+            w.activeChart().onChartTypeChanged().subscribe(null, (t) => {
+              setChartType(t);
+              try {
+                localStorage.setItem(CHART_TYPE_KEY, String(t));
               } catch {
                 /* storage unavailable */
               }
@@ -286,8 +344,21 @@ export function TradingViewChart({
     }
   }, [market.symbol]);
 
+  const withChart = (act: (chart: ReturnType<TvWidget['activeChart']>) => void) => {
+    if (widget.current && ready.current) act(widget.current.activeChart());
+  };
+
   return (
     <div className="flex h-full flex-col" style={{ background: CHART_BG }}>
+      {phone && !failed && (
+        <ChartToolbar
+          resolution={resolution}
+          onResolution={(r) => withChart((c) => c.setResolution(r))}
+          chartType={chartType}
+          onChartType={(t) => withChart((c) => c.setChartType(t))}
+          onIndicators={() => withChart((c) => c.executeActionById('insertIndicator'))}
+        />
+      )}
       <div className="relative min-h-0 flex-1">
         {failed ? (
           <SpotChart market={market} priceDp={priceDp} livePrice={livePrice} />

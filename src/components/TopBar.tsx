@@ -89,6 +89,8 @@ function UnreadDot({ n, className = '' }: { n: number; className?: string }) {
 
 /** Where a page can put its own controls in the header on phones (Futures: wallet, network, scan). */
 export const HEADER_SLOT_ID = 'sepex-header-slot';
+/** The same, before the logo: the page's own menu button (Futures). */
+export const HEADER_MENU_SLOT_ID = 'sepex-header-menu-slot';
 
 type MenuGroup = 'trade' | 'earn';
 interface MenuItem {
@@ -188,21 +190,24 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
       <header className="sticky top-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-b border-slate-800/90">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-4 lg:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Single-line Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => {
-              onSelectSection(homeSection);
-              countDebugTap();
-            }}
-            aria-label={labels.brand}
-            className="flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <img src="/sepex-icon.svg" alt="" width={32} height={32} className="w-8 h-8 shrink-0" />
-            {/* phones show the logo only (room for the trading controls); the name from tablet width up */}
-            <span dir="ltr" className="hidden md:inline">
-              {labels.brand}
-            </span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <div id={HEADER_MENU_SLOT_ID} className="md:hidden empty:hidden" />
+            <button
+              type="button"
+              onClick={() => {
+                onSelectSection(homeSection);
+                countDebugTap();
+              }}
+              aria-label={labels.brand}
+              className="flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <img src="/sepex-icon.svg" alt="" width={32} height={32} className="w-8 h-8 shrink-0" />
+              {/* phones show the logo only (room for the trading controls); the name from tablet width up */}
+              <span dir="ltr" className="hidden md:inline">
+                {labels.brand}
+              </span>
+            </button>
+          </div>
 
           {/* Zone 2: Wallet | Trade ▾ | Earn ▾ | P2P (Desktop) */}
           <nav ref={desktopNavRef} className="hidden md:flex items-center gap-6 text-sm font-medium">
@@ -246,10 +251,10 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
 
           {/* Zone 3: page controls (Futures puts its wallet / network / scan buttons here on phones),
               Language Switch + Primary Connect / Account Settings */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
-            <div id={HEADER_SLOT_ID} className="md:hidden flex items-center empty:hidden" />
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div id={HEADER_SLOT_ID} className="md:hidden flex min-w-0 items-center empty:hidden" />
             {accountKind === 'member' && <MessagesBell className={futures ? 'hidden md:block' : ''} />}
-            <LanguageMenu language={language} onChange={setLanguage} />
+            <LanguageMenu language={language} onChange={setLanguage} compact={futures} />
 
             {accountKind === 'member' ? (
               <button

@@ -19,6 +19,7 @@ import { parseAmount } from '../payments/withdrawals.ts';
 import { cancelOrder, listOwnerOrders, SpotError } from '../spot/engine.ts';
 import { botBalances, mmOwner } from '../spot/marketMaker.ts';
 import { createMarket } from '../spot/admin.ts';
+import { resyncOwnedPools } from '../spot/amm.ts';
 import { defaultQuoteUsd, LISTING_QUOTES, suggestMarketParams, toWhole, type QuoteUsdFn } from './listings.ts';
 
 export interface LiquidityRow {
@@ -200,6 +201,12 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
     `SELECT market, enabled, price_source, ask_budget_base::text, bid_budget_quote::text FROM mm_markets WHERE market = ANY($1::text[])`,
     [all.map((x) => x.market)],
   );
+  // pairs that trade from another market's pool (KAFN/GRAM through KAFN/USDT): nothing to fund or set there
+  const routedRows = await pool.query<{ market: string; route_market: string; bridge_market: string }>(
+    'SELECT market, route_market, bridge_market FROM amm_pools WHERE market = ANY($1::text[]) AND route_market IS NOT NULL',
+    [all.map((x) => x.market)],
+  );
+  const routeOf = (market: string) => routedRows.rows.find((r) => r.market === market) ?? null;
   const l = await loadListing(pool, listingId);
   const m = await loadMarket(pool, row.market);
   const dec = (asset: string) => (asset === m.base_asset ? m.base_decimals : m.quote_decimals);
@@ -226,10 +233,16 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
       [row.market],
     ),
     pool.query<{ side: string; base: string; quote: string }>(
-      `SELECT o.side, COALESCE(SUM(t.base_amount), 0)::text AS base, COALESCE(SUM(t.quote_amount), 0)::text AS quote
-         FROM trades t JOIN orders o ON o.id = t.maker_order_id
-        WHERE t.market = $1 AND o.owner_type = 'system' AND o.owner_id = $2 AND t.created_at > now() - interval '24 hours'
-        GROUP BY o.side`,
+      // the bot's orders and the project's own pool (a user's sell is the project buying)
+      `SELECT side, COALESCE(SUM(base), 0)::text AS base, COALESCE(SUM(quote), 0)::text AS quote FROM (
+         SELECT o.side, t.base_amount AS base, t.quote_amount AS quote
+           FROM trades t JOIN orders o ON o.id = t.maker_order_id
+          WHERE t.market = $1 AND o.owner_type = 'system' AND o.owner_id = $2 AND t.created_at > now() - interval '24 hours'
+         UNION ALL
+         SELECT CASE t.taker_side WHEN 'sell' THEN 'buy' ELSE 'sell' END, t.base_amount, t.quote_amount
+           FROM trades t JOIN amm_pools p ON p.market = t.market
+          WHERE t.market = $1 AND t.maker_kind = 'amm' AND p.owner_id = $2 AND t.created_at > now() - interval '24 hours'
+       ) f GROUP BY side`,
       [row.market, row.account_id],
     ),
   ]);
@@ -262,6 +275,7 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
         phase: liquidityPhase(x),
         botOn: Boolean(mm?.enabled),
         linkedPrice: mm?.price_source === 'linked',
+        routedVia: routeOf(x.market)?.route_market ?? null,
       };
     }),
     // what the bot may use in this market: token to sell, quote to buy with (0 = nothing)
@@ -272,6 +286,9 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
         bidBudgetQuote: toWhole(BigInt(mm?.bid_budget_quote ?? 0), m.quote_decimals),
       };
     })(),
+    /** this pair trades from this market's pool, converted through `bridge` (no funds of its own) */
+    routedVia: routeOf(row.market)?.route_market ?? null,
+    bridge: routeOf(row.market)?.bridge_market ?? null,
     poolAddress: l.pool_address,
     tokenAddress: l.token_address,
     phase: liquidityPhase(row),
@@ -438,6 +455,7 @@ export async function moveLiquidity(
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [row.market, direction, asset, amount.toString(), depositId, txId, uid, listingId],
     );
+    await resyncOwnedPools(c, row.account_id);
     await c.query('COMMIT');
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {});
@@ -590,6 +608,22 @@ export async function addProjectMarket(
          manual_price = NULL, updated_by = EXCLUDED.updated_by, updated_at = now()`,
       [symbol, primary.account_id, actor],
     );
+    // a project with its own pool trades the new pair from that same pool: the pair routes through the exchange's
+    // pool of the new quote (e.g. KAFN/GRAM through GRAM/USDT), in one transaction
+    const bridge = `${quote}/${pm.quote_asset}`;
+    const can = await c.query(
+      `SELECT 1 FROM amm_pools p JOIN amm_pools b ON b.market = $3 AND b.route_market IS NULL
+        WHERE p.market = $1 AND p.owner_id = $2 AND p.route_market IS NULL`,
+      [primary.market, primary.account_id, bridge],
+    );
+    if (can.rowCount) {
+      await c.query(
+        `INSERT INTO amm_pools (market, enabled, base_reserve, quote_reserve, daily_sell_cap_quote, price_mode, updated_by,
+                                owner_id, auto_mode, route_market, bridge_market)
+         VALUES ($1, true, 1, 1, 0, 'curve', $2, $3, false, $4, $5) ON CONFLICT (market) DO NOTHING`,
+        [symbol, actor, primary.account_id, primary.market, bridge],
+      );
+    }
     await c.query('COMMIT');
   } catch (err) {
     await c.query('ROLLBACK').catch(() => {});

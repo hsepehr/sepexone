@@ -66,6 +66,29 @@
   display: none;
 }
 
+/* a long "Connect wallet" is cut on narrow phones instead of pushing the account button off the screen */
+.sepex-header-orderly,
+.sepex-header-orderly .oui-bottomNavBar > :first-child > :last-child,
+.sepex-header-orderly .oui-bottomNavBar > :first-child > :last-child > :last-child {
+  min-width: 0;
+}
+.sepex-header-orderly .oui-bottomNavBar > :first-child > :last-child > :not(:last-child) {
+  flex-shrink: 0;
+}
+@media (max-width: 399.98px) {
+  .sepex-header-orderly .oui-bottomNavBar > :first-child > :last-child {
+    gap: 4px;
+  }
+  .sepex-header-orderly .oui-bottomNavBar .oui-bg-primary-darken {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    padding-inline: 8px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 /* Portfolio on phones: the site has its own header and tab bar, so the SDK layout keeps only the page. */
 .sepex-futures-page .oui-scaffold-topNavbar,
 .sepex-futures-page .oui-scaffold-bottomNav {
@@ -118,4 +141,60 @@
 }
 .sepex-referral .oui-affiliate-referralInfo > .oui-text-left {
   text-align: start;
+}
+
+/* 24 hour high, low and volume under the change in % on the phone symbol bar (FuturesDayStats.tsx) */
+.oui-symbol-info-bar-mobile > :has(> .sepex-day-stats) {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+}
+.oui-symbol-info-bar-mobile > :has(> .sepex-day-stats) > :nth-child(-n + 2) {
+  grid-row: 1 / 3;
+}
+.sepex-day-stats {
+  grid-area: 2 / 3;
+  display: flex;
+  gap: 6px;
+  overflow: hidden;
+  font-size: 10px;
+  white-space: nowrap;
+  color: rgb(255 255 255 / 0.8);
+}
+.sepex-day-stats i {
+  font-style: normal;
+  color: rgb(255 255 255 / 0.36);
+}
+@media (max-width: 399.98px) {
+  .oui-symbol-info-bar-mobile > :has(> .sepex-day-stats) {
+    column-gap: 8px;
+  }
+  .sepex-day-stats {
+    gap: 4px;
+    font-size: 9px;
+  }
+}
+
+/* the chart type button in the SDK's phone chart toolbar (FuturesChartType.tsx): before the indicators, all on one line */
+.top-toolbar > div > .sepex-chart-type {
+  order: 1;
+}
+.top-toolbar > div:has(> .sepex-chart-type) > :nth-child(n + 2):not(.sepex-chart-type) {
+  order: 2;
+  flex-shrink: 0;
+}
+.top-toolbar > div:has(> .sepex-chart-type) > :first-child {
+  gap: 4px;
+}
+.top-toolbar > div:has(> .sepex-chart-type) > :first-child > :first-child {
+  margin-inline-end: 4px;
+}
+@media (max-width: 419.98px) {
+  .top-toolbar > div:has(> .sepex-chart-type) > :first-child > :first-child {
+    gap: 0;
+  }
+  .top-toolbar > div:has(> .sepex-chart-type) > :first-child > :first-child > div {
+    padding-inline: 5px;
+  }
 }

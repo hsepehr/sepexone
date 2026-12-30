@@ -26,7 +26,8 @@ interface ListedProject {
   twitter: string | null;
   description: string | null;
   liquidityUsd: number | null;
-  warnings: string[];
+  /** only on your own applications (safety notes for the owner) */
+  warnings?: string[];
 }
 
 /** The signed-in user's own application (GET /api/listings/mine). */

@@ -18,8 +18,11 @@ interface AdminListing {
   name: string;
   imageUrl: string | null;
   tokenAddress: string;
-  poolAddress: string;
+  poolAddress: string | null;
   quote: string;
+  chain?: 'TON' | 'BSC';
+  mode?: 'dex' | 'sepex';
+  initialPrice?: string | null;
   assetCode: string | null;
   market: string | null;
   website: string | null;
@@ -43,6 +46,16 @@ interface Settings {
   feeAsset: string;
   defaultFee: string;
   maxPendingPerUser: number;
+  minDexLiquidityUsd?: number;
+  minInitialDepositUsd?: number;
+  maxPriceDeviationBps?: number;
+  maxTaxBps?: number;
+  poolSpreadBps?: number;
+  poolMaxTradeBps?: number;
+  poolDailyCapBps?: number;
+  poolMaxImpactBps?: number;
+  poolGuardAction?: 'warn' | 'stop';
+  poolJumpGuard?: boolean;
 }
 
 const STATUS_FA = { pending: 'در انتظار', approved: 'تأییدشده', rejected: 'ردشده', cancelled: 'لغوشده' } as const;
@@ -96,8 +109,8 @@ export function AdminListingsPanel({ fa }: { fa: boolean }) {
           <h3 className="text-sm font-semibold text-white">{fa ? 'درخواست‌های لیست پروژه‌ها' : 'Project listing applications'}</h3>
           <p className="text-xs text-slate-400 mt-0.5">
             {fa
-              ? 'تأیید: توکن (خاموش) و بازار TOKEN/GRAM یا TOKEN/USDT (متوقف، جفت را خودتان انتخاب می‌کنید) با قیمت زنده STON.fi ساخته می‌شود. وقتی نقدینگی پروژه رسید، در بخش اسپات واریز و بازار را باز کنید.'
-              : 'Approve: adds the token (switched off) and a halted TOKEN/GRAM or TOKEN/USDT market (you pick the pair) priced live from STON.fi. Open deposits and the market in the Spot panel once the project’s liquidity is in.'}
+              ? 'تأیید: توکن (خاموش)، بازار متوقف (جفت را خودتان انتخاب می‌کنید) و استخر پروژه ساخته می‌شود. استخر قیمت DEX را دنبال می‌کند یا اگر DEX نقدینگی کافی ندارد، قیمت را از ذخیره‌های خودش می‌گیرد. وقتی مالک حداقل واریز را گذاشت، در بخش اسپات واریز و بازار را باز کنید.'
+              : 'Approve: adds the token (switched off), a halted market (you pick the pair) and the project pool. The pool follows the DEX price, or prices itself from its reserves when the DEX has too little liquidity. Open deposits and the market in the Spot panel once the owner has made the minimum deposit.'}
           </p>
         </div>
         <select className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white outline-none focus:border-sky-500" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
@@ -125,6 +138,8 @@ export function AdminListingsPanel({ fa }: { fa: boolean }) {
           </span>
         </div>
       )}
+
+      {settings && <ProjectRules settings={settings} fa={fa} onSaved={(s2, m) => { setSettings(s2); setMsg(m); }} />}
 
       {msg && <div className="rounded-md border border-slate-700 bg-slate-900 p-2 text-xs text-slate-200">{msg}</div>}
 
@@ -209,13 +224,27 @@ function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onCha
           </div>
           <div className="text-slate-400">
             {fa ? 'قیمت' : 'Price'} <span className="font-mono-num text-slate-200">{fmtUsd(shown.usdPrice)}</span> ·{' '}
-            {fa ? 'نقدینگی STON.fi' : 'STON.fi liquidity'} <span className="font-mono-num text-slate-200">{fmtUsd(shown.pool?.liquidityUsd ?? l.liquidityUsd)}</span> ·{' '}
+            {fa ? 'نقدینگی DEX' : 'DEX liquidity'} <span className="font-mono-num text-slate-200">{fmtUsd(shown.pool?.liquidityUsd ?? l.liquidityUsd)}</span> ·{' '}
+            {l.mode === 'sepex'
+              ? fa
+                ? `قیمت را مالک گذاشته: ${l.initialPrice ?? '—'} ${l.quote}`
+                : `owner's start price: ${l.initialPrice ?? '—'} ${l.quote}`
+              : fa
+                ? 'قیمت DEX را دنبال می‌کند'
+                : 'follows the DEX price'}{' '}
+            ·{' '}
             {fa ? 'وضعیت' : 'Status'} <span className="text-slate-200">{(fa ? STATUS_FA : STATUS_EN)[l.status]}</span>
             {l.market && <> · {l.market}</>}
           </div>
           <div className="flex flex-wrap gap-3 text-sky-300" dir="ltr">
-            <a href={`https://tonviewer.com/${l.tokenAddress}`} target="_blank" rel="noreferrer">token {shortAddr(l.tokenAddress)}</a>
-            <a href={`https://app.ston.fi/pools/${l.poolAddress}`} target="_blank" rel="noreferrer">pool {shortAddr(l.poolAddress)}</a>
+            <a href={l.chain === 'BSC' ? `https://bscscan.com/token/${l.tokenAddress}` : `https://tonviewer.com/${l.tokenAddress}`} target="_blank" rel="noreferrer">
+              {l.chain || 'TON'} token {shortAddr(l.tokenAddress)}
+            </a>
+            {l.poolAddress && (
+              <a href={l.chain === 'BSC' ? `https://dexscreener.com/bsc/${l.poolAddress}` : `https://app.ston.fi/pools/${l.poolAddress}`} target="_blank" rel="noreferrer">
+                pool {shortAddr(l.poolAddress)}
+              </a>
+            )}
             {l.website && <a href={l.website} target="_blank" rel="noreferrer">website</a>}
             {l.telegram && <a href={l.telegram} target="_blank" rel="noreferrer">telegram</a>}
             {l.twitter && <a href={l.twitter} target="_blank" rel="noreferrer">X</a>}
@@ -331,10 +360,302 @@ function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onCha
         </div>
       )}
 
+      {l.status === 'approved' && l.market && <PoolGuards market={l.market} fa={fa} onChanged={onChanged} />}
+      {l.status === 'approved' && l.market && <DelistNotice l={l} fa={fa} onChanged={onChanged} />}
       {l.status === 'approved' && l.market && <MarketSwitch l={l} fa={fa} onChanged={onChanged} />}
       {l.status === 'approved' && l.market && <LiquiditySetup l={l} fa={fa} onChanged={onChanged} />}
 
       {err && <div className="rounded-md border border-rose-500/40 bg-rose-500/10 p-2 text-rose-200">{err}</div>}
+    </div>
+  );
+}
+
+/** The admin numbers for project listings and new project pools, with the risk next to the ones that carry it. */
+function ProjectRules({ settings, fa, onSaved }: { settings: Settings; fa: boolean; onSaved: (s: Settings, msg: string) => void }) {
+  const init = () => ({
+    minDexLiquidityUsd: String(settings.minDexLiquidityUsd ?? ''),
+    minInitialDepositUsd: String(settings.minInitialDepositUsd ?? ''),
+    maxPriceDeviationBps: String(settings.maxPriceDeviationBps ?? ''),
+    maxTaxBps: String(settings.maxTaxBps ?? ''),
+    poolSpreadBps: String(settings.poolSpreadBps ?? ''),
+    poolMaxTradeBps: String(settings.poolMaxTradeBps ?? ''),
+    poolDailyCapBps: String(settings.poolDailyCapBps ?? ''),
+    poolMaxImpactBps: String(settings.poolMaxImpactBps ?? ''),
+  });
+  const [d, setD] = useState(init);
+  const [guard, setGuard] = useState<'warn' | 'stop'>(settings.poolGuardAction ?? 'warn');
+  const [jump, setJump] = useState(settings.poolJumpGuard ?? false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const L = (f: string, e: string) => (fa ? f : e);
+  const pct = (bps: string) => (bps.trim() && Number.isFinite(Number(bps)) ? `${Number(bps) / 100}%` : '');
+  const field = (k: keyof ReturnType<typeof init>, title: string, hint: string, unit: 'usd' | 'bps') => (
+    <label className="text-xs text-slate-300">
+      <span className="block mb-1">{title}</span>
+      <div className="flex items-center gap-1.5">
+        {unit === 'usd' && <span className="text-slate-500">$</span>}
+        <input
+          className={`${input} w-28 font-mono-num`}
+          dir="ltr"
+          inputMode="decimal"
+          value={d[k]}
+          onChange={(e) => setD({ ...d, [k]: e.target.value.replace(/[^0-9.]/g, '') })}
+        />
+        {unit === 'bps' && <span className="text-slate-500 font-mono-num">bps {pct(d[k])}</span>}
+      </div>
+      <span className="block mt-1 text-[11px] leading-4 text-slate-500">{hint}</span>
+    </label>
+  );
+  const save = async () => {
+    setBusy(true);
+    setErr('');
+    const patch: Record<string, unknown> = { poolGuardAction: guard, poolJumpGuard: jump };
+    for (const [k, v] of Object.entries(d)) if (v.trim()) patch[k] = Number(v);
+    const r = await authedPatch<Settings>('/api/admin/listings/settings', patch).catch((e) => ({ ok: false, data: { error: String(e) } as Settings & { error?: string } }));
+    setBusy(false);
+    if (!r.ok) setErr((r.data as { error?: string }).error || 'Save failed');
+    else onSaved(r.data, L('قانون‌های لیست پروژه ذخیره شد.', 'Project listing rules saved.'));
+  };
+  const liq = Number(d.minDexLiquidityUsd || 0);
+  const risky = guard === 'warn' || !jump || liq < 1000;
+
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-3">
+      <div>
+        <div className="text-xs font-semibold text-white">{L('قانون‌های لیست پروژه و استخر پروژه', 'Project listing and project pool rules')}</div>
+        <p className="text-[11px] text-slate-500 mt-0.5">
+          {L(
+            'همهٔ عددها اینجا تعیین می‌شود. استخرهای نو با این عددها ساخته می‌شوند؛ هر استخر را بعداً جدا هم می‌توانید عوض کنید.',
+            'Every number is set here. New project pools start with these; each pool can be changed on its own later.',
+          )}
+        </p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {field('minDexLiquidityUsd', L('حداقل نقدینگی DEX برای دنبال کردن قیمت DEX', 'Minimum DEX liquidity to follow the DEX price'),
+          L('کمتر از این: استخر قیمت را از ذخیره‌های خودش می‌گیرد.', 'Below this the pool prices itself from its reserves.'), 'usd')}
+        {field('minInitialDepositUsd', L('حداقل واریز اولیهٔ پروژه (هر طرف)', 'Minimum first deposit of a project (each side)'),
+          L('بازار پیش از این مقدار باز نمی‌شود. ۰ یعنی بدون حداقل.', 'The market does not open before this. 0 = none.'), 'usd')}
+        {field('maxPriceDeviationBps', L('بیشترین فاصلهٔ قیمت شروع از قیمت DEX', 'Largest gap of a start price from the DEX price'),
+          L('برای پروژه‌ای که قیمت را خودش می‌گذارد ولی در DEX هم معامله می‌شود.', 'For a project that sets its own price but also trades on a DEX.'), 'bps')}
+        {field('maxTaxBps', L('بیشترین مالیات توکن BSC', 'Largest BSC token tax'),
+          L('توکن با مالیات خرید یا فروش بیشتر از این رد می‌شود.', 'A token with a higher buy or sell tax is refused.'), 'bps')}
+        {field('poolSpreadBps', L('اسپرد استخر', 'Pool spread'), L('فاصلهٔ خرید و فروش استخر از قیمت DEX.', 'Gap of the pool buy / sell price around the DEX price.'), 'bps')}
+        {field('poolMaxTradeBps', L('بزرگ‌ترین معامله (از موجودی استخر)', 'Largest trade (of the pool inventory)'),
+          L('۰ یعنی خاموش.', '0 = off.'), 'bps')}
+        {field('poolDailyCapBps', L('سقف پرداخت روزانه به فروشنده‌ها (از موجودی استخر)', 'Daily payout cap to sellers (of the pool inventory)'),
+          L('۰ یعنی خاموش.', '0 = off.'), 'bps')}
+        {field('poolMaxImpactBps', L('حداکثر تغییر قیمت در یک سفارش بازار', 'Max price impact of a market order'),
+          L('کاربر می‌تواند حد کمتری برای خودش بگذارد، نه بیشتر.', 'A user can set a lower limit for themselves, never a higher one.'), 'bps')}
+        <div className="text-xs text-slate-300 space-y-2">
+          <div>
+            <span className="block mb-1">{L('وقتی یک محافظ می‌رسد', 'When a guard is reached')}</span>
+            <select className={`${input} w-auto`} value={guard} onChange={(e) => setGuard(e.target.value as 'warn' | 'stop')}>
+              <option value="warn">{L('فقط به ادمین هشدار بده، معامله ادامه دارد', 'Only alert the admin, trading goes on')}</option>
+              <option value="stop">{L('استخر را محدود کن', 'Limit the pool')}</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={jump} onChange={(e) => setJump(e.target.checked)} />
+            {L('صبر برای تأیید جهش ناگهانی قیمت DEX', 'Wait to confirm a sudden DEX price jump')}
+          </label>
+        </div>
+      </div>
+      {risky && (
+        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] leading-5 text-amber-100">
+          {L(
+            'ریسک: وقتی استخر DEX کوچک است، کسی می‌تواند با پول کم قیمت DEX را بالا یا پایین ببرد. اگر محافظ‌ها خاموش باشند یا فقط هشدار بدهند، استخر پروژه در Sepex به همان قیمت معامله می‌کند و پول مالک پروژه ممکن است از دست برود. پول کاربران در خطر نیست و فروش همیشه باز است. این انتخاب شماست؛ برای پروژه‌های کوچک «محدود کن» امن‌تر است.',
+            'Risk: when the DEX pool is small, someone can push its price up or down with little money. With guards off or on "alert only", the project pool on Sepex trades at that price and the project owner can lose money. User funds are not at risk and selling stays open. Your choice; for small projects "Limit the pool" is safer.',
+          )}
+        </div>
+      )}
+      <div className="flex items-center gap-2">
+        <button type="button" disabled={busy} onClick={save} className={`${btn} bg-sky-600 hover:bg-sky-500`}>
+          {L('ذخیرهٔ قانون‌ها', 'Save rules')}
+        </button>
+        {err && <span className="text-[11px] text-rose-300">{err}</span>}
+      </div>
+    </div>
+  );
+}
+
+interface PoolInfo {
+  exists: boolean;
+  ownerId: string | null;
+  autoMode: boolean;
+  minDexLiquidityUsd: number | null;
+  maxTradeBps: number;
+  dailyCapBps: number;
+  guardAction: 'warn' | 'stop';
+  jumpGuard: boolean;
+  spreadBps: number;
+  maxImpactBps: number;
+  routeMarket?: string | null;
+  bridgeMarket?: string | null;
+}
+
+/** One project pool: its own guards (alert only or limit), the jump guard and its own minimum DEX liquidity. */
+function PoolGuards({ market, fa, onChanged }: { market: string; fa: boolean; onChanged: (msg: string) => void }) {
+  const [p, setP] = useState<PoolInfo | null>(null);
+  const [draft, setDraft] = useState({ minLiq: '', maxTrade: '', dailyCap: '', spread: '', impact: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const url = `/api/admin/spot/pool?symbol=${encodeURIComponent(market)}`;
+  const L = (f: string, e: string) => (fa ? f : e);
+  useEffect(() => {
+    authedGet<PoolInfo>(url)
+      .then((r) => {
+        if (!r.ok) return;
+        setP(r.data);
+        setDraft({
+          minLiq: r.data.minDexLiquidityUsd === null ? '' : String(r.data.minDexLiquidityUsd),
+          maxTrade: String(r.data.maxTradeBps),
+          dailyCap: String(r.data.dailyCapBps),
+          spread: String(r.data.spreadBps),
+          impact: String(r.data.maxImpactBps),
+        });
+      })
+      .catch(() => {});
+  }, [url]);
+  if (!p?.exists || !p.ownerId) return null;
+  if (p.routeMarket) {
+    return (
+      <div className="border-t border-slate-800 pt-3 text-slate-400">
+        {L(
+          `این بازار استخر جدا ندارد: از استخر ${p.routeMarket} پروژه معامله می‌کند و از راه استخر ${p.bridgeMarket} صرافی تبدیل می‌شود (هر دو با هم یا هیچ‌کدام). محافظ‌ها و حد تغییر قیمت ${p.routeMarket} اینجا هم اعمال می‌شود.`,
+          `This market has no pool of its own: it trades from the project's ${p.routeMarket} pool, converted through the exchange's ${p.bridgeMarket} pool (both together or neither). The guards and the price impact limit of ${p.routeMarket} apply here too.`,
+        )}
+      </div>
+    );
+  }
+  const save = async (patch: Record<string, unknown>) => {
+    setBusy(true);
+    setErr('');
+    const r = await authedPatch<PoolInfo>(url, patch).catch((e) => ({ ok: false, data: { error: String(e) } as PoolInfo & { error?: string } }));
+    setBusy(false);
+    if (!r.ok) setErr((r.data as { error?: string }).error || 'Save failed');
+    else {
+      setP(r.data);
+      onChanged(L(`محافظ‌های استخر ${market} ذخیره شد.`, `${market} pool guards saved.`));
+    }
+  };
+  return (
+    <div className="space-y-2 border-t border-slate-800 pt-3">
+      <div className="font-semibold text-slate-200">{L('استخر پروژه و محافظ‌ها', 'Project pool and guards')}</div>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <label>
+          <span className="block mb-1 text-slate-400">{L('حداقل نقدینگی DEX ($، خالی = پیش‌فرض)', 'Min DEX liquidity ($, empty = default)')}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={draft.minLiq} onChange={(e) => setDraft({ ...draft, minLiq: e.target.value.replace(/[^0-9.]/g, '') })} />
+        </label>
+        <label>
+          <span className="block mb-1 text-slate-400">{L('بزرگ‌ترین معامله (bps، ۰ = خاموش)', 'Largest trade (bps, 0 = off)')}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={draft.maxTrade} onChange={(e) => setDraft({ ...draft, maxTrade: e.target.value.replace(/\D/g, '') })} />
+        </label>
+        <label>
+          <span className="block mb-1 text-slate-400">{L('سقف روزانه (bps، ۰ = خاموش)', 'Daily cap (bps, 0 = off)')}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={draft.dailyCap} onChange={(e) => setDraft({ ...draft, dailyCap: e.target.value.replace(/\D/g, '') })} />
+        </label>
+        <label>
+          <span className="block mb-1 text-slate-400">{L('اسپرد (bps)', 'Spread (bps)')}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={draft.spread} onChange={(e) => setDraft({ ...draft, spread: e.target.value.replace(/\D/g, '') })} />
+        </label>
+        <label>
+          <span className="block mb-1 text-slate-400">{L('حداکثر تغییر قیمت (bps، ۱۰۰ = ۱٪)', 'Max price impact (bps, 100 = 1%)')}</span>
+          <input className={`${input} font-mono-num`} dir="ltr" value={draft.impact} onChange={(e) => setDraft({ ...draft, impact: e.target.value.replace(/\D/g, '') })} />
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <select className={`${input} w-auto`} value={p.guardAction} disabled={busy} onChange={(e) => save({ guardAction: e.target.value })}>
+          <option value="warn">{L('محافظ: فقط هشدار به ادمین', 'Guards: only alert the admin')}</option>
+          <option value="stop">{L('محافظ: استخر را محدود کن', 'Guards: limit the pool')}</option>
+        </select>
+        <label className="flex items-center gap-1.5 text-slate-300">
+          <input type="checkbox" checked={p.jumpGuard} disabled={busy} onChange={(e) => save({ jumpGuard: e.target.checked })} />
+          {L('صبر برای تأیید جهش قیمت', 'Confirm price jumps')}
+        </label>
+        <label className="flex items-center gap-1.5 text-slate-300">
+          <input type="checkbox" checked={p.autoMode} disabled={busy} onChange={(e) => save({ autoMode: e.target.checked })} />
+          {L('دنبال کردن قیمت DEX وقتی نقدینگی کافی است', 'Follow the DEX price when its liquidity is enough')}
+        </label>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            save({
+              minDexLiquidityUsd: draft.minLiq.trim() === '' ? null : Number(draft.minLiq),
+              maxTradeBps: Number(draft.maxTrade || 0),
+              dailyCapBps: Number(draft.dailyCap || 0),
+              spreadBps: Number(draft.spread || 0),
+              ...(draft.impact ? { maxImpactBps: Number(draft.impact) } : {}),
+            })
+          }
+          className={`${btn} bg-slate-700 hover:bg-slate-600`}
+        >
+          {L('ذخیرهٔ عددها', 'Save numbers')}
+        </button>
+      </div>
+      {(p.guardAction === 'warn' || !p.jumpGuard) && (
+        <p className="text-[11px] leading-5 text-amber-200">
+          {L(
+            'این استخر با محافظ خاموش یا «فقط هشدار» کار می‌کند: اگر قیمت DEX با پول کم جابه‌جا شود، استخر به همان قیمت معامله می‌کند و پول مالک پروژه در خطر است. هشدار به تلگرام ادمین می‌رسد.',
+            'This pool runs with guards off or on "alert only": if the DEX price is moved with little money, the pool trades at it and the project owner\'s money is at risk. Alerts go to the admin Telegram.',
+          )}
+        </p>
+      )}
+      {err && <div className="text-rose-300">{err}</div>}
+    </div>
+  );
+}
+
+/** Tell every user that a project's token is going to be delisted or switched off (an in-app message to all). */
+function DelistNotice({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onChanged: (msg: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const sym = l.assetCode || l.symbol;
+  const [title, setTitle] = useState(fa ? `اطلاعیهٔ ${sym}` : `${sym} notice`);
+  const [body, setBody] = useState(
+    fa
+      ? `توکن ${sym} از Sepex دیلست می‌شود. تا آن روز می‌توانید ${sym} را بفروشید یا به والت خود برداشت کنید.`
+      : `${sym} will be delisted from Sepex. Until then you can sell ${sym} or withdraw it to your wallet.`,
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [requestId] = useState(() => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`));
+  if (!open) {
+    return (
+      <div className="border-t border-slate-800 pt-3">
+        <button type="button" onClick={() => setOpen(true)} className={`${btn} bg-slate-700 hover:bg-slate-600`}>
+          {fa ? 'اعلان دیلست به همهٔ کاربران' : 'Delisting notice to all users'}
+        </button>
+      </div>
+    );
+  }
+  const send = async () => {
+    setBusy(true);
+    setErr('');
+    const r = await authedPost('/api/admin/messages', { audience: 'all', title, body, inApp: true, telegram: false, requestId }).catch((e) => ({
+      ok: false,
+      data: { error: String(e) },
+    }));
+    setBusy(false);
+    if (!r.ok) setErr((r.data as { error?: string }).error || 'Send failed');
+    else {
+      setOpen(false);
+      onChanged(fa ? `اعلان ${sym} برای همه فرستاده شد (در بخش پیام‌ها می‌توانید آن را پس بگیرید).` : `${sym} notice sent to everyone (you can withdraw it under Messages).`);
+    }
+  };
+  return (
+    <div className="space-y-2 border-t border-slate-800 pt-3">
+      <div className="font-semibold text-slate-200">{fa ? 'اعلان دیلست (به همهٔ کاربران، داخل برنامه)' : 'Delisting notice (all users, in the app)'}</div>
+      <input className={input} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} dir="auto" />
+      <textarea className={`${input} min-h-[64px]`} value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} dir="auto" />
+      <div className="flex gap-2">
+        <button type="button" disabled={busy || !title.trim() || !body.trim()} onClick={send} className={`${btn} bg-rose-700 hover:bg-rose-600`}>
+          {fa ? 'فرستادن به همه' : 'Send to everyone'}
+        </button>
+        <button type="button" disabled={busy} onClick={() => setOpen(false)} className={`${btn} bg-slate-700 hover:bg-slate-600`}>
+          {fa ? 'لغو' : 'Cancel'}
+        </button>
+      </div>
+      {err && <div className="text-rose-300">{err}</div>}
     </div>
   );
 }

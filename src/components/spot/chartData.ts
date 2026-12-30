@@ -56,6 +56,9 @@ const GT_TF: Record<Interval, [string, number]> = {
   '4h': ['hour', 4],
   '1d': ['day', 1],
 };
+/** GeckoTerminal's free API answers for the last 180 days only. */
+const GT_HISTORY_SEC = 180 * 86400;
+
 async function getJson(url: string, init?: RequestInit): Promise<unknown> {
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) });
   if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
@@ -127,6 +130,7 @@ function dexPool(leg: Extract<ChartLeg, { kind: 'dex' }>) {
 /** Candles of a DEX token before `toSec`, gaps filled: in GRAM when its pool is against GRAM, else in USD. */
 async function dexLeg(leg: Extract<ChartLeg, { kind: 'dex' }>, iv: Interval, toSec: number, count: number): Promise<Leg> {
   const pool = await dexPool(leg);
+  if (toSec < Date.now() / 1000 - GT_HISTORY_SEC) return { unit: pool.inGram ? 'gram' : 'usd', candles: [] };
   const [tf, agg] = GT_TF[iv];
   const d = (await getJson(
     `${GECKO}/networks/${leg.network}/pools/${encodeURIComponent(pool.address)}/ohlcv/${tf}?aggregate=${agg}&before_timestamp=${toSec}` +

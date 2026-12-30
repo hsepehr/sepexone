@@ -27,6 +27,7 @@ import {
   cancelOrder,
   getCandles,
   getMarket,
+  getOwnerOrder,
   getOrderBook,
   getRecentTrades,
   getTickers,
@@ -40,6 +41,7 @@ import {
   type MarketRow,
   type OrderRow,
   type Side,
+  routedHousePools,
 } from './engine.ts';
 
 /** Per-user order rate limit (per instance): bursts of 20, refilling 5 per second. */
@@ -62,6 +64,8 @@ function clientIp(req: Request): string {
   return parts[parts.length - 1] || req.socket.remoteAddress || 'unknown';
 }
 
+const optionalNumber = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : Number(v));
+
 function marketView(m: MarketRow) {
   return {
     symbol: m.symbol,
@@ -77,6 +81,9 @@ function marketView(m: MarketRow) {
     minNotional: m.min_notional,
     makerFeeBps: m.maker_fee_bps,
     takerFeeBps: m.taker_fee_bps,
+    /** price impact limit of market orders (admin setting); impactMarket: the market it is set on, when another */
+    maxImpactBps: m.max_impact_bps,
+    impactMarket: m.impact_market,
     status: m.status,
   };
 }
@@ -198,16 +205,22 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         list.map(async ({ m, t, p }) => {
           // one market's bad state must never take the whole list (and the Spot page) down
           try {
+            // a routed pair (KAFN/GRAM): priced from its two pools exactly as orders fill, no outside price of its own
+            const routed = p?.routeMarket ? await withTimeout(routedHousePools(getPool(), m.symbol), 6000) : null;
             const [live, stats, chart] = await Promise.all([
-              withTimeout(livePrice(m.symbol, getPool(), { display: true }), 4000),
+              p?.routeMarket ? null : withTimeout(livePrice(m.symbol, getPool(), { display: true }), 4000),
               withTimeout(stats24h(m.symbol), 4000),
               chartFeed(m.symbol).catch(() => null),
             ]);
-            const house = housePools(p, live, m.price_base_decimals);
-            const poolPrice = house && p?.priceMode !== 'oracle' ? spotPrice(house.ask, m.price_base_decimals).toString() : null;
+            const house = p?.routeMarket ? routed : housePools(p, live, m.price_base_decimals);
+            const poolPrice = routed
+              ? spotPrice(routed.mid, m.price_base_decimals).toString()
+              : house && p?.priceMode !== 'oracle'
+                ? spotPrice(house.ask, m.price_base_decimals).toString()
+                : null;
             return {
               ...marketView(m),
-              pool: !!p?.enabled,
+              pool: p?.routeMarket ? !!routed : !!p?.enabled,
               // someone to trade with: the house pool, or orders in the book. The Spot page lists every pair and warns on the others.
               tradable: !!p?.enabled || !!t?.bestBid || !!t?.bestAsk,
               priceMode: p?.enabled ? p.priceMode : null,
@@ -252,8 +265,9 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const book = { ...stored.levels };
       const m = stored.market;
       const p = m ? stored.pool : null;
-      const live = m ? await withTimeout(livePrice(symbol, getPool(), { display: true }), 4000) : null;
-      const house = m ? housePools(p, live, m.price_base_decimals) : null;
+      const routed = m && p?.routeMarket ? await withTimeout(routedHousePools(getPool(), symbol), 6000) : null;
+      const live = m && !p?.routeMarket ? await withTimeout(livePrice(symbol, getPool(), { display: true }), 4000) : null;
+      const house = m ? (p?.routeMarket ? routed : housePools(p, live, m.price_base_decimals)) : null;
       let poolPrice: string | null = null;
       let houseBid: string | null = null;
       let houseAsk: string | null = null;
@@ -262,7 +276,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         const step = p!.priceMode === 'oracle' ? 20n : 50n;
         const db = ammDepth(house.bid, m.price_base_decimals, BigInt(m.price_tick), n, step);
         const da = ammDepth(house.ask, m.price_base_decimals, BigInt(m.price_tick), n, step);
-        const d = { mid: live?.price ?? db.mid, bids: db.bids, asks: da.asks };
+        const d = { mid: live?.price ?? (routed ? spotPrice(routed.mid, m.price_base_decimals) : db.mid), bids: db.bids, asks: da.asks };
         poolPrice = d.mid.toString();
         houseBid = db.mid.toString();
         houseAsk = da.mid.toString();
@@ -357,6 +371,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         price: amount(q.price, m.price_decimals, 'price'),
         baseQty: amount(q.quantity, m.base_decimals, 'quantity'),
         quoteBudget: amount(q.quoteAmount, m.quote_decimals, 'quoteAmount'),
+        maxImpactBps: optionalNumber(q.maxImpactBps),
       });
       res.json({ symbol, preview });
     } catch (err) {
@@ -384,6 +399,7 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
         baseQty: amount(b.quantity, m.base_decimals, 'quantity'),
         quoteBudget: amount(b.quoteAmount, m.quote_decimals, 'quoteAmount'),
         clientOrderId: b.clientOrderId ? String(b.clientOrderId) : undefined,
+        maxImpactBps: optionalNumber(b.maxImpactBps),
       });
       res.status(result.duplicate ? 200 : 201).json({
         order: orderView(result.order),
@@ -421,6 +437,30 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       res.json({ orders: rows.map(orderView) });
     } catch (err) {
       fail(res, err, 'Could not load orders');
+    }
+  });
+
+  /** One order with its fills. Only the owner's side: never who was on the other side. */
+  app.get('/api/spot/orders/:id', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const user = await requireUser(req, deps);
+      const found = await getOwnerOrder({ type: 'user', id: user.uid }, String(req.params.id));
+      if (!found) throw new SpotError(404, 'Order not found');
+      res.json({
+        order: orderView(found.order),
+        trades: found.trades.map((t) => ({
+          id: t.id,
+          role: t.role,
+          price: t.price,
+          base: t.base_amount,
+          quote: t.quote_amount,
+          fee: t.fee,
+          createdAt: t.created_at,
+        })),
+      });
+    } catch (err) {
+      fail(res, err, 'Could not load order');
     }
   });
 
@@ -566,7 +606,9 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       const b = req.body || {};
       const feed = b.feed && typeof b.feed === 'object' ? b.feed : null;
       if (feed) await setPriceFeed(symbolParam(req), feed, admin.uid);
-      const poolKeys = ['enabled', 'baseReserve', 'quoteReserve', 'dailySellCap', 'priceMode', 'spreadBps'];
+      if (b.maxImpactBps !== undefined) await updateMarket(symbolParam(req), { maxImpactBps: b.maxImpactBps }, admin.uid);
+      const poolKeys = ['enabled', 'baseReserve', 'quoteReserve', 'dailySellCap', 'priceMode', 'spreadBps',
+        'autoMode', 'minDexLiquidityUsd', 'maxTradeBps', 'dailyCapBps', 'guardAction', 'jumpGuard'];
       if (!poolKeys.some((k) => b[k] !== undefined)) {
         res.json(await getPoolAdmin(symbolParam(req)));
         return;
@@ -581,6 +623,12 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
             dailySellCap: b.dailySellCap !== undefined ? String(b.dailySellCap) : undefined,
             priceMode: b.priceMode !== undefined ? String(b.priceMode) : undefined,
             spreadBps: b.spreadBps,
+            autoMode: b.autoMode,
+            minDexLiquidityUsd: b.minDexLiquidityUsd,
+            maxTradeBps: b.maxTradeBps,
+            dailyCapBps: b.dailyCapBps,
+            guardAction: b.guardAction,
+            jumpGuard: b.jumpGuard,
           },
           admin.uid,
         ),

@@ -6,12 +6,15 @@ import { BottomNavBarWidget, TradingPage } from '@orderly.network/trading';
 import { useMediaQuery } from '@orderly.network/hooks';
 import type { NetworkId, RouteOption } from '@orderly.network/types';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
-import { FUTURES_CHART_BG as CHART_BG, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
+import { CHART_BG, hookSdkCharts, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
 import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
+import { chartTypePlugin } from './FuturesChartType';
+import { dayStatsPlugin } from './FuturesDayStats';
 import { FuturesLoading } from './FuturesLoading';
 import { FuturesTabs } from './FuturesTabs';
 import { parseFuturesPath, PATHS } from './futuresPaths';
+import { useHeaderSlot } from './useHeaderSlot';
 import { WagmiWalletConnector } from './WagmiWalletConnector';
 import { textDir, tr, type Language } from '../../i18n';
 import './orderly.css';
@@ -114,7 +117,7 @@ const TRADING_VIEW_CONFIG = {
   scriptSRC: `${TRADINGVIEW_LIBRARY_PATH}charting_library.js`,
   theme: 'dark' as const,
   colorConfig: { chartBG: CHART_BG },
-  customCssUrl: '/tradingview-theme-futures.css',
+  customCssUrl: '/tradingview-theme.css',
   overrides: {
     'paneProperties.background': CHART_BG,
     'paneProperties.backgroundType': 'solid',
@@ -141,6 +144,7 @@ function hideExchangeInSavedCharts() {
   }
 }
 hideExchangeInSavedCharts();
+hookSdkCharts();
 
 const CHAIN_FILTER = { mainnet: MAINNET_CHAINS };
 const APP_ICONS = { main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-icon.svg' } };
@@ -148,6 +152,7 @@ const APP_ICONS = { main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-
 const WIDGET_CONFIGS = { announcement: { excludeOfficial: true } };
 /** Prediction markets are still "coming soon" in the site menu. */
 const FEATURES = { prediction: false };
+const PLUGINS = [dayStatsPlugin, chartTypePlugin];
 
 // Portfolio, Markets and referral load when one of them is opened first.
 const FuturesPages = lazy(() => import('./FuturesPages'));
@@ -208,6 +213,7 @@ export default function OrderlyFutures() {
             appIcons={APP_ICONS}
             widgetConfigs={WIDGET_CONFIGS}
             features={FEATURES}
+            plugins={PLUGINS}
             onRouteChange={onRouteChange}
           >
             <FuturesTabs path={path} onNavigate={navigate} />
@@ -256,15 +262,6 @@ function useSiteNavHeight() {
   return height;
 }
 
-/** The header's slot for page controls, while it is shown (phones). */
-function useHeaderSlot(active: boolean) {
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setSlot(active ? document.getElementById(HEADER_SLOT_ID) : null);
-  }, [active]);
-  return slot;
-}
-
 /**
  * On phones and tablets the SDK leaves the account bar to the host page (Orderly's own
  * sites put it in their layout). It holds Connect wallet / Create account / Enable
@@ -276,7 +273,7 @@ function MobileAccountBar() {
   const isMobile = useMediaQuery('(max-width: 1023.98px)');
   const isPhone = useMediaQuery('(max-width: 767.98px)');
   const navHeight = useSiteNavHeight();
-  const slot = useHeaderSlot(isPhone);
+  const slot = useHeaderSlot(HEADER_SLOT_ID, isPhone);
   if (!isMobile) return null;
   if (isPhone) {
     return slot

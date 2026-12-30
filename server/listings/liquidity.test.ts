@@ -17,8 +17,9 @@ import { botBalances, linkedPrice, loadConfigs, marketMakerTick, mmUpdate, runMa
 import type { CheckDeps } from './checks.ts';
 import { addProjectMarket, liquidityView, moveLiquidity, setAllocation, setExit, setupLiquidity, switchProjectMarket } from './liquidity.ts';
 import { setUsdPriceFn } from '../spot/oracle.ts';
-import { approveListing, submitListing } from './listings.ts';
-import { listProjectOverviews } from './overview.ts';
+import { approveListing, submitListing, updateListingSettings } from './listings.ts';
+import { listProjectOverviews, resetOverviewCache } from './overview.ts';
+import { ownPoolPrice } from '../spot/amm.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -152,6 +153,11 @@ before(async () => {
   await runMigrations(pool, () => {});
   const l = await submitListing(OWNER, { tokenAddress: token, website: 'ants.example', telegram: '@ants' }, deps, pool);
   await approveListing(l.public_id, {}, ADMIN, pool);
+  // a project pool does not open before the owner's first deposit (admin minimum, each side)
+  await rejects(updateMarket(M, { status: 'active' }, ADMIN, pool), 409, /at least \$200 on each side/);
+  // these tests cover the market-maker bot trading from the project account: no minimum, pool off
+  await updateListingSettings({ minInitialDepositUsd: 0 }, ADMIN, pool);
+  await pool.query(`UPDATE amm_pools SET enabled = false, updated_by = 'test' WHERE market = $1`, [M]);
   await updateMarket(M, { status: 'active' }, ADMIN, pool);
   listingId = l.public_id;
   accountId = `pl:${listingId}`;
@@ -319,6 +325,10 @@ describe('project liquidity', () => {
     await rejects(addProjectMarket(OWNER, listingId, { quote: 'BTC' }, `user:${OWNER}`, pool, usd), 400);
     await rejects(addProjectMarket('someone-else', listingId, { quote: 'GRAM' }, 'user:x', pool, usd), 404);
     await rejects(addProjectMarket(OWNER, listingId, { quote: 'USDT' }, `user:${OWNER}`, pool, usd), 409, /already/);
+    // the exchange's GRAM/USDT pool (live it exists; the new pair routes through it)
+    await pool.query(
+      `INSERT INTO amm_pools (market, enabled, base_reserve, quote_reserve, daily_sell_cap_quote, updated_by) VALUES ('GRAM/USDT', false, 1, 1, 0, 'test')`,
+    );
     const v = await addProjectMarket(OWNER, listingId, { quote: 'GRAM' }, `user:${OWNER}`, pool, usd);
     assert.equal(v?.market, G);
     assert.equal(v?.primary, false);
@@ -328,6 +338,9 @@ describe('project liquidity', () => {
     );
     // the default view is still the primary market
     assert.equal((await liquidityView(listingId, pool))?.market, M);
+    // a project with its own pool: the new pair trades from that pool through the exchange's GRAM/USDT pool
+    const routed = await pool.query(`SELECT owner_id, route_market, bridge_market FROM amm_pools WHERE market = $1`, [G]);
+    assert.deepEqual(routed.rows[0], { owner_id: accountId, route_market: M, bridge_market: 'GRAM/USDT' });
 
     // GRAM goes into the same account, recorded against the GRAM market; USDT is not a GRAM-market asset
     await credit(OWNER, 'GRAM', 20n * ANTS);
@@ -395,6 +408,35 @@ describe('project liquidity', () => {
     const usdt = await held('USDT');
     await moveLiquidity(OWNER, listingId, { direction: 'out', asset: 'USDT', amount: (Number(usdt) / 1e6).toFixed(6) }, pool);
     assert.equal(await held('USDT'), 0n);
+    await healthy();
+  });
+
+  test("a token without a DEX price is priced from its own pool; the pool's trades count in the 24h flow", async () => {
+    await pool.query(`UPDATE amm_pools SET enabled = true, auto_mode = false, price_mode = 'curve', updated_by = 'test' WHERE market = $1`, [M]);
+    const own = await ownPoolPrice(pool, 'ANTS');
+    assert.ok(own && own.quote === 'USDT' && own.price > 0);
+
+    // a user buys from the project pool: the owner's page shows it under "users bought"
+    await credit('pool-buyer', 'USDT', 10n * USDT);
+    const r = await placeOrder({ owner: { type: 'user', id: 'pool-buyer' }, market: M, side: 'buy', type: 'market', quoteBudget: 1n * USDT }, pool);
+    assert.ok(BigInt(r.order.filled_base) > 0n);
+    const v = await liquidityView(listingId, pool);
+    assert.ok(Number(v!.last24h.soldBase) > 0, 'users bought from the pool');
+    assert.ok(Number(v!.last24h.soldQuote) > 0);
+
+    // the Pools page: no outside price for ANTS, so price, market cap and reserve value come from the pool
+    resetOverviewCache();
+    const rows = await listProjectOverviews(pool, {
+      usd: async (a) => (a.code === 'USDT' ? 1 : a.code === 'GRAM' ? 2 : null),
+      supply: async () => 1_000_000_000,
+      change: async () => null,
+    });
+    const o = rows.find((x) => x.listingId === listingId)!;
+    const now = (await ownPoolPrice(pool, 'ANTS'))!.price;
+    assert.ok(Math.abs(o.priceUsd! - now) < now * 1e-9, `price ${o.priceUsd} vs ${now}`);
+    assert.ok(Math.abs(o.marketCapUsd! - now * 1_000_000_000) < 1e-3);
+    assert.ok(o.reserveUsd !== null && o.reserve.every((x) => x.usd !== null));
+    await pool.query(`UPDATE amm_pools SET enabled = false, updated_by = 'test' WHERE market = $1`, [M]);
     await healthy();
   });
 });

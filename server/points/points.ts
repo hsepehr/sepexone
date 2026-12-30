@@ -1,5 +1,5 @@
 /**
- * Sepex points: seasons, points from fees, tasks and the ranking. The tables are explained in db/migrations/035_points.sql.
+ * Sepex points: seasons, points from fees, tasks and the ranking. The tables are explained in db/migrations/038_points.sql.
  *
  * There is no background job (it would keep the database awake): new trades and P2P orders get their points right after
  * a Spot order and whenever someone opens the points page. Every event has a source_key, so running this twice, or on
