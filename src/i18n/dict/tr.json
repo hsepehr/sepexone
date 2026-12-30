@@ -1226,5 +1226,11 @@
  "Swap on EVM networks": "EVM ağlarında swap",
  "Swap between two networks": "İki ağ arasında swap",
  "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "Puan kazanmak için swaptan önce giriş yapın. Her swap blokzincirde kontrol edilir ve ücreti güvenilir fiyatı olan bir tokenda olmalıdır.",
- "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Blokzincirde kontrol edilen swaplar: {0}. Puanları onaylandıktan sonra eklenir."
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Blokzincirde kontrol edilen swaplar: {0}. Puanları onaylandıktan sonra eklenir.",
+ "Futures points": "Vadeli işlem puanları",
+ "This week": "Bu hafta",
+ "Rank": "Sıra",
+ "Trade futures": "Vadeli işlem yap",
+ "Connect your futures wallet": "Vadeli işlem cüzdanınızı bağlayın",
+ "Orderly, the futures provider, gives these points by its own rules. They are separate from Sepex points and do not count in the ranking on this page.": "Bu puanları vadeli işlem sağlayıcısı Orderly kendi kurallarıyla verir. Sepex puanlarından ayrıdır ve bu sayfadaki sıralamada sayılmaz."
 }

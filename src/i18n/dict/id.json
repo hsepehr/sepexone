@@ -1226,5 +1226,11 @@
  "Swap on EVM networks": "Swap di jaringan EVM",
  "Swap between two networks": "Swap antara dua jaringan",
  "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "Masuk sebelum swap untuk mendapat poin. Setiap swap diperiksa di blockchain, dan biayanya harus dalam token dengan harga yang tepercaya.",
- "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Swap yang sedang diperiksa di blockchain: {0}. Poinnya ditambahkan setelah dikonfirmasi."
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Swap yang sedang diperiksa di blockchain: {0}. Poinnya ditambahkan setelah dikonfirmasi.",
+ "Futures points": "Poin futures",
+ "This week": "Minggu ini",
+ "Rank": "Peringkat",
+ "Trade futures": "Trading futures",
+ "Connect your futures wallet": "Hubungkan wallet futures Anda",
+ "Orderly, the futures provider, gives these points by its own rules. They are separate from Sepex points and do not count in the ranking on this page.": "Orderly, penyedia futures, memberikan poin ini dengan aturannya sendiri. Poin ini terpisah dari poin Sepex dan tidak dihitung dalam peringkat di halaman ini."
 }

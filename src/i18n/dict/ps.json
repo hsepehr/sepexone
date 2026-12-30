@@ -1621,5 +1621,11 @@
  "Swap on EVM networks": "په EVM شبکو کې سواپ",
  "Swap between two networks": "د دوو شبکو ترمنځ سواپ",
  "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "د پوینټ ګټلو لپاره له سواپ مخکې حساب ته ننوځئ. هر سواپ په بلاکچین کې کتل کېږي، او فیس یې باید په داسې توکن وي چې باوري بیه ولري.",
- "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "په بلاکچین کې تر کتنې لاندې سواپونه: {0}. پوینټونه یې له تایید وروسته زیاتېږي."
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "په بلاکچین کې تر کتنې لاندې سواپونه: {0}. پوینټونه یې له تایید وروسته زیاتېږي.",
+ "Futures points": "د فیوچرز پوینټونه",
+ "This week": "دا اونۍ",
+ "Rank": "رتبه",
+ "Trade futures": "فیوچرز معامله کړئ",
+ "Connect your futures wallet": "د فیوچرز والټ ونښلوئ",
+ "Orderly, the futures provider, gives these points by its own rules. They are separate from Sepex points and do not count in the ranking on this page.": "دا پوینټونه Orderly، د فیوچرز وړاندې کوونکی، په خپلو قواعدو ورکوي. د سیپیکس له پوینټونو جلا دي او د دې پاڼې په رتبه بندۍ کې نه حسابېږي."
 }

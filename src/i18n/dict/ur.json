@@ -1226,5 +1226,11 @@
  "Swap on EVM networks": "EVM نیٹ ورکس پر سواپ",
  "Swap between two networks": "دو نیٹ ورکس کے درمیان سواپ",
  "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "پوائنٹس کمانے کے لیے سواپ سے پہلے سائن ان کریں۔ ہر سواپ بلاک چین پر چیک ہوتا ہے، اور اس کی فیس ایسے ٹوکن میں ہونی چاہیے جس کی قیمت قابلِ اعتماد ہو۔",
- "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "بلاک چین پر چیک ہونے والے سواپ: {0}۔ تصدیق کے بعد ان کے پوائنٹس شامل ہو جائیں گے۔"
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "بلاک چین پر چیک ہونے والے سواپ: {0}۔ تصدیق کے بعد ان کے پوائنٹس شامل ہو جائیں گے۔",
+ "Futures points": "فیوچرز پوائنٹس",
+ "This week": "اس ہفتے",
+ "Rank": "درجہ",
+ "Trade futures": "فیوچرز ٹریڈ کریں",
+ "Connect your futures wallet": "اپنا فیوچرز والٹ جوڑیں",
+ "Orderly, the futures provider, gives these points by its own rules. They are separate from Sepex points and do not count in the ranking on this page.": "یہ پوائنٹس فیوچرز فراہم کنندہ Orderly اپنے قواعد کے مطابق دیتا ہے۔ یہ Sepex پوائنٹس سے الگ ہیں اور اس صفحے کی درجہ بندی میں شمار نہیں ہوتے۔"
 }

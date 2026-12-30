@@ -1226,5 +1226,11 @@
  "Swap on EVM networks": "Swap sur les réseaux EVM",
  "Swap between two networks": "Swap entre deux réseaux",
  "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "Connectez-vous avant votre swap pour gagner des points. Chaque swap est vérifié sur la blockchain, et ses frais doivent être dans un token dont le prix est fiable.",
- "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Swaps en cours de vérification sur la blockchain : {0}. Leurs points sont ajoutés après confirmation."
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Swaps en cours de vérification sur la blockchain : {0}. Leurs points sont ajoutés après confirmation.",
+ "Futures points": "Points futures",
+ "This week": "Cette semaine",
+ "Rank": "Rang",
+ "Trade futures": "Trader les futures",
+ "Connect your futures wallet": "Connectez votre wallet futures",
+ "Orderly, the futures provider, gives these points by its own rules. They are separate from Sepex points and do not count in the ranking on this page.": "Orderly, le fournisseur des futures, attribue ces points selon ses propres règles. Ils sont distincts des points Sepex et ne comptent pas dans le classement de cette page."
 }
