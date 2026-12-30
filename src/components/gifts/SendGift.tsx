@@ -2,7 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { tr } from '../../i18n';
-import { newId, type GiftToken } from '../../lib/gifts';
+import { GIFT_HOURS, hoursText, newId, type GiftToken } from '../../lib/gifts';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { AmountBox, DetailRows } from '../portfolio/AssetChips';
 import { Notice, PrimaryButton, Segmented } from '../portfolio/Sheet';
@@ -40,6 +40,7 @@ export function SendGift({ funds, signedIn, maxPeople, tokens, givenToday, onSig
   const [kind, setKind] = useState<'fixed' | 'random'>('fixed');
   const [least, setLeast] = useState('');
   const [most, setMost] = useState('');
+  const [hours, setHours] = useState(24);
   const [kycOnly, setKycOnly] = useState(false);
   const [review, setReview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -89,7 +90,7 @@ export function SendGift({ funds, signedIn, maxPeople, tokens, givenToday, onSig
     setError(null);
     const plain = (v: string) => v.trim().replace(/,/g, '');
     const r = await securePost<{ gift?: MyGift } & GiftFailure>('/api/gifts/create', {
-      requestId: review, title, asset, kind, people: Number(people), total: plain(total), kycOnly, ...(kind === 'random' && { min: plain(least), max: plain(most) }),
+      requestId: review, title, asset, kind, people: Number(people), total: plain(total), hours, kycOnly, ...(kind === 'random' && { min: plain(least), max: plain(most) }),
     }).catch((err: Error) => ({ ok: false, data: { error: err.message } as { gift?: MyGift } & GiftFailure }));
     setBusy(false);
     if (!r.ok || !r.data.gift) return setError(r.data);
@@ -105,7 +106,7 @@ export function SendGift({ funds, signedIn, maxPeople, tokens, givenToday, onSig
     <section className={card}>
       <div className={inner}>
         <h2 className="text-lg font-bold text-white">{tr('ساختن تحفه', 'Make a gift')}</h2>
-        <p className="mb-4 mt-0.5 text-sm text-slate-400">{tr('یک کد بسازید و در کانال خود بگذارید. تحفه ۲۴ ساعت باز است.', 'Make a code and post it in your channel. A gift stays open for 24 hours.')}</p>
+        <p className="mb-4 mt-0.5 text-sm text-slate-400">{tr('یک کد بسازید و در کانال خود بگذارید. مدت آن را خود شما انتخاب می‌کنید.', 'Make a code and post it in your channel. You choose how long it stays open.')}</p>
 
         {!info ? (
           <Notice kind="warn">{tr('هنوز توکنی برای تحفه اضافه نشده است.', 'No token has been added for gifts yet.')}</Notice>
@@ -119,11 +120,12 @@ export function SendGift({ funds, signedIn, maxPeople, tokens, givenToday, onSig
               rows={[
                 [tr('تعداد نفر', 'People'), <bdi className="font-mono-num">{people}</bdi>],
                 [tr('سهم هر نفر', 'Each person gets'), <bdi className="font-mono-num">{kind === 'fixed' ? show(each) : `${formatUnits(lowest, dec)} – ${show(highest)}`}</bdi>],
+                [tr('مدت', 'Open for'), hoursText(hours)],
                 [tr('چه کسی می‌تواند بگیرد', 'Who can open it'), kycOnly ? tr('فقط تأییدشده‌ها', 'Verified users only') : tr('هر کسی با حساب Sepex', 'Anyone with a Sepex account')],
                 [tr('کارمزد', 'Fee'), <span className="text-emerald-300">{tr('رایگان', 'Free')}</span>],
               ]}
             />
-            <Notice kind="warn">{tr('این مبلغ همین حالا از موجودی شما قفل می‌شود. هر چه تا ۲۴ ساعت گرفته نشود، خودکار به شما برمی‌گردد.', 'This amount is locked from your balance now. What nobody takes in 24 hours comes back to you by itself.')}</Notice>
+            <Notice kind="warn">{tr('این مبلغ همین حالا از موجودی شما قفل می‌شود. هر چه تا ختم مدت گرفته نشود، خودکار به شما برمی‌گردد.', 'This amount is locked from your balance now. What nobody takes in time comes back to you by itself.')}</Notice>
             {error && <Notice kind="error">{giftError(error)}</Notice>}
             <div className="flex gap-2">
               <button type="button" disabled={busy} onClick={() => { setReview(null); setError(null); }} className="flex-1 cursor-pointer rounded-[20px] bg-white/[0.06] py-4 font-semibold text-white hover:bg-white/10">{tr('برگشت', 'Back')}</button>
@@ -180,6 +182,23 @@ export function SendGift({ funds, signedIn, maxPeople, tokens, givenToday, onSig
                 ))}
               </div>
             )}
+            <div role="group" aria-labelledby="gift-hours">
+              <span id="gift-hours" className={label}>{tr('تحفه چه مدت باز باشد؟', 'How long should it stay open?')}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {GIFT_HOURS.map((h) => (
+                  <button
+                    key={h}
+                    type="button"
+                    aria-pressed={h === hours}
+                    onClick={() => setHours(h)}
+                    className={`min-h-[42px] flex-auto cursor-pointer whitespace-nowrap rounded-xl border px-1 text-xs font-semibold sm:text-sm ${h === hours ? 'border-emerald-500/60 bg-emerald-500/10 text-white' : 'border-slate-800/80 bg-[#0d1424] text-slate-400 hover:text-white'}`}
+                  >
+                    {hoursText(h)}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 px-1 text-xs leading-5 text-slate-400">{tr('از لحظهٔ ساختن شمرده می‌شود. اگر همهٔ سهم‌ها زودتر گرفته شود، همان وقت ختم می‌شود.', 'Counted from when you make it. It ends sooner if all shares are taken.')}</p>
+            </div>
             <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-800/80 bg-[#0d1424] p-4">
               <input type="checkbox" checked={kycOnly} onChange={(e) => setKycOnly(e.target.checked)} className="mt-0.5 h-5 w-5 flex-none accent-emerald-500 [color-scheme:dark]" />
               <span className="text-sm">

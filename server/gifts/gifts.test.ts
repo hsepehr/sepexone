@@ -88,6 +88,8 @@ describe('shares', () => {
     assert.deepEqual([t({ total: '10', people: 3 }).min, t({ total: '10', people: 3 }).total], [3_333_333n, 9_999_999n]);
     const r = t({ kind: 'random', total: '5', people: 100, min: '0.01', max: '0.1' });
     assert.deepEqual([r.min, r.max], [10_000n, 100_000n]);
+    assert.deepEqual([t({}).hours, t({ hours: 1 }).hours, t({ hours: 72 }).hours], [24, 1, 72]);
+    for (const hours of [0, 2, 1000, -1, 'x', null]) assert.throws(() => t({ hours }), GiftError);
     const auto = t({ kind: 'random', total: '1', people: 100 });
     assert.deepEqual([auto.min, auto.max], [1_000n, 30_000n]);
     assert.equal(t({ kind: 'random', total: '1', people: 1 }).total, USDT);
@@ -200,15 +202,28 @@ describe('a gift', () => {
     await claim('e', g.code);
     assert.equal(await expireGifts(pool), 0);
     await endNow(g.id);
-    await rejects(claim('f', g.code), 410, 'ended');
     const done = await Promise.all([expireGifts(pool), expireGifts(pool, SENDER), expireGifts(pool)]);
     assert.equal(done.reduce((s, n) => s + n, 0), 1);
+    await rejects(claim('f', g.code), 410, 'ended');
     assert.equal(await free(SENDER), start - USDT);
     const mine = (await myGifts(SENDER, pool)).find((x) => x.id === g.id)!;
     assert.deepEqual([mine.status, mine.refunded], ['expired', '3000000']);
     assert.equal((await claim('e', g.code)).already, true); // they still see what they got
     const bell = await pool.query("SELECT alert_vars FROM admin_messages WHERE uid = $1 AND alert = 'gift_ended'", [SENDER]);
     assert.deepEqual(bell.rows.map((r) => r.alert_vars), [['New Year', '1', '4', '3 USDT']]);
+  });
+
+  test('the sender chooses the time; the first late visitor sends the rest back at once', async () => {
+    const start = await free(SENDER);
+    for (const hours of [1, 3, 72]) {
+      const g = await make({ hours, people: 2 });
+      assert.ok(Math.abs(g.expiresAt.getTime() - g.createdAt.getTime() - hours * 3_600_000) < 1000);
+      await endNow(g.id);
+      const late = await Promise.allSettled(['l1', 'l2', 'l3'].map((u) => claim(u, g.code)));
+      assert.ok(late.every((r) => r.status === 'rejected' && (r.reason as GiftError).info.reason === 'ended'));
+      assert.equal(await free(SENDER), start);
+      assert.equal(await expireGifts(pool), 0);
+    }
   });
 
   test('only verified people, when the sender wants that', async () => {

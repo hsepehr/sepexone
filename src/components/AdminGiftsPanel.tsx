@@ -62,8 +62,8 @@ export function AdminGiftsPanel({ fa }: { fa: boolean }) {
         </div>
         <p className="text-sm leading-7 text-slate-400">
           {L(
-            'While it is off nobody can make or open a gift; money of open gifts still goes back after 24 hours.',
-            'وقتی خاموش است، هیچ‌کس تحفه نمی‌سازد و باز نمی‌کند؛ پول تحفه‌های باز بعد از ۲۴ ساعت باز هم برمی‌گردد.',
+            'While it is off nobody can make or open a gift; money of open gifts still goes back when their time is over.',
+            'وقتی خاموش است، هیچ‌کس تحفه نمی‌سازد و باز نمی‌کند؛ پول تحفه‌های باز بعد از ختم مدت‌شان باز هم برمی‌گردد.',
           )}
         </p>
         <div className="flex items-end gap-2">

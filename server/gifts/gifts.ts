@@ -2,7 +2,8 @@
  * Lema Gift: a user puts tokens in a gift and shares its code; whoever has a Sepex account enters the code and gets a share.
  *
  * The whole amount is locked when the gift is made, so a code always has its money. Shares are equal (fixed) or drawn when
- * the code is entered (random). What nobody took goes back to the sender after 24 hours. The tables and the ledger steps
+ * the code is entered (random). The sender chooses how long it stays open;
+ * what nobody took by then goes back to them. The tables and the ledger steps
  * are explained in db/migrations/040_gifts.sql.
  *
  * An admin picks the tokens and their limits. Sending asks for the PIN and counts as a send in the security checks.
@@ -19,7 +20,9 @@ import { assertNotBlocked, inTx, loadControls } from '../security/controls.ts';
 import { guardSend, loadSendPrices, type Proof } from '../security/guard.ts';
 import { labelOf, shownProfile, type UserDirectory } from '../transfers/transfers.ts';
 
-export const GIFT_HOURS = 24;
+/** How long a gift can stay open, in hours from the moment it is made. */
+export const GIFT_HOURS = [1, 3, 6, 24, 72];
+const DEFAULT_HOURS = 24;
 export const TITLE_MAX = 60;
 export const MAX_OPEN = 10;
 export const MAX_WRONG = 10;
@@ -79,6 +82,7 @@ export interface Terms {
   total: bigint;
   min: bigint;
   max: bigint;
+  hours: number;
   kycOnly: boolean;
 }
 export interface GiftInput {
@@ -91,6 +95,8 @@ export interface GiftInput {
   /** random only; empty = a tenth of the average to three times the average */
   min?: unknown;
   max?: unknown;
+  /** one of GIFT_HOURS; empty = 24 */
+  hours?: unknown;
   kycOnly?: unknown;
 }
 
@@ -103,6 +109,8 @@ export function giftTerms(input: GiftInput, decimals: number, maxPeople: number)
   if (input.kind !== 'fixed' && input.kind !== 'random') throw new GiftError(400, 'Choose equal or random shares');
   const people = Number(input.people);
   if (!Number.isInteger(people) || people < 1 || people > maxPeople) throw new GiftError(400, `The number of people must be from 1 to ${maxPeople}`, 'people', { max: maxPeople });
+  const hours = input.hours === undefined ? DEFAULT_HOURS : Number(input.hours);
+  if (!GIFT_HOURS.includes(hours)) throw new GiftError(400, 'Choose how long the gift stays open');
   const units = (v: unknown) => {
     try {
       return parseAmount(String(v ?? ''), decimals);
@@ -114,7 +122,7 @@ export function giftTerms(input: GiftInput, decimals: number, maxPeople: number)
   const n = BigInt(people);
   const each = typed / n;
   if (each < 1n) throw new GiftError(400, 'The amount is too small for this many people', 'too_small');
-  const base = { title, asset: String(input.asset ?? '').trim().toUpperCase(), people, kycOnly: input.kycOnly === true };
+  const base = { title, asset: String(input.asset ?? '').trim().toUpperCase(), people, hours, kycOnly: input.kycOnly === true };
   // an amount that cannot be divided evenly is rounded down, so nothing stays behind
   if (input.kind === 'fixed') return { ...base, kind: 'fixed', total: each * n, min: each, max: each };
   const given = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== '';
@@ -273,7 +281,7 @@ export async function createGift(uid: string, input: GiftInput, dir: UserDirecto
   const user = await dir.getUser(uid);
   if (!user || user.disabled) throw new GiftError(403, 'This account cannot send');
   const [prices, sender] = await Promise.all([loadSendPrices(pool, uid, asset), shownProfile(user, dir)]);
-  const terms = crypto.createHash('sha256').update(JSON.stringify([requestId, t.title, asset, t.kind, t.people, String(t.total), String(t.min), String(t.max), t.kycOnly])).digest('hex').slice(0, 32);
+  const terms = crypto.createHash('sha256').update(JSON.stringify([requestId, t.title, asset, t.kind, t.people, String(t.total), String(t.min), String(t.max), t.hours, t.kycOnly])).digest('hex').slice(0, 32);
 
   try {
     return await inTx(pool, async (c) => {
@@ -286,13 +294,13 @@ export async function createGift(uid: string, input: GiftInput, dir: UserDirecto
       if (open.rows[0].n >= MAX_OPEN) throw new GiftError(409, `You already have ${MAX_OPEN} open gifts`, 'too_many', { max: MAX_OPEN });
       await guardSend(
         c, uid,
-        { asset, amount: t.total, action: `gift:${terms}`, message: `Lema Gift "${t.title}": ${human(t.total.toString(), decimals)} ${asset} for ${t.people} people. Whoever has the code can take a share.` },
+        { asset, amount: t.total, action: `gift:${terms}`, message: `Lema Gift "${t.title}": ${human(t.total.toString(), decimals)} ${asset} for ${t.people} people, open for ${t.hours} h. Whoever has the code can take a share.` },
         prices, proof,
       );
       const r = await c.query<{ id: string }>(
         `INSERT INTO gifts (public_id, request_id, code, uid, sender_name, title, asset, kind, people, total, share_min, share_max, kyc_only, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + make_interval(hours => $14)) RETURNING id::text`,
-        [newId(), requestId, newCode(), uid, sender.name, t.title, asset, t.kind, t.people, t.total.toString(), t.min.toString(), t.max.toString(), t.kycOnly, GIFT_HOURS],
+        [newId(), requestId, newCode(), uid, sender.name, t.title, asset, t.kind, t.people, t.total.toString(), t.min.toString(), t.max.toString(), t.kycOnly, t.hours],
       );
       const g = (await existing(c))!;
       await postTransactionInClient(c, {
@@ -373,7 +381,7 @@ export async function claimGift(uid: string, input: { code?: unknown; device?: u
   const user = await dir.getUser(uid);
   if (!user || user.disabled) throw new GiftError(403, 'This account cannot receive gifts');
 
-  return inTx(pool, async (c) => {
+  const claim = inTx(pool, async (c) => {
     // one receiver after another, so nobody gets a share that is no longer there
     const g = (await c.query<GiftRow>(`SELECT ${COLS} FROM gifts g WHERE id = $1 FOR UPDATE OF g`, [found.rows[0].id])).rows[0];
     const mine = await c.query<{ public_id: string; amount: string }>('SELECT public_id, amount::text FROM gift_claims WHERE gift_id = $1 AND uid = $2', [g.id, uid]);
@@ -405,6 +413,11 @@ export async function claimGift(uid: string, input: { code?: unknown; device?: u
     );
     return { ...out, id, amount: share.toString(), already: false };
   });
+  return claim.catch(async (e: unknown) => {
+    // the first one who comes too late sends the rest back, without waiting for the hourly tick
+    if (e instanceof GiftError && e.info.reason === 'ended') await closeGift(pool, found.rows[0].id).catch((err: unknown) => console.error('[gifts] refund failed; the next run tries again', err));
+    throw e;
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -434,7 +447,7 @@ async function closeGift(pool: pg.Pool, id: string, by?: string): Promise<boolea
   return true;
 }
 
-/** Ends gifts whose 24 hours are over: all of them (the payments tick), or one sender's when they look at their balance. */
+/** Ends gifts whose time is over: all of them (the payments tick), or one sender's when they look at their balance. */
 export async function expireGifts(pool: pg.Pool = getPool(), uid?: string): Promise<number> {
   const due = await pool.query<{ id: string }>(
     `SELECT id::text FROM gifts WHERE status = 'open' AND expires_at <= now() ${uid ? 'AND uid = $1' : ''} ORDER BY expires_at LIMIT 200`, uid ? [uid] : [],
