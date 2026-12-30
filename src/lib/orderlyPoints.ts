@@ -8,7 +8,7 @@ const PAGES = 10;
 const get = async <T>(path: string): Promise<T[]> => {
   const r = await fetch(`${API}/${path}`);
   const body = (await r.json()) as { success: boolean; data?: { rows?: T[] } };
-  if (!r.ok || !body.success) throw new Error('Orderly did not answer');
+  if (!r.ok || !body.success) throw new Error('Futures points could not be loaded');
   return body.data?.rows ?? [];
 };
 

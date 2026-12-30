@@ -18,12 +18,11 @@ const TEXT = {
     title: 'ثبت پروژه و لیست در Sepex',
     network: 'شبکهٔ توکن',
     question: 'آیا توکن شما در یک DEX نقدینگی دارد؟',
-    questionHint: (dexes: string) => `مثلاً یک استخر در ${dexes}.`,
     yes: 'بله، استخر DEX دارد',
     no: 'نه، قیمت را خودم می‌گذارم',
     yesText: (min: string) =>
       `قیمت توکن در Sepex قیمت زندهٔ DEX را دنبال می‌کند. استخر DEX باید دست‌کم ${min} نقدینگی داشته باشد.`,
-    noText: 'قیمت شروع را خودتان می‌گذارید. بعد از آن قیمت با خرید و فروش در استخر Sepex بالا و پایین می‌رود، مثل STON.fi.',
+    noText: 'قیمت شروع را خودتان می‌گذارید. بعد از آن قیمت با خرید و فروش در استخر Sepex بالا و پایین می‌رود.',
     token: (chain: Chain) => (chain === 'TON' ? 'آدرس قرارداد توکن (Jetton master)' : 'آدرس قرارداد توکن (BEP20، 0x…)'),
     pool: 'آدرس استخر DEX (اختیاری؛ اگر خالی باشد پرنقدینگی‌ترین استخر انتخاب می‌شود)',
     pair: 'جفت بازار در Sepex',
@@ -55,11 +54,10 @@ const TEXT = {
     title: 'Register your project on Sepex',
     network: 'Token network',
     question: 'Does your token have liquidity on a DEX?',
-    questionHint: (dexes: string) => `For example a pool on ${dexes}.`,
     yes: 'Yes, it has a DEX pool',
     no: 'No, I set the price',
     yesText: (min: string) => `The price on Sepex follows the live DEX price. The DEX pool needs at least ${min} of liquidity.`,
-    noText: 'You set the start price. After that the price moves with buys and sells in the Sepex pool, like on STON.fi.',
+    noText: 'You set the start price. After that the price moves with buys and sells in the Sepex pool.',
     token: (chain: Chain) => (chain === 'TON' ? 'Token contract address (jetton master)' : 'Token contract address (BEP20, 0x…)'),
     pool: 'DEX pool address (optional; the most liquid pool is used when empty)',
     pair: 'Market pair on Sepex',
@@ -89,7 +87,6 @@ const TEXT = {
   },
 };
 
-const DEXES: Record<Chain, string> = { TON: 'STON.fi / DeDust', BSC: 'PancakeSwap' };
 const dexLink = (chain: Chain, pool: string) =>
   chain === 'TON' ? `https://app.ston.fi/pools/${pool}` : `https://dexscreener.com/bsc/${pool}`;
 
@@ -244,7 +241,7 @@ export function ProjectApplyModal({
                 </button>
               </div>
               <p className="mt-1.5 text-[11px] leading-5 text-slate-400">
-                {mode === 'dex' ? `${T.questionHint(DEXES[chain])} ${T.yesText(minLiq)}` : T.noText}
+                {mode === 'dex' ? T.yesText(minLiq) : T.noText}
               </p>
             </div>
 

@@ -55,8 +55,8 @@ export function FuturesPointsCard({ onTrade }: { onTrade: () => void }) {
         )}
         <p className="text-xs leading-6 text-slate-400">
           {tr(
-            'این پوینت‌ها را Orderly، ارائه‌دهندهٔ فیوچرز، با قواعد خودش می‌دهد. از پوینت سیپیکس جدا است و در رتبه‌بندی این صفحه حساب نمی‌شود.',
-            'Orderly, the futures provider, gives these points by its own rules. They are separate from Sepex points and do not count in the ranking on this page.',
+            'این پوینت‌ها از معاملهٔ فیوچرز است و قواعد جداگانه دارد. با پوینت‌های بالا جمع نمی‌شود و در رتبه‌بندی این صفحه حساب نمی‌شود.',
+            'These points come from futures trading and follow separate rules. They are not added to the points above and do not count in the ranking on this page.',
           )}
         </p>
         <button

@@ -198,3 +198,8 @@
     padding-inline: 5px;
   }
 }
+
+/* the funding rates of other exchanges, side by side with their names */
+.sepex-futures-page [data-testid='oui-testid-funding-comparison-tab'] {
+  display: none;
+}

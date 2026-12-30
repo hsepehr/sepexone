@@ -42,7 +42,7 @@ async function call(kind: 'price' | 'quote', params: Record<string, string>, tim
     });
     const text = await res.text();
     const json = (text ? JSON.parse(text) : {}) as ZeroXResponse;
-    if (!res.ok) throw new Error(json.message || json.name || `0x ${res.status}`);
+    if (!res.ok) throw new Error(json.message || json.name || `The swap service answered ${res.status}`);
     return json;
   } finally {
     clearTimeout(timer);
@@ -124,7 +124,7 @@ async function gaslessFetch<T>(path: string, init?: RequestInit, timeoutMs = 100
     });
     const text = await res.text();
     const json = (text ? JSON.parse(text) : {}) as T & { name?: string; message?: string };
-    if (!res.ok) throw new Error(json.name || json.message || `0x gasless ${res.status}`);
+    if (!res.ok) throw new Error(json.name || json.message || `The swap service answered ${res.status}`);
     return json;
   } finally {
     clearTimeout(timer);

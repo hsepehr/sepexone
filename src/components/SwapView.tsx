@@ -26,7 +26,6 @@ import { swapPoints } from '../lib/swapPoints';
 
 interface Quote {
   engine: 'stonfi' | 'coffee' | 'kyber' | '0x';
-  provider: string;
   askAmount: number;
   minAskAmount?: number;
   rate: number;
@@ -1064,7 +1063,7 @@ export function SwapView() {
                       }
                     />
                   )}
-                  <Row label={tx.route} value={`${offerAsset?.symbol} → ${askAsset?.symbol} · ${quote.provider}`} />
+                  <Row label={tx.route} value={`${offerAsset?.symbol} → ${askAsset?.symbol}`} />
                   {chain === 'EVM' && quote.engine === '0x' && offerAsset && !sameAddress(offerAsset.address, EVM_NATIVE) && (
                     <p className="pt-1 text-xs text-emerald-300/90">⛽ {tx.gaslessNote}</p>
                   )}
