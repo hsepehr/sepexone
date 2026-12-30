@@ -1,5 +1,6 @@
 /**
- * Sepex points: seasons, points from fees, tasks and the ranking. The tables are explained in db/migrations/038_points.sql.
+ * Sepex points: seasons, points from fees, tasks and the ranking. The tables are explained in db/migrations/038_points.sql;
+ * points for swaps are in swaps.ts.
  *
  * There is no background job (it would keep the database awake): new trades and P2P orders get their points right after
  * a Spot order and whenever someone opens the points page. Every event has a source_key, so running this twice, or on
@@ -36,6 +37,8 @@ let usdOf: UsdOf = marketUsd;
 export function setPointsUsd(f: UsdOf | null) {
   usdOf = f ?? marketUsd;
 }
+
+export const assetUsd: UsdOf = (a) => usdOf(a);
 
 /** Prices for one run; each token is asked once. */
 function priceBook(db: Db) {
@@ -150,7 +153,7 @@ export async function saveTask(input: { code?: unknown; points?: unknown; enable
 
 interface EventInput {
   uid: string;
-  kind: 'spot' | 'p2p' | 'task' | 'adjust';
+  kind: 'spot' | 'p2p' | 'swap' | 'task' | 'adjust';
   points: number;
   feeUsd?: number;
   volumeUsd?: number;
@@ -431,15 +434,17 @@ export interface MyPoints {
   rank: number | null;
   spot: string;
   p2p: string;
+  swap: string;
   tasks: string;
   recent: Array<{ id: string; kind: string; task: string | null; title: string | null; title_en: string | null; points: string; note: string | null; at: Date }>;
 }
 export async function myPoints(uid: string, seasonId: number, db: Db = getPool()): Promise<MyPoints> {
   const [sum, rank, recent] = await Promise.all([
-    db.query<{ total: string; spot: string; p2p: string; tasks: string }>(
+    db.query<{ total: string; spot: string; p2p: string; swap: string; tasks: string }>(
       `SELECT round(coalesce(sum(points), 0), 2)::text AS total,
               round(coalesce(sum(points) FILTER (WHERE kind = 'spot'), 0), 2)::text AS spot,
               round(coalesce(sum(points) FILTER (WHERE kind = 'p2p'), 0), 2)::text AS p2p,
+              round(coalesce(sum(points) FILTER (WHERE kind = 'swap'), 0), 2)::text AS swap,
               round(coalesce(sum(points) FILTER (WHERE kind IN ('task', 'adjust')), 0), 2)::text AS tasks
          FROM points_events WHERE season_id = $1 AND uid = $2`,
       [seasonId, uid],

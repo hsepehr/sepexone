@@ -1221,5 +1221,10 @@
  "This reward is paid from your own account, so you cannot collect it.": "Esta recompensa se paga desde tu propia cuenta, así que no puedes recibirla.",
  "The season has not started yet. What you finish counts, and you collect its points when the season starts.": "La temporada aún no ha empezado. Lo que completes cuenta, y recibirás los puntos cuando empiece.",
  "Done · waits for the season": "Hecho · a la espera de la temporada",
- "At least $10 in your exchange account": "Al menos 10 $ en tu cuenta del exchange"
+ "At least $10 in your exchange account": "Al menos 10 $ en tu cuenta del exchange",
+ "Swap on TON": "Swap en TON",
+ "Swap on EVM networks": "Swap en redes EVM",
+ "Swap between two networks": "Swap entre dos redes",
+ "Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.": "Inicia sesión antes de hacer un swap para ganar puntos. Cada swap se comprueba en la blockchain y su comisión debe ser en un token con un precio fiable.",
+ "Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.": "Swaps en comprobación en la blockchain: {0}. Sus puntos se añaden cuando se confirman."
 }

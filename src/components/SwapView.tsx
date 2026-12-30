@@ -22,6 +22,7 @@ import {
   type SwapAsset,
 } from './swap/tokens';
 import { tr, trTable } from '../i18n';
+import { swapPoints } from '../lib/swapPoints';
 
 interface Quote {
   engine: 'stonfi' | 'coffee' | 'kyber' | '0x';
@@ -505,10 +506,13 @@ export function SwapView() {
           error?: string;
         };
         if (!buildRes.ok || !built.messages?.length) throw new Error(built.error || 'Failed to build swap');
+        // only STON.fi routes carry the Sepex fee
+        const points = swapPoints('ton', quote.engine === 'stonfi' ? tonAddress : null);
         const result = await tonConnectUI.sendTransaction({
           validUntil: Math.floor(Date.now() / 1000) + 300,
           messages: built.messages,
         });
+        points(result.boc);
         if (user) {
           await logTransaction({
             type: 'SWAP',
@@ -524,6 +528,7 @@ export function SwapView() {
       } else {
         const execChainId = quote.chainId || evmChainId;
         if (walletChainId !== execChainId && switchChainAsync) await switchChainAsync({ chainId: execChainId });
+        const points = swapPoints(execChainId, evmAddress);
         const isNative = sameAddress(offerAsset.address, EVM_NATIVE);
         const amountUnits = BigInt(units);
         let txReq: { to: string; data: string; value?: string };
@@ -705,6 +710,7 @@ export function SwapView() {
             chainId: execChainId,
           });
         }
+        points(hash);
         if (user) {
           await logTransaction({
             type: 'SWAP',

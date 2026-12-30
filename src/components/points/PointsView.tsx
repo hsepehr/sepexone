@@ -6,6 +6,7 @@ import {
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../../firebase';
 import { dateLocale, tr } from '../../i18n';
+import { sendOldSwaps } from '../../lib/swapPoints';
 import type { NavSection } from '../../types/exchange';
 import { Notice, PrimaryButton } from '../portfolio/Sheet';
 import { card, inner } from '../staking/PoolStaking';
@@ -13,7 +14,7 @@ import { RewardTasks, written, type ClaimState, type CustomTask } from './Reward
 
 interface Shared {
   season: { number: number; startsAt: string; endsAt: string; running: boolean } | null;
-  rates: { taker: number; maker: number; p2pMax: number };
+  rates: { taker: number; maker: number; p2pMax: number; swap: { ton: number; evm: number; cross: number } };
   tasks: Array<{ code: string; points: number }>;
   channel: string | null;
   custom: CustomTask[];
@@ -32,14 +33,17 @@ interface Mine {
     rank: number | null;
     spot: string;
     p2p: string;
+    swap: string;
     tasks: string;
-    recent: Array<{ id: string; kind: 'spot' | 'p2p' | 'task' | 'adjust'; task: string | null; title: string | null; title_en: string | null; points: string; note: string | null; at: string }>;
+    recent: Array<{ id: string; kind: 'spot' | 'p2p' | 'swap' | 'task' | 'adjust'; task: string | null; title: string | null; title_en: string | null; points: string; note: string | null; at: string }>;
   } | null;
   tasks: TaskState[];
   custom: ClaimState[];
   /** tokens from tasks so far */
   tokens: Array<{ asset: string; amount: string }>;
   verified: boolean;
+  /** swaps that the server is still looking for on the chain */
+  swapsWaiting: number;
   /** the number of this user's own row in the ranking */
   place: string | null;
 }
@@ -105,6 +109,9 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
       .catch(() => setFailed(true));
   }, []);
   useEffect(() => void loadMe(), [loadMe]);
+  useEffect(() => {
+    if (uid) void sendOldSwaps();
+  }, [uid]);
 
   const mine = uid && me?.uid === uid ? me.data : null;
   const season = all?.season ?? null;
@@ -148,7 +155,9 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
           text: tr('به اندازهٔ کارمزد کشور؛ کشور بدون کارمزد پوینت ندارد', 'Follows the fee of the country; free countries give none'),
           value: all.rates.p2pMax > 0 ? tr('تا {0}', 'up to {0}', fmt(all.rates.p2pMax)) : '0',
         },
-        { name: tr('سواپ', 'Swap'), text: '', value: '' },
+        { name: tr('سواپ در شبکهٔ TON', 'Swap on TON'), text: '', value: fmt(all.rates.swap.ton) },
+        { name: tr('سواپ در شبکه‌های EVM', 'Swap on EVM networks'), text: 'BNB Chain, Ethereum, Base, Arbitrum, Optimism', value: fmt(all.rates.swap.evm) },
+        { name: tr('سواپ بین دو شبکه', 'Swap between two networks'), text: '', value: fmt(all.rates.swap.cross) },
       ]
     : [];
 
@@ -182,7 +191,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Stat label={tr('پوینت شما', 'Your points')} value={mine ? fmt(mine.mine?.total ?? 0) : '…'} big />
               <Stat label={tr('رتبهٔ شما', 'Your rank')} value={mine ? (mine.mine?.rank ? `#${mine.mine.rank}` : '—') : '…'} big />
-              <Stat label={tr('از معامله', 'From trading')} value={mine ? fmt(Number(mine.mine?.spot ?? 0) + Number(mine.mine?.p2p ?? 0)) : '…'} />
+              <Stat label={tr('از معامله', 'From trading')} value={mine ? fmt(Number(mine.mine?.spot ?? 0) + Number(mine.mine?.p2p ?? 0) + Number(mine.mine?.swap ?? 0)) : '…'} />
               <Stat label={tr('از تسک‌ها', 'From tasks')} value={mine ? fmt(mine.mine?.tasks ?? 0) : '…'} />
             </div>
           ) : (
@@ -200,6 +209,9 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
                 <span key={t.asset} dir="ltr" className="font-mono-num font-bold text-amber-300">{fmt(t.amount, 9)} {t.asset}</span>
               ))}
             </button>
+          )}
+          {mine && mine.swapsWaiting > 0 && (
+            <Notice kind="ok">{tr('{0} سواپ شما در بلاکچین بررسی می‌شود. پوینت آن بعد از تأیید اضافه می‌شود.', 'Swaps being checked on the blockchain: {0}. Their points are added once they are confirmed.', mine.swapsWaiting)}</Notice>
           )}
           {meError && uid && <Notice kind="error">{meError}</Notice>}
           {failed && <Notice kind="error">{tr('پوینت‌ها بارگذاری نشد. کمی بعد دوباره امتحان کنید.', 'Points could not be loaded. Please try again later.')}</Notice>}
@@ -341,13 +353,17 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
                     <div className="text-sm font-medium text-white">{r.name}</div>
                     {r.text && <div className="text-xs leading-5 text-slate-400">{r.text}</div>}
                   </div>
-                  {r.value ? (
-                    <span className="whitespace-nowrap font-mono-num text-lg font-semibold text-emerald-300">{r.value}</span>
-                  ) : (
-                    <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-300">{tr('به‌زودی', 'Soon')}</span>
-                  )}
+                  <span className="whitespace-nowrap font-mono-num text-lg font-semibold text-emerald-300">{r.value}</span>
                 </div>
               ))}
+              {all && (
+                <p className="py-3 text-xs leading-5 text-slate-400">
+                  {tr(
+                    'برای پوینت سواپ، قبل از سواپ وارد حساب شوید. هر سواپ در بلاکچین بررسی می‌شود و کارمزد آن باید به توکنی باشد که قیمت معتبر دارد.',
+                    'Sign in before you swap to earn points. Each swap is checked on the blockchain, and its fee must be in a token with a reliable price.',
+                  )}
+                </p>
+              )}
             </div>
           </section>
 
@@ -390,7 +406,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
                   <li key={e.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                     <div className="min-w-0">
                       <div className="truncate text-slate-100">
-                        {e.kind === 'spot' ? tr('معاملهٔ اسپات', 'Spot trade') : e.kind === 'p2p' ? tr('معاملهٔ P2P', 'P2P order') : e.title ? written(e.title, e.title_en) : e.kind === 'task' ? taskInfo(e.task ?? '').title : tr('اصلاح پشتیبانی', 'Correction by support')}
+                        {e.kind === 'spot' ? tr('معاملهٔ اسپات', 'Spot trade') : e.kind === 'p2p' ? tr('معاملهٔ P2P', 'P2P order') : e.kind === 'swap' ? tr('سواپ', 'Swap') : e.title ? written(e.title, e.title_en) : e.kind === 'task' ? taskInfo(e.task ?? '').title : tr('اصلاح پشتیبانی', 'Correction by support')}
                       </div>
                       <div className="text-xs text-slate-500">
                         {new Date(e.at).toLocaleDateString(dateLocale('fa-AF-u-ca-gregory', 'en-GB'), { day: 'numeric', month: 'long' })}

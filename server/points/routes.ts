@@ -13,18 +13,22 @@ import {
   adjustPoints, adminOverview, changeSeasonDays, currentSeason, getSettings, isRunning, leaderboard, listTasks, myPoints, PointsError, rates, saveSettings,
   saveTask, saveTelegramMember, startSeason, syncPoints, userTasks, type Ranked, type Season,
 } from './points.ts';
+import { getCrossChainConfig } from '../swap/crossChain.ts';
+import { checkSwaps, sentSwap, setCrossFee, startSwap, swapRates, waitingSwaps } from './swaps.ts';
 
 const seasonView = (s: Season | null) => s && { number: s.id, startsAt: s.starts_at, endsAt: s.ends_at, running: isRunning(s) };
 
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 /** What everyone sees, kept for a minute so page views do not each read the whole season. */
-let shared: { at: number; data: Promise<{ season: Season | null; rates: Awaited<ReturnType<typeof rates>>; tasks: Array<{ code: string; points: number }>; channel: string | null; custom: CustomTask[]; top: Ranked[] }> } | null = null;
+let shared: { at: number; data: Promise<{ season: Season | null; rates: Awaited<ReturnType<typeof rates>> & { swap: Awaited<ReturnType<typeof swapRates>> }; tasks: Array<{ code: string; points: number }>; channel: string | null; custom: CustomTask[]; top: Ranked[] }> } | null = null;
 function publicData() {
   if (!shared || Date.now() - shared.at > 60_000) {
     const data = (async () => {
-      const [season, r, tasks, settings, custom] = await Promise.all([currentSeason(), rates(), listTasks(), getSettings(), listCustomTasks()]);
+      const [season, r, swap, tasks, settings, custom] = await Promise.all([currentSeason(), rates(), swapRates(), listTasks(), getSettings(), listCustomTasks()]);
       return {
         season,
-        rates: r,
+        rates: { ...r, swap },
         tasks: tasks.filter((t) => t.enabled && (t.code !== 'telegram' || settings.telegramChannel)).map(({ code, points }) => ({ code, points })),
         channel: settings.telegramChannel,
         custom,
@@ -39,6 +43,7 @@ function publicData() {
 
 export function registerPointsRoutes(app: Express, deps: SecureRouteDeps): void {
   const dir = firebaseDirectory(deps);
+  setCrossFee(() => getCrossChainConfig(deps));
   const route = (method: 'get' | 'post', path: string, fallback: string, run: (req: Request) => Promise<unknown>) =>
     app[method](path, async (req: Request, res: Response) => {
       try {
@@ -61,11 +66,34 @@ export function registerPointsRoutes(app: Express, deps: SecureRouteDeps): void 
     limit(`points:${uid}`, 30, 60_000);
     // a price source that is down must not hide the page
     await syncPoints().catch((e: unknown) => console.error('[points] sync failed', e));
+    // the chains can be slow: the page opens anyway, and the check goes on
+    const swaps = checkSwaps(uid).catch((e: unknown) => console.error('[points] swaps could not be checked', e));
+    await Promise.race([swaps, wait(6000)]);
     const tasks = await userTasks(uid);
     const season = await currentSeason();
     const all = await publicData();
-    const [mine, custom, tokens] = await Promise.all([season ? myPoints(uid, season.id) : null, claimStates(uid, all.custom), tokenRewards(uid)]);
-    return { mine, tasks, custom, tokens, verified: userView(await getKyc(uid)).status === 'verified', place: all.top.find((t) => t.uid === uid)?.number ?? null };
+    const [mine, custom, tokens, waiting] = await Promise.all([season ? myPoints(uid, season.id) : null, claimStates(uid, all.custom), tokenRewards(uid), waitingSwaps(uid)]);
+    return { mine, tasks, custom, tokens, swapsWaiting: waiting, verified: userView(await getKyc(uid)).status === 'verified', place: all.top.find((t) => t.uid === uid)?.number ?? null };
+  });
+
+  // The Swap page calls these two by itself: before the wallet signs, and after it sent the swap.
+  route('post', '/api/points/swap/start', 'Could not note the swap', async (req) => {
+    const { uid } = await requireUser(req, deps);
+    limit(`points-swap:${uid}`, 60, 10 * 60_000);
+    return { id: await startSwap(uid, req.body ?? {}) };
+  });
+  route('post', '/api/points/swap/sent', 'Could not note the swap', async (req) => {
+    const { uid } = await requireUser(req, deps);
+    limit(`points-sent:${uid}`, 60, 10 * 60_000);
+    await sentSwap(uid, req.body ?? {});
+    // nothing waits for this answer; a node forgets the balances of a block within a minute or so, so it is checked now
+    let waiting = 1;
+    for (const ms of [4000, 6000, 12_000]) {
+      await wait(ms);
+      waiting = await checkSwaps(uid, getPool(), 2);
+      if (!waiting) break;
+    }
+    return { waiting };
   });
 
   route('post', '/api/points/telegram', 'Could not check Telegram', async (req) => {

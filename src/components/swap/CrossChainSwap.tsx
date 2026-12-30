@@ -6,6 +6,7 @@ import { startAutoRefresh, useAutoRefresh } from '../../lib/autoRefresh';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { TokenIcon } from './TokenIcon';
 import { TokenPickerModal, type PickerRow } from './TokenPickerModal';
+import { swapPoints } from '../../lib/swapPoints';
 import {
   DEFAULT_EVM_ASSETS_BY_CHAIN,
   EVM_NATIVE,
@@ -444,6 +445,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
       }
       if (!fresh.transaction) throw new Error(t.noRoute);
       setExecMsg(t.sending);
+      const points = swapPoints(fromChain, evmAddress);
       const hash = await sendTransactionAsync({
         to: fresh.transaction.to as `0x${string}`,
         data: fresh.transaction.data as `0x${string}`,
@@ -451,6 +453,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
         gas: fresh.transaction.gas ? BigInt(fresh.transaction.gas) : undefined,
         chainId: fromChain,
       });
+      points(hash);
       const item: XHistoryItem = {
         id: hash,
         originChain: fromChain,
