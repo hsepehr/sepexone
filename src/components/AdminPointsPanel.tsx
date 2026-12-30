@@ -111,7 +111,7 @@ export function AdminPointsPanel({ fa }: { fa: boolean }) {
           <Field label={L('Points for each $1 of fee', 'پوینت برای هر ۱ دالر کارمزد')} hint={L('Changes only what is earned from now on.', 'فقط روی پوینت‌های بعد از این اثر دارد.')}>
             <Input dir="ltr" inputMode="numeric" value={rate} onChange={(e) => setRate(e.target.value)} />
           </Field>
-          <Field label={L('Telegram channel', 'کانال تلگرام')} hint={L('Make the Sepex bot an admin of the channel, or it cannot see who joined. Empty hides the task.', 'ربات سیپکس را ادمین کانال کنید، وگرنه عضویت را نمی‌بیند. اگر خالی باشد، این تسک پنهان است.')}>
+          <Field label={L('Telegram channel', 'کانال تلگرام')} hint={L('Make the Sepex bot an admin of the channel, or it cannot see who joined. Empty hides the task.', 'ربات سیپیکس را ادمین کانال کنید، وگرنه عضویت را نمی‌بیند. اگر خالی باشد، این تسک پنهان است.')}>
             <Input dir="ltr" placeholder="@channel" value={channel} onChange={(e) => setChannel(e.target.value)} />
           </Field>
         </div>
