@@ -281,7 +281,7 @@ export function registerBscRoutes(app: Express, deps: SecureRouteDeps, needLedge
         const existing = await c.query<{ decimals: number; delisted_at: Date | null }>('SELECT decimals, delisted_at FROM assets WHERE code = $1', [code]);
         let created = false;
         if (!existing.rowCount) {
-          const name = String(body.name || '').trim().slice(0, 64) || `${symbol.slice(0, 40)} (BEP20)`;
+          const name = String(body.name || '').trim().slice(0, 64) || symbol.slice(0, 64);
           await c.query(
             `INSERT INTO assets (code, name, chain, decimals, contract_address, updated_by) VALUES ($1, $2, 'BSC', $3, $4, $5)`,
             [code, name, Math.min(onchainDecimals, 18), contract, admin.uid],
