@@ -40,6 +40,8 @@ interface AdminListing {
   suggested: Suggested | null;
   /** suggestion for each quote the market could use (USDT, GRAM) */
   suggestedByQuote?: Record<string, Suggested | null>;
+  /** taken off the public Pools page */
+  hidden?: boolean;
 }
 
 interface Settings {
@@ -360,6 +362,7 @@ function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onCha
         </div>
       )}
 
+      {l.status === 'approved' && <PoolsVisibility l={l} fa={fa} onChanged={onChanged} />}
       {l.status === 'approved' && l.market && <PoolGuards market={l.market} fa={fa} onChanged={onChanged} />}
       {l.status === 'approved' && l.market && <DelistNotice l={l} fa={fa} onChanged={onChanged} />}
       {l.status === 'approved' && l.market && <MarketSwitch l={l} fa={fa} onChanged={onChanged} />}
@@ -602,6 +605,40 @@ function PoolGuards({ market, fa, onChanged }: { market: string; fa: boolean; on
         </p>
       )}
       {err && <div className="text-rose-300">{err}</div>}
+    </div>
+  );
+}
+
+/** Show or hide the project's card on the public Pools page (its markets are not touched: halt those under Markets). */
+function PoolsVisibility({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onChanged: (msg: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const hidden = !!l.hidden;
+  const toggle = async () => {
+    setBusy(true);
+    setErr('');
+    const r = await authedPatch(`/api/admin/listings/${l.id}/visibility`, { hidden: !hidden }).catch((e) => ({ ok: false, data: { error: String(e) } }));
+    setBusy(false);
+    if (!r.ok) setErr((r.data as { error?: string }).error || 'Failed');
+    else
+      onChanged(
+        hidden
+          ? fa ? `${l.symbol} دوباره در صفحهٔ استخرها نمایش داده می‌شود.` : `${l.symbol} is shown on the Pools page again.`
+          : fa ? `${l.symbol} از صفحهٔ استخرها پنهان شد.` : `${l.symbol} is hidden from the Pools page.`,
+      );
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-3">
+      <span className={hidden ? 'text-amber-300' : 'text-slate-400'}>
+        {hidden
+          ? fa ? 'در صفحهٔ استخرها پنهان است.' : 'Hidden from the Pools page.'
+          : fa ? 'در صفحهٔ استخرها نمایش داده می‌شود.' : 'Shown on the Pools page.'}
+      </span>
+      <button type="button" disabled={busy} onClick={toggle} className={`${btn} ${hidden ? 'bg-emerald-700 hover:bg-emerald-600' : 'bg-slate-700 hover:bg-slate-600'}`}>
+        {hidden ? (fa ? 'نمایش در صفحهٔ استخرها' : 'Show on Pools page') : fa ? 'پنهان از صفحهٔ استخرها' : 'Hide from Pools page'}
+      </button>
+      <span className="text-slate-500">{fa ? 'بازارها تغییر نمی‌کنند؛ برای بستن بازار آن را halt کنید.' : 'Markets are not changed; halt them to stop trading.'}</span>
+      {err && <span className="text-rose-300">{err}</span>}
     </div>
   );
 }
