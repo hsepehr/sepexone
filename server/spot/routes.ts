@@ -20,6 +20,7 @@ import {
 } from './admin.ts';
 import { anchorPool, depth as ammDepth, housePrice, loadPool, spotPrice, type Pool } from './amm.ts';
 import { assetUsdPrice, chartFeed, INTERVAL_SEC, livePrice, marketCandles, stats24h, type LivePrice } from './oracle.ts';
+import { displayPrices } from './displayPrices.ts';
 import { cachedMarket, marketVersion, setBotOn } from './marketCache.ts';
 import { mmMoveFunds, mmOverview, mmStopAll, mmUpdate } from './marketMaker.ts';
 import {
@@ -244,6 +245,18 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
       res.json({ markets: out });
     } catch (err) {
       fail(res, err, 'Could not load markets');
+    }
+  });
+
+  // USD value of one whole token of everything on the exchange, for the wallet page
+  app.get('/api/spot/prices', async (_req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const prices = await displayPrices();
+      res.set('Cache-Control', PUBLIC_CACHE);
+      res.json({ prices });
+    } catch (err) {
+      fail(res, err, 'Could not load prices');
     }
   });
 
