@@ -5,6 +5,9 @@ import { authedPost } from '../firebase';
 import { Badge, Btn, Card, CopyBtn, Empty, ErrorText, Field, Input, Modal, Notice, Num, Seg } from '../p2p/ui';
 import { shortTime, useConsole, useLoad, usePager } from './admin/ui';
 
+/** The whole amount Ferro asks for, as a plain number to paste into a wallet: a cent rounded off can make Ferro send the money back. */
+const depositAmount = (cents: number) => String(Number((cents / 100).toFixed(7)));
+
 interface AdminOrder {
   id: string;
   uid: string;
@@ -242,7 +245,10 @@ export function AdminCardsPanel({ fa }: { fa: boolean }) {
               ] as const).map(([k, v], i) => (
                 <div key={k} className="flex justify-between gap-3">
                   <span className="text-slate-400">{k}</span>
-                  <Num className={i === 0 ? 'text-base font-bold text-amber-300' : 'font-semibold'}>{v}</Num>
+                  <span className="flex items-center gap-2">
+                    <Num className={i === 0 ? 'text-base font-bold text-amber-300' : 'font-semibold'}>{v}</Num>
+                    {i === 0 && pay.deposit && <CopyBtn value={depositAmount(pay.deposit.cents)} />}
+                  </span>
                 </div>
               ))}
             </div>
