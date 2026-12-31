@@ -15,7 +15,7 @@ export function giftError(f: GiftFailure): string {
   const other = f.error || tr('انجام نشد. کمی بعد دوباره امتحان کنید.', 'It did not work. Please try again later.');
   if (f.need === 'blocked' || f.need === 'hold') return other;
   switch (f.reason) {
-    case 'off': return tr('Lema Gift هنوز باز نشده است. به‌زودی فعال می‌شود.', 'Lema Gift is not open yet. It starts soon.');
+    case 'off': return tr('لیما گیفت هنوز باز نشده است. به‌زودی فعال می‌شود.', 'Leema Gift is not open yet. It starts soon.');
     case 'asset': return tr('فعلاً با این توکن نمی‌شود تحفه ساخت.', 'Gifts of this token are not possible right now.');
     case 'title': return tr('برای تحفه یک عنوان بنویسید.', 'Write a title for the gift.');
     case 'title_link': return tr('در عنوان لینک یا نام کاربری ننویسید.', 'The title cannot contain a link or a username.');

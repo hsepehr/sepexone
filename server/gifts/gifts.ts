@@ -1,5 +1,5 @@
 /**
- * Lema Gift: a user puts tokens in a gift and shares its code; whoever has a Sepex account enters the code and gets a share.
+ * Leema Gift: a user puts tokens in a gift and shares its code; whoever has a Sepex account enters the code and gets a share.
  *
  * The whole amount is locked when the gift is made, so a code always has its money. Shares are equal (fixed) or drawn when
  * the code is entered (random). The sender chooses how long it stays open;
@@ -273,7 +273,7 @@ export async function createGift(uid: string, input: GiftInput, dir: UserDirecto
   if (before) return senderView(before);
 
   const settings = await giftSettings(pool);
-  if (!settings.enabled) throw new GiftError(403, 'Lema Gift is not open yet', 'off');
+  if (!settings.enabled) throw new GiftError(403, 'Leema Gift is not open yet', 'off');
   const asset = String(input.asset ?? '').trim().toUpperCase();
   const decimals = (await pool.query<{ decimals: number }>('SELECT decimals FROM assets WHERE code = $1', [asset])).rows[0]?.decimals;
   if (decimals === undefined) throw new GiftError(400, 'Choose a token');
@@ -294,7 +294,7 @@ export async function createGift(uid: string, input: GiftInput, dir: UserDirecto
       if (open.rows[0].n >= MAX_OPEN) throw new GiftError(409, `You already have ${MAX_OPEN} open gifts`, 'too_many', { max: MAX_OPEN });
       await guardSend(
         c, uid,
-        { asset, amount: t.total, action: `gift:${terms}`, message: `Lema Gift "${t.title}": ${human(t.total.toString(), decimals)} ${asset} for ${t.people} people, open for ${t.hours} h. Whoever has the code can take a share.` },
+        { asset, amount: t.total, action: `gift:${terms}`, message: `Leema Gift "${t.title}": ${human(t.total.toString(), decimals)} ${asset} for ${t.people} people, open for ${t.hours} h. Whoever has the code can take a share.` },
         prices, proof,
       );
       const r = await c.query<{ id: string }>(
@@ -392,7 +392,7 @@ export async function claimGift(uid: string, input: { code?: unknown; device?: u
     if (g.status === 'finished') throw new GiftError(410, 'All shares of this gift are taken', 'finished');
     // the clock now, not when this transaction began: it may have waited for the lock
     if (g.status !== 'open' || g.expires_at.getTime() <= Date.now()) throw new GiftError(410, 'This gift has ended', 'ended');
-    if (!(await giftSettings(c)).enabled) throw new GiftError(403, 'Lema Gift is not open yet', 'off');
+    if (!(await giftSettings(c)).enabled) throw new GiftError(403, 'Leema Gift is not open yet', 'off');
     await assertNotBlocked(c, uid, (status, m) => new GiftError(status, m));
     const sender = await loadControls(c, g.uid);
     if (sender.blocked || sender.holdUntil) throw new GiftError(409, 'This gift is paused', 'paused');
@@ -441,7 +441,7 @@ async function closeGift(pool: pg.Pool, id: string, by?: string): Promise<boolea
   const back = `${human(g.rest.toString(), g.decimals)} ${g.asset}`;
   await addAlertMessage(
     g.uid,
-    { id: by ? 'gift_stopped' : 'gift_ended', vars: [g.title, String(g.claimed), String(g.people), back], text: `Your Lema Gift "${g.title}" has ended: ${g.claimed} of ${g.people} people opened it. ${back} is back in your balance.` },
+    { id: by ? 'gift_stopped' : 'gift_ended', vars: [g.title, String(g.claimed), String(g.people), back], text: `Your Leema Gift "${g.title}" has ended: ${g.claimed} of ${g.people} people opened it. ${back} is back in your balance.` },
     pool,
   ).catch((e: unknown) => console.error('[gifts] message failed', e));
   return true;

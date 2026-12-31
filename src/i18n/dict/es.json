@@ -1226,12 +1226,12 @@
  "Community token, not verified by the DEX.": "Token de la comunidad, no verificado por el DEX.",
  "These points come from futures trading and follow separate rules. They are not added to the points above and do not count in the ranking on this page.": "Estos puntos vienen de operar futuros y siguen reglas distintas. No se suman a los puntos de arriba ni cuentan en la clasificación de esta página.",
  "You set the start price. After that the price moves with buys and sells in the Sepex pool.": "Tú fijas el precio inicial. Después el precio se mueve con las compras y ventas en el pool de Sepex.",
- "in Lema Gift": "en Lema Gift",
- "Lema Gift returned": "Lema Gift devuelto",
+ "in Leema Gift": "en Leema Gift",
+ "Leema Gift returned": "Leema Gift devuelto",
  "Token gifts with a code": "Regalos de tokens con un código",
  "The page could not be loaded. Please try again later.": "No se pudo cargar la página. Inténtalo más tarde.",
- "Lema Gift is not open yet. It starts soon.": "Lema Gift aún no está abierto. Empieza pronto.",
- "Admin: turn it on in the admin panel under Lema Gift.": "Administrador: actívalo en el panel de administración, sección Lema Gift.",
+ "Leema Gift is not open yet. It starts soon.": "Leema Gift aún no está abierto. Empieza pronto.",
+ "Admin: turn it on in the admin panel under Leema Gift.": "Administrador: actívalo en el panel de administración, sección Leema Gift.",
  "A gift is waiting for you. Open it.": "Te espera un regalo. Ábrelo.",
  "Enter a gift code and the tokens go straight to your balance.": "Introduce un código de regalo y los tokens van directos a tu saldo.",
  "You already opened this gift:": "Ya abriste este regalo:",
@@ -1244,7 +1244,7 @@
  "You have not made a gift yet.": "Aún no has creado ningún regalo.",
  "{0} min left": "Quedan {0} min",
  "{0} h {1} min left": "Quedan {0} h {1} min",
- "{0} for {1} people in Lema Gift on Sepex": "{0} para {1} personas en Lema Gift de Sepex",
+ "{0} for {1} people in Leema Gift on Sepex": "{0} para {1} personas en Leema Gift de Sepex",
  "For verified users only": "Solo para usuarios verificados",
  "Code:": "Código:",
  "Equal": "Igual",
@@ -1309,5 +1309,6 @@
  "Counted from when you make it. It ends sooner if all shares are taken.": "Se cuenta desde que lo creas. Termina antes si se reparten todas las partes.",
  "Make a code and post it in your channel. You choose how long it stays open.": "Crea un código y publícalo en tu canal. Tú eliges cuánto tiempo está abierto.",
  "This amount is locked from your balance now. What nobody takes in time comes back to you by itself.": "Este importe se bloquea ahora de tu saldo. Lo que nadie tome a tiempo vuelve a ti automáticamente.",
- "Open for {0}, or until all shares are taken": "Duración: {0}, o hasta que se repartan todas las partes"
+ "Open for {0}, or until all shares are taken": "Duración: {0}, o hasta que se repartan todas las partes",
+ "Leema Gift": "Leema Gift"
 }

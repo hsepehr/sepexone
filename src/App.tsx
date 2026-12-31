@@ -45,7 +45,7 @@ function sectionFromUrl(): NavSection | null {
   return null;
 }
 
-/** The page this visit was sent to: an invite link opens Futures, a gift link opens Lema Gift. */
+/** The page this visit was sent to: an invite link opens Futures, a gift link opens Leema Gift. */
 const LINKED_SECTION: NavSection | null = captureGiftCode() ? 'gifts' : captureFuturesReferral() ? 'futures' : sectionFromUrl();
 
 /** Home page: Wallet for signed-in people (balances first), Swap for visitors. */

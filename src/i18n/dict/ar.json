@@ -1226,12 +1226,12 @@
  "Community token, not verified by the DEX.": "رمز من المجتمع، غير موثَّق على DEX.",
  "These points come from futures trading and follow separate rules. They are not added to the points above and do not count in the ranking on this page.": "تأتي هذه النقاط من تداول العقود الآجلة ولها قواعد منفصلة. لا تُضاف إلى النقاط أعلاه ولا تُحسب في الترتيب في هذه الصفحة.",
  "You set the start price. After that the price moves with buys and sells in the Sepex pool.": "أنت تحدد سعر البداية. بعد ذلك يتحرك السعر مع الشراء والبيع في مجمّع Sepex.",
- "in Lema Gift": "في Lema Gift",
- "Lema Gift returned": "استرجاع Lema Gift",
+ "in Leema Gift": "في ليما جيفت",
+ "Leema Gift returned": "استرجاع ليما جيفت",
  "Token gifts with a code": "هدايا توكنات برمز",
  "The page could not be loaded. Please try again later.": "تعذر تحميل الصفحة. حاول مرة أخرى لاحقًا.",
- "Lema Gift is not open yet. It starts soon.": "لم يُفتح Lema Gift بعد. سيبدأ قريبًا.",
- "Admin: turn it on in the admin panel under Lema Gift.": "للمشرف: فعّله من لوحة الإدارة ضمن Lema Gift.",
+ "Leema Gift is not open yet. It starts soon.": "لم يُفتح ليما جيفت بعد. سيبدأ قريبًا.",
+ "Admin: turn it on in the admin panel under Leema Gift.": "للمشرف: فعّله من لوحة الإدارة ضمن ليما جيفت.",
  "A gift is waiting for you. Open it.": "هدية بانتظارك. افتحها.",
  "Enter a gift code and the tokens go straight to your balance.": "أدخل رمز الهدية لتصل التوكنات مباشرة إلى رصيدك.",
  "You already opened this gift:": "لقد فتحت هذه الهدية من قبل:",
@@ -1244,7 +1244,7 @@
  "You have not made a gift yet.": "لم تنشئ أي هدية بعد.",
  "{0} min left": "بقي {0} دقيقة",
  "{0} h {1} min left": "بقي {0} س و{1} د",
- "{0} for {1} people in Lema Gift on Sepex": "{0} لعدد {1} من الأشخاص في Lema Gift على Sepex",
+ "{0} for {1} people in Leema Gift on Sepex": "{0} لعدد {1} من الأشخاص في ليما جيفت على Sepex",
  "For verified users only": "للمستخدمين الموثّقين فقط",
  "Code:": "الرمز:",
  "Equal": "متساوٍ",
@@ -1309,5 +1309,6 @@
  "Counted from when you make it. It ends sooner if all shares are taken.": "تُحسب من لحظة الإنشاء، وتنتهي قبل ذلك إذا أُخذت كل الحصص.",
  "Make a code and post it in your channel. You choose how long it stays open.": "أنشئ رمزًا وانشره في قناتك. أنت تختار مدة بقائه مفتوحًا.",
  "This amount is locked from your balance now. What nobody takes in time comes back to you by itself.": "يُقفل هذا المبلغ من رصيدك الآن. وما لا يأخذه أحد قبل انتهاء المدة يعود إليك تلقائيًا.",
- "Open for {0}, or until all shares are taken": "المدة: {0}، أو حتى تُؤخذ كل الحصص"
+ "Open for {0}, or until all shares are taken": "المدة: {0}، أو حتى تُؤخذ كل الحصص",
+ "Leema Gift": "ليما جيفت"
 }

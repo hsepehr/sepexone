@@ -1,5 +1,5 @@
 /**
- * Lema Gift tests. Needs an EMPTY throwaway PostgreSQL database (the schema is dropped):
+ * Leema Gift tests. Needs an EMPTY throwaway PostgreSQL database (the schema is dropped):
  *   TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/sepex_test npm run test:gifts
  */
 import assert from 'node:assert/strict';

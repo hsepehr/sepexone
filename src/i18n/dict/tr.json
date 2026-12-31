@@ -1226,12 +1226,12 @@
  "Community token, not verified by the DEX.": "Topluluk tokenı, DEX tarafından doğrulanmamış.",
  "These points come from futures trading and follow separate rules. They are not added to the points above and do not count in the ranking on this page.": "Bu puanlar vadeli işlemlerden gelir ve ayrı kurallara tabidir. Yukarıdaki puanlara eklenmez ve bu sayfadaki sıralamada sayılmaz.",
  "You set the start price. After that the price moves with buys and sells in the Sepex pool.": "Başlangıç fiyatını siz belirlersiniz. Sonra fiyat, Sepex havuzundaki alım ve satımlarla değişir.",
- "in Lema Gift": "Lema Gift'te",
- "Lema Gift returned": "Lema Gift iadesi",
+ "in Leema Gift": "Leema Gift'te",
+ "Leema Gift returned": "Leema Gift iadesi",
  "Token gifts with a code": "Kodla token hediyesi",
  "The page could not be loaded. Please try again later.": "Sayfa yüklenemedi. Lütfen daha sonra tekrar deneyin.",
- "Lema Gift is not open yet. It starts soon.": "Lema Gift henüz açılmadı. Yakında başlıyor.",
- "Admin: turn it on in the admin panel under Lema Gift.": "Yönetici: yönetim panelinde Lema Gift bölümünden açın.",
+ "Leema Gift is not open yet. It starts soon.": "Leema Gift henüz açılmadı. Yakında başlıyor.",
+ "Admin: turn it on in the admin panel under Leema Gift.": "Yönetici: yönetim panelinde Leema Gift bölümünden açın.",
  "A gift is waiting for you. Open it.": "Sizi bekleyen bir hediye var. Açın.",
  "Enter a gift code and the tokens go straight to your balance.": "Hediye kodunu girin, tokenlar doğrudan bakiyenize gelsin.",
  "You already opened this gift:": "Bu hediyeyi zaten açtınız:",
@@ -1244,7 +1244,7 @@
  "You have not made a gift yet.": "Henüz hediye oluşturmadınız.",
  "{0} min left": "{0} dk kaldı",
  "{0} h {1} min left": "{0} sa {1} dk kaldı",
- "{0} for {1} people in Lema Gift on Sepex": "Sepex'te Lema Gift: {1} kişiye {0}",
+ "{0} for {1} people in Leema Gift on Sepex": "Sepex'te Leema Gift: {1} kişiye {0}",
  "For verified users only": "Yalnızca doğrulanmış kullanıcılar için",
  "Code:": "Kod:",
  "Equal": "Eşit",
@@ -1309,5 +1309,6 @@
  "Counted from when you make it. It ends sooner if all shares are taken.": "Oluşturduğunuz andan itibaren sayılır. Tüm paylar alınırsa daha erken biter.",
  "Make a code and post it in your channel. You choose how long it stays open.": "Bir kod oluşturun ve kanalınızda paylaşın. Ne kadar açık kalacağını siz seçersiniz.",
  "This amount is locked from your balance now. What nobody takes in time comes back to you by itself.": "Bu tutar şimdi bakiyenizden kilitlenir. Süre bitene kadar alınmayan kısım size otomatik döner.",
- "Open for {0}, or until all shares are taken": "Süre: {0} veya tüm paylar alınana kadar"
+ "Open for {0}, or until all shares are taken": "Süre: {0} veya tüm paylar alınana kadar",
+ "Leema Gift": "Leema Gift"
 }

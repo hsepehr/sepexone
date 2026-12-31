@@ -20,7 +20,7 @@ export function registerGiftRoutes(app: Express, deps: SecureRouteDeps): void {
       }
     });
 
-  route('get', '/api/gifts/status', 'Could not load Lema Gift', async () => {
+  route('get', '/api/gifts/status', 'Could not load Leema Gift', async () => {
     const [settings, assets] = await Promise.all([giftSettings(), giftAssets()]);
     return { ...settings, assets };
   });

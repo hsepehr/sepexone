@@ -41,7 +41,7 @@ import type { NavSection } from '../types/exchange';
 import { auth } from '../firebase';
 import { useAlerts } from '../p2p/alertsCore';
 import { tr } from '../i18n';
-import { GIFT_NAME } from '../lib/gifts';
+import { giftName } from '../lib/gifts';
 import { MessagesBell } from './MessagesBell';
 
 /** Unread P2P alerts on the exchange too (only for people who use P2P; one small request a minute). */
@@ -168,7 +168,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
         { id: 'pools', label: L('استخر', 'Pool'), hint: L('تأمین نقدینگی و کارمزد', 'Provide liquidity, earn fees'), icon: Droplets },
         { id: 'staking', label: labels.nav.staking, hint: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), icon: Coins },
         { id: 'points', label: L('پوینت', 'Points'), hint: L('پوینت معامله و تسک‌ها', 'Points for trades and tasks'), icon: Sparkles },
-        { id: 'gifts', label: GIFT_NAME, hint: L('تحفهٔ توکن با کد', 'Token gifts with a code'), icon: Gift },
+        { id: 'gifts', label: giftName(), hint: L('تحفهٔ توکن با کد', 'Token gifts with a code'), icon: Gift },
         { id: 'mining', label: L('ماینینگ', 'Mining'), hint: L('ماینینگ روزانه', 'Daily mining'), icon: Pickaxe, soon: true },
       ],
     },

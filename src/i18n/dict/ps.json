@@ -1621,12 +1621,12 @@
  "Community token, not verified by the DEX.": "د ټولنې ټوکن دی، DEX نه دی تایید کړی.",
  "These points come from futures trading and follow separate rules. They are not added to the points above and do not count in the ranking on this page.": "دا پوینټونه د فیوچرز له معاملې راځي او جلا قواعد لري. له پورته پوینټونو سره نه جمع کېږي او د دې پاڼې په رتبه بندۍ کې نه حسابېږي.",
  "You set the start price. After that the price moves with buys and sells in the Sepex pool.": "د پیل بیه تاسو ټاکئ. له هغې وروسته بیه د Sepex په استخر کې د پېر او پلور سره بدلېږي.",
- "in Lema Gift": "په Lema Gift کې",
- "Lema Gift returned": "د Lema Gift بېرته راستنېدل",
+ "in Leema Gift": "په لیما ګیفټ کې",
+ "Leema Gift returned": "د لیما ګیفټ بېرته راستنېدل",
  "Token gifts with a code": "د کوډ له لارې د ټوکن ډالۍ",
  "The page could not be loaded. Please try again later.": "پاڼه پورته نه شوه. لږ وروسته بیا هڅه وکړئ.",
- "Lema Gift is not open yet. It starts soon.": "Lema Gift لا نه دی پرانیستل شوی. ډېر ژر پیلېږي.",
- "Admin: turn it on in the admin panel under Lema Gift.": "اډمین: د مدیریت په پینل کې یې د Lema Gift په برخه کې چالان کړئ.",
+ "Leema Gift is not open yet. It starts soon.": "لیما ګیفټ لا نه دی پرانیستل شوی. ډېر ژر پیلېږي.",
+ "Admin: turn it on in the admin panel under Leema Gift.": "اډمین: د مدیریت په پینل کې یې د لیما ګیفټ په برخه کې چالان کړئ.",
  "A gift is waiting for you. Open it.": "یوه ډالۍ ستاسو په تمه ده. پرانیزئ یې.",
  "Enter a gift code and the tokens go straight to your balance.": "د ډالۍ کوډ ولیکئ؛ ټوکنونه سمدلاسه ستاسو بیلانس ته راځي.",
  "You already opened this gift:": "تاسو دا ډالۍ مخکې پرانیستې ده:",
@@ -1639,7 +1639,7 @@
  "You have not made a gift yet.": "تاسو لا ډالۍ نه ده جوړه کړې.",
  "{0} min left": "{0} دقیقې پاتې",
  "{0} h {1} min left": "{0} ساعته او {1} دقیقې پاتې",
- "{0} for {1} people in Lema Gift on Sepex": "{0} د {1} کسانو لپاره په Lema Gift کې، د Sepex صرافي",
+ "{0} for {1} people in Leema Gift on Sepex": "{0} د {1} کسانو لپاره په لیما ګیفټ کې، د Sepex صرافي",
  "For verified users only": "یوازې د تایید شویو کاروونکو لپاره",
  "Code:": "کوډ:",
  "Equal": "مساوي",
@@ -1704,5 +1704,6 @@
  "Counted from when you make it. It ends sooner if all shares are taken.": "د جوړېدو له شېبې شمېرل کېږي. که ټولې برخې مخکې واخیستل شي، هماغه وخت پای ته رسېږي.",
  "Make a code and post it in your channel. You choose how long it stays open.": "کوډ جوړ کړئ او په خپل چینل کې یې خپور کړئ. موده یې تاسو ټاکئ.",
  "This amount is locked from your balance now. What nobody takes in time comes back to you by itself.": "دا اندازه همدا اوس ستاسو له بیلانس څخه بندېږي. څه چې د مودې تر پایه وانه خیستل شي، پخپله بېرته تاسو ته راګرځي.",
- "Open for {0}, or until all shares are taken": "موده: {0}، یا تر هغه چې ټولې برخې واخیستل شي"
+ "Open for {0}, or until all shares are taken": "موده: {0}، یا تر هغه چې ټولې برخې واخیستل شي",
+ "Leema Gift": "لیما ګیفټ"
 }

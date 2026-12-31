@@ -163,7 +163,7 @@ export const lockReason = (r: string, L: (en: string, fa: string) => string) =>
     staked: L('staking', 'استیکینگ'),
     spot: L('open Spot orders', 'سفارش‌های باز اسپات'),
     withdrawal: L('withdrawals', 'برداشت‌ها'),
-    gift: 'Lema Gift',
+    gift: L('Leema Gift', 'لیما گیفت'),
     p2p_ad: L('P2P ads', 'آگهی‌های P2P'),
     p2p_order: L('P2P escrow', 'امانت P2P'),
     partner_claim: L('held for a new user', 'نگه‌داشته برای کاربر جدید'),

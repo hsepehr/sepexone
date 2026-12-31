@@ -2,7 +2,7 @@ import { tr } from '../i18n';
 import { telegramStartParam } from './telegram';
 
 /**
- * Lema Gift in the browser: the code a gift link brought, and the id this browser keeps so that one person does not open
+ * Leema Gift in the browser: the code a gift link brought, and the id this browser keeps so that one person does not open
  * a gift with several accounts. Links look like
  *   https://<site>/?gift=CODE
  *   https://t.me/<bot>?startapp=gift_CODE     (opens the Mini App)
@@ -26,7 +26,8 @@ export function hoursText(hours: number): string {
     default: return tr('۲۴ ساعت', '24 hours');
   }
 }
-export const GIFT_NAME = 'Lema Gift';
+/** The feature's name; languages in Arabic letters write it in their own. */
+export const giftName = () => tr('لیما گیفت', 'Leema Gift');
 const CODE_KEY = 'sepex_gift';
 const DEVICE_KEY = 'sepex_device';
 const START_PREFIX = 'gift_';

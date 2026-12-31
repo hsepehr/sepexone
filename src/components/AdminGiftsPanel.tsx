@@ -1,4 +1,4 @@
-/** Admin: Lema Gift. The switch, the limit of people, and every gift, which can be stopped. */
+/** Admin: Leema Gift. The switch, the limit of people, and every gift, which can be stopped. */
 import React, { useEffect, useRef, useState } from 'react';
 import { authedPost } from '../firebase';
 import { Badge, Btn, Card, Empty, ErrorText, Field, Input, Modal, Num } from '../p2p/ui';
@@ -57,7 +57,7 @@ export function AdminGiftsPanel({ fa }: { fa: boolean }) {
     <div className="space-y-5">
       <Card className="space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 font-bold">Lema Gift {on ? <Badge tone="green">{L('On', 'روشن')}</Badge> : <Badge tone="yellow">{L('Off', 'خاموش')}</Badge>}</div>
+          <div className="flex items-center gap-2 font-bold">{L('Leema Gift', 'لیما گیفت')} {on ? <Badge tone="green">{L('On', 'روشن')}</Badge> : <Badge tone="yellow">{L('Off', 'خاموش')}</Badge>}</div>
           <Btn kind={on ? 'danger' : 'primary'} busy={busy === 'settings'} onClick={() => void run('settings', { enabled: !on }, L('Saved.', 'ذخیره شد.'))}>{on ? L('Turn off', 'خاموش کردن') : L('Turn on', 'روشن کردن')}</Btn>
         </div>
         <p className="text-sm leading-7 text-slate-400">

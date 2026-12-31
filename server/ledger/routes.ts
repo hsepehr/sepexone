@@ -65,7 +65,7 @@ export function registerLedgerRoutes(app: Express, deps: SecureRouteDeps): void 
         return;
       }
       const user = await requireUser(req, deps);
-      // a Lema Gift that is over gives its rest back now, not only at the next hourly tick
+      // a Leema Gift that is over gives its rest back now, not only at the next hourly tick
       await expireGifts(getPool(), user.uid).catch((e: unknown) => console.error('[gifts] expiry failed', e));
       const rows = await getUserBalances(user.uid);
       res.json({ balances: rows.map((r) => ({ ...r, balance: r.balance.toString() })) });
