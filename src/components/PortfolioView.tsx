@@ -26,6 +26,7 @@ import { formatUnits } from '../lib/units';
 import { TokenIcon } from './swap/TokenIcon';
 import { chainLogo, guessLogo } from './swap/tokens';
 import { fmtUsd, shortAddr, useAssetMeta } from './portfolio/assetMeta';
+import { useEvmPrices } from './portfolio/usdPrices';
 import { useExchangeFunds } from './portfolio/useExchangeFunds';
 import { useTonVerify } from './portfolio/useTonVerify';
 import { Segmented } from './portfolio/Sheet';
@@ -296,6 +297,7 @@ export function PortfolioView() {
     return rows.sort((a, b) => b.usd - a.usd || b.amount - a.amount);
   }, [tonBalance, jettonBalances]);
 
+  const evmPrice = useEvmPrices(evmBalances);
   const evmRows: AssetRow[] = useMemo(() => {
     const rows: AssetRow[] = [];
     for (const b of evmBalances) {
@@ -309,11 +311,11 @@ export function PortfolioView() {
         badge: chainLogo(b.chainId),
         amount,
         amountText: fmtAmt(amount),
-        usd: amount * meta.price(b.symbol),
+        usd: amount * (evmPrice(b.chainId, b.address) || meta.price(b.symbol)),
       });
     }
     return rows.sort((a, b) => b.usd - a.usd || b.amount - a.amount);
-  }, [evmBalances, meta]);
+  }, [evmBalances, evmPrice, meta]);
 
   const futuresRows: AssetRow[] =
     orderlyUsdcBalance > 0
