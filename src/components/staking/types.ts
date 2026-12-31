@@ -3,7 +3,8 @@ export interface StakingPlanView {
   id: string;
   label: string;
   lockDays: number;
-  multiplier: number;
+  /** percent a year, simple interest; an admin can change it, also for running stakes */
+  rate: number;
   minStake: string;
   active: boolean;
 }
@@ -14,10 +15,9 @@ export interface StakingPoolView {
   networks: string[];
   /** takes new stakes */
   active: boolean;
-  dailyReward: string;
+  /** what new stakes can still be promised */
+  rewardsPool: string;
   staked: string;
-  /** staked amounts x plan multipliers, without the old on-chain PAISA positions */
-  power: string;
   stakers: number;
   lastEpoch: string | null;
   plans: StakingPlanView[];
@@ -27,7 +27,8 @@ export interface Stake {
   asset: string;
   planLabel: string;
   amount: string;
-  multiplier: number;
+  /** the plan's percent a year now; null for a stake that ended before plans had rates */
+  rate: number | null;
   lockDays: number;
   unlockAt: string;
   earned: string;

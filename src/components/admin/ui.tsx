@@ -145,6 +145,7 @@ export function systemName(id: string, L: (en: string, fa: string) => string): s
   const names: Record<string, string> = {
     fees: L('Fees earned', 'کارمزدهای صرافی'),
     staking_rewards_pool: L('Staking rewards pool', 'صندوق سود استیکینگ'),
+    staking_reserved: L('Staking rewards set aside', 'سود رزروشده استیکینگ'),
     market_maker: L('Market maker bot', 'ربات بازارساز'),
     deposits: L('Deposits from the blockchain', 'واریز از بلاکچین'),
     withdrawals: L('Withdrawals to the blockchain', 'برداشت به بلاکچین'),

@@ -1,9 +1,10 @@
 /**
- * Staking pools: one per listed token, whatever its network (db/migrations/030_staking_pools.sql).
+ * Staking pools: one per listed token, whatever its network (db/migrations/030_staking_pools.sql, 043_staking_rates.sql).
  *
  * Users stake from their exchange balance. A stake is a ledger move from 'available' to 'staked', so staked tokens
- * cannot be traded, sent or withdrawn. Once a day the pool's daily reward is split by power (amount x plan
- * multiplier) and paid from the token's rewards pool into exchange balances.
+ * cannot be traded, sent or withdrawn. A plan pays a yearly rate (simple interest) that an admin can change, also for running
+ * stakes. What a stake still earns until its lock ends is set aside from the token's rewards pool, and paid into the
+ * exchange balance day by day.
  */
 import crypto from 'node:crypto';
 import type pg from 'pg';
@@ -11,6 +12,7 @@ import { getPool } from '../ledger/db.ts';
 import { getBalance, LedgerError, postTransactionInClient, SYSTEM, toLedgerError, userAccount } from '../ledger/ledger.ts';
 import { parseAmount } from '../payments/withdrawals.ts';
 import { inTx } from '../security/controls.ts';
+import { formatUnits } from '../../src/lib/units.ts';
 
 export class StakingError extends Error {
   status: number;
@@ -22,6 +24,11 @@ export class StakingError extends Error {
 
 const BPS = 10_000;
 const DAY_SEC = 86_400;
+const YEAR_DAYS = 365n;
+const MAX_RATE = 1000; // percent a year
+
+/** Everything a stake earns until its lock ends, at one rate. */
+export const rewardFor = (amount: bigint, rateBps: number, lockDays: number) => (amount * BigInt(rateBps) * BigInt(lockDays)) / (BigInt(BPS) * YEAR_DAYS);
 
 const assetCode = (v: unknown) => {
   const s = String(v ?? '').trim().toUpperCase();
@@ -46,8 +53,9 @@ export interface StakeInput {
   /** made by the browser once per form, so a repeated click or retry cannot stake twice */
   requestId: unknown;
   /** the terms the user saw; if an admin changed the plan since, the stake is refused instead of using other terms */
-  lockDays?: unknown;
-  multiplier?: unknown;
+  lockDays: unknown;
+  /** percent a year */
+  rate: unknown;
 }
 
 export async function stake(input: StakeInput, pool: pg.Pool = getPool()): Promise<{ id: string; created: boolean }> {
@@ -64,24 +72,27 @@ export async function stake(input: StakeInput, pool: pg.Pool = getPool()): Promi
   const before = await existing();
   if (before) return { id: before, created: false };
 
+  let wants: { asset: string; amount: bigint } | null = null;
+
   try {
     return await inTx(pool, async (c) => {
       // FOR SHARE: a daily distribution or an admin change of this pool waits for us, and the other way round.
-      const r = await c.query<{ asset: string; label: string; lock_days: number; multiplier_bps: number; min_stake: string; open: boolean }>(
-        `SELECT p.asset, p.label, p.lock_days, p.multiplier_bps, p.min_stake::text, (p.active AND s.active) AS open
+      const r = await c.query<{ asset: string; label: string; lock_days: number; rate_bps: number; min_stake: string; open: boolean }>(
+        `SELECT p.asset, p.label, p.lock_days, p.rate_bps, p.min_stake::text, (p.active AND s.active) AS open
            FROM staking_plans p JOIN staking_pools s ON s.asset = p.asset WHERE p.id = $1 AND p.deleted_at IS NULL FOR SHARE`,
         [planId],
       );
       const plan = r.rows[0];
       if (!plan) throw new StakingError(404, 'This staking plan does not exist');
       if (!plan.open) throw new StakingError(409, 'This staking plan is not open now');
-      const changed = (seen: unknown, now: number) => seen !== undefined && Number(seen) !== now;
-      if (changed(input.lockDays, plan.lock_days) || changed(input.multiplier, plan.multiplier_bps / BPS)) {
+      if (Number(input.lockDays) !== plan.lock_days || Number(input.rate) !== plan.rate_bps / 100) {
         throw new StakingError(409, 'This plan was just changed. Check its new terms and try again.');
       }
       const amount = parseAmount(String(input.amount ?? ''), await decimalsOf(c, plan.asset));
       if (amount <= 0n) throw new StakingError(400, 'Amount must be greater than 0');
       if (amount < BigInt(plan.min_stake)) throw new StakingError(400, 'Amount is below the minimum of this plan');
+      wants = { asset: plan.asset, amount };
+      const reward = rewardFor(amount, plan.rate_bps, plan.lock_days);
 
       const id = `S${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       const tx = await postTransactionInClient(c, {
@@ -92,12 +103,15 @@ export async function stake(input: StakeInput, pool: pg.Pool = getPool()): Promi
         legs: [
           { account: userAccount(input.uid, plan.asset), amount: -amount },
           { account: userAccount(input.uid, plan.asset, 'staked'), amount },
+          ...(reward > 0n
+            ? [{ account: SYSTEM.stakingRewardsPool(plan.asset), amount: -reward }, { account: SYSTEM.stakingReserved(plan.asset), amount: reward }]
+            : []),
         ],
       });
       await c.query(
-        `INSERT INTO stakes (public_id, uid, asset, plan_id, plan_label, amount, multiplier_bps, lock_days, unlock_at, stake_tx_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(days => $8), $9)`,
-        [id, input.uid, plan.asset, planId, plan.label, amount.toString(), plan.multiplier_bps, plan.lock_days, tx],
+        `INSERT INTO stakes (public_id, uid, asset, plan_id, plan_label, amount, rate_bps, reward_left, accrued_to, lock_days, unlock_at, stake_tx_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9, now() + make_interval(days => $9), $10)`,
+        [id, input.uid, plan.asset, planId, plan.label, amount.toString(), plan.rate_bps, reward.toString(), plan.lock_days, tx],
       );
       return { id, created: true };
     });
@@ -108,7 +122,11 @@ export async function stake(input: StakeInput, pool: pg.Pool = getPool()): Promi
     }
     if ((err as { status?: number }).status) throw err;
     const le = toLedgerError(err);
-    if (le.code === 'insufficient_funds') throw new StakingError(400, 'Insufficient balance');
+    if (le.code === 'insufficient_funds') {
+      const { asset, amount } = wants!;
+      if ((await getBalance(userAccount(input.uid, asset), pool)) < amount) throw new StakingError(400, 'Insufficient balance');
+      throw new StakingError(409, 'The rewards left for this plan do not cover this amount. Try a smaller one.');
+    }
     throw le;
   }
 }
@@ -161,73 +179,42 @@ export async function releaseEnded(pool: pg.Pool = getPool(), now = new Date()):
 /* Daily rewards                                                        */
 /* ------------------------------------------------------------------ */
 
-export interface PoolEpoch {
-  asset: string;
-  decimals: number;
-  dailyReward: bigint;
-  totalPower: bigint;
-  legacyPower: bigint;
-  legacyReward: bigint;
-}
-
-const loadEpoch = async (c: pg.PoolClient, asset: string, date: string, decimals: number): Promise<PoolEpoch | null> => {
-  const r = await c.query<{ d: string; t: string; lp: string; lr: string }>(
-    `SELECT daily_reward::text AS d, total_power::text AS t, legacy_power::text AS lp, legacy_reward::text AS lr
-       FROM staking_pool_epochs WHERE asset = $1 AND epoch_date = $2`,
-    [asset, date],
-  );
-  const e = r.rows[0];
-  return e ? { asset, decimals, dailyReward: BigInt(e.d), totalPower: BigInt(e.t), legacyPower: BigInt(e.lp), legacyReward: BigInt(e.lr) } : null;
-};
-
 /**
- * Books one day's reward of every pool as owed. Running it again for the same day changes nothing.
- * A stake younger than a day counts for the part of the day it was there; otherwise staking just before the run and
- * leaving just after it would collect a full day.
- * `legacyPower`: power of the old on-chain positions per token, which share the same daily reward.
+ * Books what every stake earned since its last booking as owed: that part of what is set aside for it. Returns the sum
+ * per token. Running it again for the same day changes nothing. A missed day is made up by the next run, and the last
+ * one books exactly the rest, also when the owner took the stake out before that run.
  */
-export async function accrueRewards(
-  date: string,
-  opts: { legacyPower?: Record<string, bigint>; skip?: string[]; actor: string; now?: Date },
-  pool: pg.Pool = getPool(),
-): Promise<PoolEpoch[]> {
+export async function accrueRewards(date: string, opts: { actor: string; now?: Date }, pool: pg.Pool = getPool()): Promise<Record<string, string>> {
   const now = opts.now ?? new Date();
-  const pools = await pool.query<{ asset: string; decimals: number }>(
-    'SELECT p.asset, a.decimals FROM staking_pools p JOIN assets a ON a.code = p.asset ORDER BY p.asset',
-  );
-  const out: PoolEpoch[] = [];
-  for (const { asset, decimals } of pools.rows) {
-    const epoch = await inTx(pool, async (c) => {
-      const p = await c.query<{ daily_reward: string }>('SELECT daily_reward::text FROM staking_pools WHERE asset = $1 FOR UPDATE', [asset]);
-      const done = await loadEpoch(c, asset, date, decimals);
-      if (done) return done;
-      const daily = BigInt(p.rows[0].daily_reward);
-      if (daily <= 0n || opts.skip?.includes(asset)) return null;
-      const legacy = opts.legacyPower?.[asset] ?? 0n;
-      const power = `div(amount * multiplier_bps * least(${DAY_SEC}, floor(extract(epoch FROM $2::timestamptz - created_at))::bigint), ${BPS * DAY_SEC}::numeric)`;
-      const active = `status = 'active' AND asset = $1 AND created_at < $2`;
-      const own = BigInt((await c.query<{ t: string }>(`SELECT coalesce(sum(${power}), 0)::text AS t FROM stakes WHERE ${active}`, [asset, now])).rows[0].t);
-      const total = own + legacy;
-      if (total <= 0n) return null;
-      await c.query(
-        `INSERT INTO staking_pool_epochs (asset, epoch_date, daily_reward, total_power, legacy_power, legacy_reward, executed_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [asset, date, daily.toString(), total.toString(), legacy.toString(), ((daily * legacy) / total).toString(), opts.actor],
+  const pools = await pool.query<{ asset: string }>('SELECT asset FROM staking_pools ORDER BY asset');
+  const secs = (to: string) => `floor(extract(epoch FROM ${to} - accrued_to))::numeric`;
+  const due = `CASE WHEN unlock_at <= $2 THEN reward_left ELSE div(reward_left * ${secs('$2::timestamptz')}, ${secs('unlock_at')}) END`;
+  const earning = 'asset = $1 AND reward_left > 0 AND accrued_to < $2';
+  const out: Record<string, string> = {};
+  for (const { asset } of pools.rows) {
+    out[asset] = await inTx(pool, async (c) => {
+      // new stakes and rate changes wait for us, and the other way round
+      await c.query('SELECT 1 FROM staking_pools WHERE asset = $1 FOR UPDATE', [asset]);
+      const made = await c.query<{ sum: string }>(
+        `INSERT INTO staking_pool_epochs (asset, epoch_date, daily_reward, executed_by)
+         SELECT $1, $3::date, coalesce(sum(${due}), 0), $4 FROM stakes WHERE ${earning}
+         ON CONFLICT DO NOTHING RETURNING daily_reward::text AS sum`,
+        [asset, now, date, opts.actor],
       );
+      if (!made.rowCount) return '0'; // done before
+      // At 0% there is nothing to book, but the time has passed: a later raise must not pay for it.
+      await c.query(`UPDATE stakes SET accrued_to = $2 WHERE asset = $1 AND status = 'active' AND rate_bps = 0 AND accrued_to < $2`, [asset, now]);
       await c.query(
-        `WITH share AS (
-           SELECT id, uid, div($3::numeric * ${power}, $4::numeric) AS amount FROM stakes WHERE ${active}
-         ), booked AS (
+        `WITH booked AS (
            INSERT INTO stake_rewards (stake_id, uid, asset, epoch_date, amount)
-           SELECT id, uid, $1, $5::date, amount FROM share WHERE amount > 0
+           SELECT id, uid, $1, $3::date, ${due} FROM stakes WHERE ${earning} AND ${due} > 0
            RETURNING stake_id, amount
          )
-         UPDATE stakes s SET earned = s.earned + b.amount FROM booked b WHERE s.id = b.stake_id`,
-        [asset, now, daily.toString(), total.toString(), date],
+         UPDATE stakes s SET earned = s.earned + b.amount, reward_left = s.reward_left - b.amount, accrued_to = $2 FROM booked b WHERE s.id = b.stake_id`,
+        [asset, now, date],
       );
-      return loadEpoch(c, asset, date, decimals);
+      return made.rows[0].sum;
     });
-    if (epoch) out.push(epoch);
   }
   return out;
 }
@@ -235,8 +222,6 @@ export async function accrueRewards(
 export interface PayReport {
   users: number;
   paid: Record<string, string>;
-  /** tokens whose rewards pool is too small; what is owed waits until it is funded */
-  short: string[];
   errors: string[];
 }
 
@@ -245,9 +230,8 @@ export async function payRewards(pool: pg.Pool = getPool()): Promise<PayReport> 
   const owed = await pool.query<{ uid: string; asset: string }>(
     'SELECT uid, asset FROM stake_rewards WHERE ledger_tx_id IS NULL GROUP BY uid, asset ORDER BY asset, min(id)',
   );
-  const report: PayReport = { users: 0, paid: {}, short: [], errors: [] };
+  const report: PayReport = { users: 0, paid: {}, errors: [] };
   for (const { uid, asset } of owed.rows) {
-    if (report.short.includes(asset)) continue;
     try {
       const amount = await inTx(pool, async (c) => {
         const rows = await c.query<{ id: string; amount: string }>(
@@ -263,7 +247,7 @@ export async function payRewards(pool: pg.Pool = getPool()): Promise<PayReport> 
           createdBy: 'cron:staking',
           reference: { rewards: ids.length, from: ids[0], to: ids[ids.length - 1] },
           legs: [
-            { account: SYSTEM.stakingRewardsPool(asset), amount: -sum },
+            { account: SYSTEM.stakingReserved(asset), amount: -sum },
             { account: userAccount(uid, asset), amount: sum },
           ],
         });
@@ -275,9 +259,7 @@ export async function payRewards(pool: pg.Pool = getPool()): Promise<PayReport> 
         report.paid[asset] = (BigInt(report.paid[asset] ?? 0) + amount).toString();
       }
     } catch (err) {
-      const le = toLedgerError(err);
-      if (le.code === 'insufficient_funds') report.short.push(asset);
-      else report.errors.push(`${asset}: ${le.message}`);
+      report.errors.push(`${asset}: ${toLedgerError(err).message}`);
     }
   }
   return report;
@@ -292,7 +274,7 @@ interface PlanRow {
   asset: string;
   label: string;
   lock_days: number;
-  multiplier_bps: number;
+  rate_bps: number;
   min_stake: string;
   active: boolean;
 }
@@ -300,7 +282,7 @@ const planView = (p: PlanRow) => ({
   id: p.id,
   label: p.label,
   lockDays: p.lock_days,
-  multiplier: p.multiplier_bps / BPS,
+  rate: p.rate_bps / 100,
   minStake: p.min_stake,
   active: p.active,
 });
@@ -309,17 +291,18 @@ const NETWORKS_SQL = `array(SELECT a.chain WHERE a.chain <> 'INTERNAL' UNION SEL
 
 export async function listPools(pool: pg.Pool = getPool()) {
   const [pools, plans] = await Promise.all([
-    pool.query<{ asset: string; name: string; decimals: number; networks: string[]; active: boolean; daily: string; staked: string; power: string; stakers: number; last: string | null }>(
+    pool.query<{ asset: string; name: string; decimals: number; networks: string[]; active: boolean; free: string; staked: string; stakers: number; last: string | null }>(
       `SELECT p.asset, a.name, a.decimals, ${NETWORKS_SQL} AS networks,
-              (p.active AND a.is_active AND a.delisted_at IS NULL) AS active, p.daily_reward::text AS daily,
-              coalesce(s.staked, 0)::text AS staked, coalesce(s.power, 0)::text AS power, coalesce(s.stakers, 0)::int AS stakers,
+              (p.active AND a.is_active AND a.delisted_at IS NULL) AS active,
+              coalesce((SELECT balance FROM accounts c WHERE c.owner_type = 'system' AND c.owner_id = 'staking_rewards_pool' AND c.asset = p.asset AND c.kind = 'system' AND c.sub = ''), 0)::text AS free,
+              coalesce(s.staked, 0)::text AS staked, coalesce(s.stakers, 0)::int AS stakers,
               (SELECT to_char(max(epoch_date), 'YYYY-MM-DD') FROM staking_pool_epochs e WHERE e.asset = p.asset) AS last
          FROM staking_pools p JOIN assets a ON a.code = p.asset
-         LEFT JOIN (SELECT asset, sum(amount) AS staked, sum(div(amount * multiplier_bps, ${BPS})) AS power, count(DISTINCT uid) AS stakers
+         LEFT JOIN (SELECT asset, sum(amount) AS staked, count(DISTINCT uid) AS stakers
                       FROM stakes WHERE status = 'active' GROUP BY asset) s ON s.asset = p.asset
         ORDER BY p.created_at, p.asset`,
     ),
-    pool.query<PlanRow>('SELECT id::text, asset, label, lock_days, multiplier_bps, min_stake::text, active FROM staking_plans WHERE deleted_at IS NULL ORDER BY lock_days, id'),
+    pool.query<PlanRow>('SELECT id::text, asset, label, lock_days, rate_bps, min_stake::text, active FROM staking_plans WHERE deleted_at IS NULL ORDER BY lock_days, id'),
   ]);
   return pools.rows.map((p) => ({
     asset: p.asset,
@@ -327,9 +310,8 @@ export async function listPools(pool: pg.Pool = getPool()) {
     decimals: p.decimals,
     networks: p.networks,
     active: p.active,
-    dailyReward: p.daily,
+    rewardsPool: p.free,
     staked: p.staked,
-    power: p.power,
     stakers: p.stakers,
     lastEpoch: p.last,
     plans: plans.rows.filter((x) => x.asset === p.asset).map(planView),
@@ -338,8 +320,8 @@ export async function listPools(pool: pg.Pool = getPool()) {
 
 export async function myStakes(uid: string, pool: pg.Pool = getPool()) {
   const [stakes, rewards, summary] = await Promise.all([
-    pool.query<{ public_id: string; asset: string; plan_label: string; amount: string; multiplier_bps: number; lock_days: number; unlock_at: Date; earned: string; status: string; created_at: Date }>(
-      `SELECT public_id, asset, plan_label, amount::text, multiplier_bps, lock_days, unlock_at, earned::text, status, created_at
+    pool.query<{ public_id: string; asset: string; plan_label: string; amount: string; rate_bps: number | null; lock_days: number; unlock_at: Date; earned: string; status: string; created_at: Date }>(
+      `SELECT public_id, asset, plan_label, amount::text, rate_bps, lock_days, unlock_at, earned::text, status, created_at
          FROM stakes WHERE uid = $1 ORDER BY (status = 'active') DESC, id DESC LIMIT 200`,
       [uid],
     ),
@@ -363,7 +345,7 @@ export async function myStakes(uid: string, pool: pg.Pool = getPool()) {
       asset: s.asset,
       planLabel: s.plan_label,
       amount: s.amount,
-      multiplier: s.multiplier_bps / BPS,
+      rate: s.rate_bps === null ? null : s.rate_bps / 100,
       lockDays: s.lock_days,
       unlockAt: s.unlock_at.toISOString(),
       earned: s.earned,
@@ -380,9 +362,8 @@ export async function myStakes(uid: string, pool: pg.Pool = getPool()) {
 /* ------------------------------------------------------------------ */
 
 export async function adminPools(adminUid: string, pool: pg.Pool = getPool()) {
-  const [pools, owed, free, running] = await Promise.all([
+  const [pools, free, running] = await Promise.all([
     listPools(pool),
-    pool.query<{ asset: string; owed: string }>('SELECT asset, sum(amount)::text AS owed FROM stake_rewards WHERE ledger_tx_id IS NULL GROUP BY asset'),
     pool.query<{ code: string; name: string; networks: string[] }>(
       `SELECT a.code, a.name, ${NETWORKS_SQL} AS networks FROM assets a
         WHERE a.is_active AND a.delisted_at IS NULL AND NOT EXISTS (SELECT 1 FROM staking_pools p WHERE p.asset = a.code) ORDER BY a.code`,
@@ -394,34 +375,41 @@ export async function adminPools(adminUid: string, pool: pg.Pool = getPool()) {
       pools.map(async (p) => ({
         ...p,
         plans: p.plans.map((x) => ({ ...x, running: running.rows.find((q) => q.plan === x.id)?.n ?? 0 })),
-        rewardsPool: (await getBalance(SYSTEM.stakingRewardsPool(p.asset), pool)).toString(),
+        /** set aside for running stakes, on top of rewardsPool */
+        reserved: (await getBalance(SYSTEM.stakingReserved(p.asset), pool)).toString(),
         adminBalance: (await getBalance(userAccount(adminUid, p.asset), pool)).toString(),
-        owed: owed.rows.find((o) => o.asset === p.asset)?.owed ?? '0',
       })),
     ),
     available: free.rows,
   };
 }
 
-/** Creates a token's pool, or changes its daily reward or whether it takes new stakes. */
-export async function savePool(input: { asset?: unknown; dailyReward?: unknown; active?: unknown }, adminUid: string, pool: pg.Pool = getPool()): Promise<void> {
+/** Creates a token's pool, or changes whether it takes new stakes. */
+export async function savePool(input: { asset?: unknown; active?: unknown }, adminUid: string, pool: pg.Pool = getPool()): Promise<void> {
   const asset = assetCode(input.asset);
-  const decimals = await decimalsOf(pool, asset);
-  const daily = input.dailyReward === undefined ? null : parseAmount(String(input.dailyReward), decimals).toString();
-  const active = typeof input.active === 'boolean' ? input.active : null;
+  await decimalsOf(pool, asset); // must be listed
   await pool.query(
-    `INSERT INTO staking_pools (asset, daily_reward, active, updated_by) VALUES ($1, coalesce($2::numeric, 0), coalesce($3::boolean, false), $4)
-     ON CONFLICT (asset) DO UPDATE SET daily_reward = coalesce($2::numeric, staking_pools.daily_reward),
-       active = coalesce($3::boolean, staking_pools.active), updated_by = $4, updated_at = now()`,
-    [asset, daily, active, adminUid],
+    `INSERT INTO staking_pools (asset, active, updated_by) VALUES ($1, coalesce($2::boolean, false), $3)
+     ON CONFLICT (asset) DO UPDATE SET active = coalesce($2::boolean, staking_pools.active), updated_by = $3, updated_at = now()`,
+    [asset, typeof input.active === 'boolean' ? input.active : null, adminUid],
   );
+}
+
+/** The rate, in percent a year, of a token's plan for each lock length; an open plan goes before a closed one. */
+export async function ratesByLock(asset: string, pool: pg.Pool = getPool()): Promise<Map<number, number>> {
+  const r = await pool.query<{ lock_days: number; rate_bps: number }>(
+    'SELECT lock_days, rate_bps FROM staking_plans WHERE asset = $1 AND deleted_at IS NULL ORDER BY active, id',
+    [asset],
+  );
+  return new Map(r.rows.map((x) => [x.lock_days, x.rate_bps / 100]));
 }
 
 export interface PlanInput {
   asset?: unknown;
   label?: unknown;
   lockDays?: unknown;
-  multiplier?: unknown;
+  /** percent a year, up to two decimals */
+  rate?: unknown;
   minStake?: unknown;
 }
 
@@ -429,11 +417,12 @@ async function planTerms(asset: string, input: PlanInput, pool: pg.Pool): Promis
   const label = String(input.label ?? '').trim();
   const text = (v: unknown) => String(v ?? '').trim();
   const days = text(input.lockDays) === '' ? NaN : Number(input.lockDays);
-  const bps = Math.round(Number(input.multiplier) * BPS);
+  const rate = text(input.rate) === '' ? NaN : Number(input.rate);
   if (!label || label.length > 64) throw new StakingError(400, 'Give the plan a name of up to 64 characters');
   if (!Number.isInteger(days) || days < 0 || days > 3650) throw new StakingError(400, 'Lock days must be a whole number from 0 to 3650');
-  if (!(bps >= 1000 && bps <= 100_000)) throw new StakingError(400, 'The multiplier must be between 0.1 and 10');
-  return [label, days, bps, parseAmount(text(input.minStake) || '0', await decimalsOf(pool, asset)).toString()];
+  if (!(rate >= 0 && rate <= MAX_RATE)) throw new StakingError(400, `The yearly rate must be between 0 and ${MAX_RATE} percent`);
+  if (rate > 0 && days === 0) throw new StakingError(400, 'A plan with a reward needs a lock of at least 1 day');
+  return [label, days, Math.round(rate * 100), parseAmount(text(input.minStake) || '0', await decimalsOf(pool, asset)).toString()];
 }
 
 export async function addPlan(input: PlanInput, adminUid: string, pool: pg.Pool = getPool()): Promise<void> {
@@ -441,7 +430,7 @@ export async function addPlan(input: PlanInput, adminUid: string, pool: pg.Pool 
   const terms = await planTerms(asset, input, pool);
   if (!(await pool.query('SELECT 1 FROM staking_pools WHERE asset = $1', [asset])).rowCount) throw new StakingError(404, `${asset} has no staking pool yet`);
   await pool.query(
-    'INSERT INTO staking_plans (asset, label, lock_days, multiplier_bps, min_stake, updated_by) VALUES ($1, $2, $3, $4, $5, $6)',
+    'INSERT INTO staking_plans (asset, label, lock_days, rate_bps, min_stake, updated_by) VALUES ($1, $2, $3, $4, $5, $6)',
     [asset, ...terms, adminUid],
   );
 }
@@ -452,17 +441,56 @@ const planId = (v: unknown) => {
 };
 const NO_PLAN = 'This staking plan does not exist';
 
-/** Changes a plan for new stakes. Running stakes keep the terms they started with, which were copied to them. */
+/**
+ * Changes a plan. Name, lock and minimum count for new stakes only. The yearly rate counts for running stakes too, from
+ * the next daily run; rewards already booked stay as they are. A raise that the rewards pool cannot cover is refused.
+ */
 export async function editPlan(id: unknown, input: PlanInput, adminUid: string, pool: pg.Pool = getPool()): Promise<void> {
-  const plan = await pool.query<{ asset: string }>('SELECT asset FROM staking_plans WHERE id = $1 AND deleted_at IS NULL', [planId(id)]);
-  if (!plan.rowCount) throw new StakingError(404, NO_PLAN);
-  const terms = await planTerms(plan.rows[0].asset, input, pool);
-  const r = await pool.query(
-    `UPDATE staking_plans SET label = $2, lock_days = $3, multiplier_bps = $4, min_stake = $5, updated_by = $6, updated_at = now()
-      WHERE id = $1 AND deleted_at IS NULL`,
-    [id, ...terms, adminUid],
-  );
-  if (!r.rowCount) throw new StakingError(404, NO_PLAN);
+  const found = await pool.query<{ asset: string }>('SELECT asset FROM staking_plans WHERE id = $1 AND deleted_at IS NULL', [planId(id)]);
+  if (!found.rowCount) throw new StakingError(404, NO_PLAN);
+  const { asset } = found.rows[0];
+  const terms = await planTerms(asset, input, pool);
+  const rate = terms[2];
+  await inTx(pool, async (c) => {
+    // FOR UPDATE on both: new stakes and the daily run wait for us, and the other way round
+    const plan = await c.query<{ rate_bps: number }>(
+      'SELECT p.rate_bps FROM staking_plans p JOIN staking_pools s ON s.asset = p.asset WHERE p.id = $1 AND p.deleted_at IS NULL FOR UPDATE',
+      [id],
+    );
+    if (!plan.rowCount) throw new StakingError(404, NO_PLAN);
+    await c.query(
+      'UPDATE staking_plans SET label = $2, lock_days = $3, rate_bps = $4, min_stake = $5, updated_by = $6, updated_at = now() WHERE id = $1',
+      [id, ...terms, adminUid],
+    );
+    const from = plan.rows[0].rate_bps;
+    if (from === rate) return;
+    const moved = await c.query<{ diff: string }>(
+      `WITH old AS (
+         SELECT id, reward_left, div(amount * $2 * floor(extract(epoch FROM unlock_at - accrued_to))::bigint, ${BigInt(BPS) * YEAR_DAYS * BigInt(DAY_SEC)}::numeric) AS want
+           FROM stakes WHERE plan_id = $1 AND status = 'active' AND unlock_at > now()
+       ), done AS (
+         UPDATE stakes s SET rate_bps = $2, reward_left = old.want FROM old WHERE s.id = old.id RETURNING old.want - old.reward_left AS diff
+       ) SELECT coalesce(sum(diff), 0)::text AS diff FROM done`,
+      [id, rate],
+    );
+    const diff = BigInt(moved.rows[0].diff);
+    if (diff === 0n) return;
+    const free = await getBalance(SYSTEM.stakingRewardsPool(asset), c);
+    if (diff > free) {
+      const { decimals } = (await c.query<{ decimals: number }>('SELECT decimals FROM assets WHERE code = $1', [asset])).rows[0];
+      throw new StakingError(409, `This raise needs ${formatUnits(diff - free, decimals)} more ${asset} in the rewards pool for the running stakes. Fund it first.`);
+    }
+    await postTransactionInClient(c, {
+      idempotencyKey: `staking_rate:${id}:${crypto.randomUUID()}`,
+      type: 'admin_adjustment',
+      createdBy: `admin:${adminUid}`,
+      reference: { stakingPlan: String(id), rateFrom: from / 100, rateTo: rate / 100 },
+      legs: [
+        { account: SYSTEM.stakingRewardsPool(asset), amount: -diff },
+        { account: SYSTEM.stakingReserved(asset), amount: diff },
+      ],
+    });
+  });
 }
 
 export async function setPlanActive(id: unknown, active: unknown, adminUid: string, pool: pg.Pool = getPool()): Promise<void> {
@@ -521,25 +549,24 @@ export async function moveRewardsPool(
 /* ------------------------------------------------------------------ */
 
 export interface OldSettings {
-  dailyReward: number;
-  plans: Array<{ label: string; lockDays: number; multiplier: number; minStake: number; active: boolean }>;
+  plans: Array<{ label: string; lockDays: number; minStake: number }>;
 }
 
-/** Creates the pool from the old PAISA settings, once. Does nothing when the token already has a pool. */
+/** Creates the pool from the old PAISA settings, once. Its plans wait, closed, for an admin to set a rate. Does nothing when the token already has a pool. */
 export async function adoptOldPool(asset: string, old: OldSettings, pool: pg.Pool = getPool()): Promise<boolean> {
   const units = (n: number, dec: number) => parseAmount(Math.max(0, Number(n) || 0).toFixed(Math.min(dec, 6)), dec).toString();
   return inTx(pool, async (c) => {
     const decimals = await decimalsOf(c, asset);
     const made = await c.query(
-      `INSERT INTO staking_pools (asset, daily_reward, active, updated_by) VALUES ($1, $2, true, 'migration') ON CONFLICT DO NOTHING`,
-      [asset, units(old.dailyReward, decimals)],
+      `INSERT INTO staking_pools (asset, active, updated_by) VALUES ($1, true, 'migration') ON CONFLICT DO NOTHING`,
+      [asset],
     );
     if (!made.rowCount) return false;
     for (const p of old.plans) {
       await c.query(
-        `INSERT INTO staking_plans (asset, label, lock_days, multiplier_bps, min_stake, active, updated_by) VALUES ($1, $2, $3, $4, $5, $6, 'migration')`,
+        `INSERT INTO staking_plans (asset, label, lock_days, min_stake, active, updated_by) VALUES ($1, $2, $3, $4, false, 'migration')`,
         [asset, (String(p.label || '').trim() || `${p.lockDays} days`).slice(0, 64), Math.min(3650, Math.max(0, Math.round(Number(p.lockDays) || 0))),
-          Math.round(Math.min(10, Math.max(0.1, Number(p.multiplier) || 1)) * BPS), units(p.minStake, decimals), p.active],
+          units(p.minStake, decimals)],
       );
     }
     return true;

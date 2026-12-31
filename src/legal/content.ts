@@ -5,7 +5,7 @@
  * Before switching it on: a lawyer approves both languages, and every empty field of OPERATOR is filled in.
  */
 export const LEGAL_PUBLISHED: boolean = false;
-export const LEGAL_UPDATED = '2026-12-24';
+export const LEGAL_UPDATED = '2026-12-31';
 
 /** Shown in the texts as {name}, {country}, {telegram}, {email}. Empty = a marked gap on the page. */
 export const OPERATOR = {
@@ -112,8 +112,8 @@ export const LEGAL: Record<LegalPageId, LegalDoc> = {
         h: { fa: '۸. استیکینگ', en: '8. Staking' },
         p: [
           {
-            fa: 'توکن استیک‌شده تا پایان دورهٔ انتخابی قفل است. نرخ سود متغیر است و تضمین نمی‌شود.',
-            en: 'Staked tokens are locked until the end of the period you choose. Reward rates change and are not guaranteed.',
+            fa: 'توکن استیک‌شده تا پایان دورهٔ انتخابی قفل است. نرخ سود متغیر است و تضمین نمی‌شود. تغییر نرخ از پخش روزانهٔ بعدی برای استیک‌های فعلی هم حساب می‌شود و سود پرداخت‌شده را تغییر نمی‌دهد.',
+            en: 'Staked tokens are locked until the end of the period you choose. Reward rates change and are not guaranteed. A change also counts for running stakes from the next daily payout, and does not change rewards already paid.',
           },
         ],
       },

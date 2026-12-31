@@ -87,6 +87,8 @@ export const SYSTEM = {
     asset,
     kind: 'system',
   }),
+  /** rewards promised to running stakes, taken out of the rewards pool when they were made */
+  stakingReserved: (asset: string): AccountRef => ({ ownerType: 'system', ownerId: 'staking_reserved', asset, kind: 'system' }),
   marketMaker: (asset: string, kind: 'available' | 'locked' = 'available'): AccountRef => ({
     ownerType: 'system',
     ownerId: 'market_maker',
@@ -258,7 +260,7 @@ export async function getUserBalances(uid: string, pool: pg.Pool = getPool()): P
   return res.rows.map((r) => ({ ...r, balance: BigInt(r.balance) }));
 }
 
-export async function getBalance(ref: AccountRef, pool: pg.Pool = getPool()): Promise<bigint> {
+export async function getBalance(ref: AccountRef, pool: pg.Pool | pg.PoolClient = getPool()): Promise<bigint> {
   const res = await pool.query<{ balance: string }>(
     `SELECT balance::text AS balance FROM accounts
       WHERE owner_type = $1 AND owner_id = $2 AND asset = $3 AND kind = $4 AND sub = $5`,

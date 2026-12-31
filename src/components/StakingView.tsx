@@ -5,7 +5,7 @@ import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedPost } from '../firebase';
 import type { StakingPosition } from '../types/exchange';
 import { formatUnits } from '../lib/units';
-import { card, inner, PoolFacts, PoolPicker, rateText, RewardList, StakeForm, StakeRow, useStaking, yearlyRate, type RewardLine } from './staking/PoolStaking';
+import { card, inner, PoolFacts, PoolPicker, rateText, RewardList, StakeForm, StakeRow, useStaking, type RewardLine } from './staking/PoolStaking';
 import { TokenIcon } from './swap/TokenIcon';
 import { DetailRows } from './portfolio/AssetChips';
 import { useAssetMeta } from './portfolio/assetMeta';
@@ -364,10 +364,14 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
   const principalRequests = myWithdrawals.filter((w) => w.kind === 'principal' || w.status !== 'pending');
 
   // The hero shows the chosen token; old positions belong to PAISA.
-  const power = pool ? staking.powerOf(pool) : 0;
-  const best = pool ? Math.max(0, ...pool.plans.filter((p) => p.active).map((p) => p.multiplier)) : 0;
+  /** Old positions earn the rate of the plan with the same lock; the server does the same (server/staking/epoch.ts). */
+  const oldRate = (lockDays: number) => {
+    const plans = staking.pools?.find((p) => p.asset === staking.oldAsset)?.plans.filter((p) => p.lockDays === lockDays) ?? [];
+    return (plans.filter((p) => p.active).at(-1) ?? plans.at(-1))?.rate ?? 0;
+  };
+  const rates = pool?.active ? pool.plans.filter((p) => p.active).map((p) => p.rate) : [];
   const mine = pool ? staking.stakes.filter((s) => s.asset === pool.asset) : [];
-  const total = (units: bigint, old: number) => (pool ? fmtNum(Number(units) / 10 ** pool.decimals + (isOld ? old : 0), 4) : '0');
+  const total = (units: bigint, old: number) => (pool ? fmtNum(Number(units) / 10 ** pool.decimals + (isOld ? old : 0), 2) : '0');
   const myStaked = total(mine.reduce((s, x) => s + (x.status === 'active' ? BigInt(x.amount) : 0n), 0n), oldRunning.reduce((s, p) => s + Number(p.amountPaisa || 0), 0));
   const myEarned = total(mine.reduce((s, x) => s + BigInt(x.earned), 0n), myPositions.reduce((s, p) => s + Number(p.accruedRewardPaisa || 0), 0));
   const rewards: RewardLine[] = [
@@ -422,8 +426,8 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
               <>
                 <div className="relative mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
-                    { k: L('بازده سالانه تا', 'APR up to'), v: best > 0 ? rateText(yearlyRate(pool, power, best)) : '—', cls: 'text-emerald-400' },
-                    { k: L('قدرت کل استخر', 'Pool power'), v: fmtNum(power, 0), cls: 'text-white' },
+                    { k: L('بازده سالانه تا', 'APR up to'), v: rates.length ? rateText(Math.max(...rates)) : '—', cls: 'text-emerald-400' },
+                    { k: L('کل استیک‌شده', 'Total staked'), v: fmtNum(staking.stakedIn(pool), 0), cls: 'text-white' },
                     { k: L('در استیک شما', 'Your stake'), v: myStaked, cls: 'text-white' },
                     { k: L('کل سود شما', 'Total earned'), v: myEarned, cls: 'text-emerald-300' },
                   ].map((x) => (
@@ -436,7 +440,7 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
                   ))}
                 </div>
                 <div className="relative mt-4">
-                  <PoolFacts pool={pool} />
+                  <PoolFacts />
                 </div>
               </>
             )}
@@ -446,7 +450,7 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
         {tab === 'vault' ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
             {pool ? (
-              <StakeForm key={pool.asset} pool={pool} power={power} balance={staking.balances[pool.asset] ?? 0n} onDone={staking.load} onDeposit={onDeposit} />
+              <StakeForm key={pool.asset} pool={pool} balance={staking.balances[pool.asset] ?? 0n} onDone={staking.load} onDeposit={onDeposit} />
             ) : (
               <section className={card}>
                 <div className="px-6 py-10 text-center text-sm text-slate-400">
@@ -499,9 +503,10 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
                               </span>
                               <div className="min-w-0">
                                 <div className="text-sm font-semibold text-white truncate">
-                                  <bdi>{pos.planLabel}</bdi> <bdi className="text-emerald-300 font-mono-num">×{pos.multiplier}</bdi>
+                                  <bdi>{pos.planLabel}</bdi>
                                 </div>
                                 <div className="text-[11px] text-slate-500">
+                                  {pos.status === 'active' && <><bdi className="text-emerald-300 font-mono-num">{rateText(oldRate(Number(pos.lockDays)))} APR</bdi> · </>}
                                   {pos.status === 'withdrawn'
                                     ? L('تسویه‌شده', 'Withdrawn')
                                     : unlocked

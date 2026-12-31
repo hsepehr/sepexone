@@ -228,7 +228,7 @@ export async function deleteAsset(codeIn: string, adminUid: string, pool: pg.Poo
     const held = await c.query<{ owner_type: string; owner_id: string; total: string }>(
       `SELECT owner_type, owner_id, sum(balance)::text AS total FROM accounts
         WHERE asset = $1 AND balance <> 0
-          AND (owner_type = 'user' OR owner_id = 'market_maker' OR owner_id LIKE 'amm:%' OR owner_id LIKE 'pl:%' OR owner_id = 'staking_rewards_pool')
+          AND (owner_type = 'user' OR owner_id = 'market_maker' OR owner_id LIKE 'amm:%' OR owner_id LIKE 'pl:%' OR owner_id IN ('staking_rewards_pool', 'staking_reserved'))
         GROUP BY owner_type, owner_id ORDER BY owner_type, owner_id`,
       [code],
     );
