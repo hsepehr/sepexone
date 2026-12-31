@@ -251,7 +251,7 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
                 <div>
                   <h3 className="text-sm font-semibold text-white">{tr('ساخت حساب / ورود', 'Create account / Sign in')}</h3>
                   <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-                    {tr('پروفایل شما ذخیره می‌شود و می‌توانید در رفرال، تسک‌ها، استیکینگ و ماینینگ شرکت کنید.', 'Your profile is saved and you can join referrals, tasks, staking and mining.')}
+                    {tr('پروفایل شما ذخیره می‌شود و می‌توانید در رفرال، تسک‌ها و استیکینگ شرکت کنید.', 'Your profile is saved and you can join referrals, tasks and staking.')}
                   </p>
                 </div>
               </div>

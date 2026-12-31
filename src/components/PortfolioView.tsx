@@ -39,6 +39,7 @@ import { useEvmVerify } from './portfolio/useEvmVerify';
 import { TransferSheet } from './portfolio/TransferSheet';
 import { TxSearch } from './portfolio/TxSearch';
 import { TxSheet, type OpenTx, type StatusOf } from './portfolio/TxSheet';
+import { words } from '../lib/charity';
 import { giftName } from '../lib/gifts';
 import { explorerTx } from '../lib/explorer';
 import { dateLocale, tr, trPair } from '../i18n';
@@ -398,6 +399,23 @@ export function PortfolioView() {
         open: g.what === 'received' ? { id: g.id, kind: 'gift' } : { title, amount, status: 'completed', network: 'Sepex', hash: '', when: toDate(g.at) },
       });
     }
+    for (const m of funds.charity) {
+      const title = m.what === 'given' ? L('کمک به خیریه', 'Charity donation') : m.what === 'payout' ? L('دریافت از خیریه', 'Received from charity') : L('برگشت به خیریه', 'Returned to charity');
+      const amount = `${formatUnits(m.amount, m.decimals, 6)} ${m.asset}`;
+      const positive = m.what === 'payout';
+      items.push({
+        key: `charity-${m.id}`,
+        icon: positive ? 'in' : 'out',
+        title,
+        sub: '',
+        note: words({ fa: m.titleFa, en: m.titleEn }),
+        amount: `${positive ? '+' : '-'}${amount}`,
+        positive,
+        status: 'completed',
+        when: toDate(m.at),
+        open: { title, amount, status: 'completed', network: 'Sepex', hash: '', when: toDate(m.at) },
+      });
+    }
     for (const tx of txHistory) {
       const lbl = TX_LABEL[tx.type] || { fa: tx.type, en: tx.type };
       const chain = tx.chain === 'ORDERLY' ? L('فیوچرز', 'Futures') : tx.chain;
@@ -424,7 +442,7 @@ export function PortfolioView() {
     }
     return items.sort((a, b) => (b.when?.getTime() || 0) - (a.when?.getTime() || 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [funds.withdrawals, funds.transfers, funds.gifts, funds.decimalsOf, txHistory, language, cancelWithdrawal]);
+  }, [funds.withdrawals, funds.transfers, funds.gifts, funds.charity, funds.decimalsOf, txHistory, language, cancelWithdrawal]);
 
   const shownActivity = showAllActivity ? activity : activity.slice(0, 6);
 

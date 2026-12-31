@@ -68,6 +68,9 @@ export const ledgerTypeName = (t: string, L: Lf) =>
     gift_lock: L('Leema Gift made', 'ساخت لیما گیفت'),
     gift_claim: L('Leema Gift share', 'سهم لیما گیفت'),
     gift_refund: L('Leema Gift returned', 'برگشت لیما گیفت'),
+    charity_donation: L('Charity donation', 'کمک به خیریه'),
+    charity_payout: L('Charity payout', 'پرداخت از خیریه'),
+    charity_return: L('Charity money returned', 'برگشت به خیریه'),
   })[t] ?? t;
 
 type Tone = 'green' | 'yellow' | 'red' | 'slate' | 'blue';

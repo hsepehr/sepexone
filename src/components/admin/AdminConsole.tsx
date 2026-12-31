@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight, BadgeCheck, ChevronDown, CreditCard, Droplets, ExternalLink, Gift, Handshake, LayoutDashboard, Landmark, ListChecks, MessageSquare, PiggyBank, Plug, Repeat, ScrollText, Search, Sparkles, Users, Wallet, WalletCards,
+  ArrowLeftRight, BadgeCheck, ChevronDown, CreditCard, Droplets, ExternalLink, Gift, HandHeart, Handshake, LayoutDashboard, Landmark, ListChecks, MessageSquare, PiggyBank, Plug, Repeat, ScrollText, Search, Sparkles, Users, Wallet, WalletCards,
 } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { t } from '../../i18n/translations';
 import { Badge, cx, Input, LangProvider, useL } from '../../p2p/ui';
 import { AdminCardsPanel } from '../AdminCardsPanel';
 import { AdminBscPanel } from '../AdminBscPanel';
+import { AdminCharityPanel } from '../AdminCharityPanel';
 import { AdminGiftsPanel } from '../AdminGiftsPanel';
 import { AdminCrossChainPanel } from '../AdminCrossChainPanel';
 import { AdminHotWalletPanel } from '../AdminHotWalletPanel';
@@ -28,7 +29,7 @@ import { TreasuryPage, type Treasury } from './TreasuryPage';
 import { NavProvider, PageTitle, useLoad, type ConsoleNav, type Owner, type Section, type TxFilter } from './ui';
 
 const TAB_KEY = 'sepex_admin_tab';
-const SECTIONS: Section[] = ['overview', 'treasury', 'transactions', 'withdrawals', 'kyc', 'listings', 'users', 'messages', 'wallets', 'markets', 'staking', 'projects', 'transfers', 'swap', 'cards', 'points', 'gifts'];
+const SECTIONS: Section[] = ['overview', 'treasury', 'transactions', 'withdrawals', 'kyc', 'listings', 'users', 'messages', 'wallets', 'markets', 'staking', 'projects', 'transfers', 'swap', 'cards', 'points', 'gifts', 'charity'];
 
 /** ?section=admin&tab=treasury opens that section; otherwise the one used last in this browser tab. */
 function firstSection(): Section {
@@ -155,6 +156,7 @@ function Console() {
         ['staking', L('Staking', 'استیکینگ'), PiggyBank, stakingQueue],
         ['points', L('Points and tasks', 'پوینت و تسک'), Sparkles],
         ['gifts', L('Leema Gift', 'لیما گیفت'), Gift],
+        ['charity', L('Charity', 'خیریه'), HandHeart],
         ['projects', L('Project API', 'API پروژه‌ها'), Plug],
         ['transfers', L('Internal transfers', 'انتقال داخلی'), ArrowLeftRight],
         ['swap', L('Swap and pools', 'سواپ و استخر'), Droplets],
@@ -274,6 +276,7 @@ function Console() {
           {section === 'staking' && <AdminPanelView part="staking" />}
           {section === 'points' && <AdminPointsPanel fa={fa} />}
           {section === 'gifts' && <AdminGiftsPanel fa={fa} />}
+          {section === 'charity' && <AdminCharityPanel fa={fa} />}
           {section === 'projects' && (
             <>
               <AdminPartnerApiPanel fa={fa} />

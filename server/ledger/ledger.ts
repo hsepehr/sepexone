@@ -33,6 +33,9 @@ export type LedgerTxType =
   | 'gift_lock'
   | 'gift_claim'
   | 'gift_refund'
+  | 'charity_donation'
+  | 'charity_payout'
+  | 'charity_return'
   | 'test';
 
 export interface AccountRef {
@@ -89,6 +92,8 @@ export const SYSTEM = {
   }),
   /** rewards promised to running stakes, taken out of the rewards pool when they were made */
   stakingReserved: (asset: string): AccountRef => ({ ownerType: 'system', ownerId: 'staking_reserved', asset, kind: 'system' }),
+  /** one charity fund's money */
+  charity: (asset: string, fundId: string): AccountRef => ({ ownerType: 'system', ownerId: 'charity', asset, kind: 'system', sub: `fund:${fundId}` }),
   marketMaker: (asset: string, kind: 'available' | 'locked' = 'available'): AccountRef => ({
     ownerType: 'system',
     ownerId: 'market_maker',

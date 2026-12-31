@@ -95,6 +95,10 @@ async function isLarge(c: pg.PoolClient, uid: string, s: Pick<Send, 'asset' | 'a
        UNION ALL
        SELECT asset, total - refunded FROM gifts, since WHERE uid = $1 AND created_at > since.at
        UNION ALL
+       SELECT asset, amount FROM charity_donations, since WHERE uid = $1 AND created_at > since.at
+       UNION ALL
+       SELECT asset, amount FROM charity_payouts, since WHERE admin_uid = $1 AND created_at > since.at
+       UNION ALL
        SELECT asset, amount FROM card_orders, since WHERE uid = $1 AND created_at > since.at AND status <> 'refunded'
        UNION ALL
        -- P2P sales the seller released, and open ones that will be released without asking for a second step
