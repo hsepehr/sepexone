@@ -68,7 +68,7 @@ export const resetOverviewCache = () => {
 export async function listProjectOverviews(pool: pg.Pool = getPool(), deps: OverviewDeps = defaultOverviewDeps): Promise<ProjectOverview[]> {
   if (cache && Date.now() - cache.at < 30_000) return cache.rows;
   const listings = await pool.query<{ public_id: string; token_address: string; decimals: number; asset_code: string | null; market_symbol: string | null }>(
-    `SELECT public_id, token_address, decimals, asset_code, market_symbol FROM project_listings WHERE status = 'approved'`,
+    `SELECT public_id, token_address, decimals, asset_code, market_symbol FROM project_listings WHERE status = 'approved' AND NOT hidden`,
   );
   const liq = await pool.query<{ listing_id: string; market: string; account_id: string; is_primary: boolean }>(
     `SELECT listing_id, market, account_id, is_primary FROM project_liquidity ORDER BY is_primary DESC, market`,

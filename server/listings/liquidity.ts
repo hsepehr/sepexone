@@ -355,7 +355,8 @@ export async function liquidityView(listingId: string, pool: pg.Pool = getPool()
 /** Public: every project with a liquidity account, keyed by listing id (for the pools page). */
 export async function listLiquiditySummaries(pool: pg.Pool = getPool()) {
   const r = await pool.query<{ listing_id: string; sell_only_until: Date | null }>(
-    `SELECT listing_id, sell_only_until FROM project_liquidity WHERE is_primary`,
+    `SELECT pl.listing_id, pl.sell_only_until FROM project_liquidity pl JOIN project_listings l ON l.public_id = pl.listing_id
+      WHERE pl.is_primary AND NOT l.hidden`,
   );
   return r.rows.map((x) => ({ listingId: x.listing_id, phase: liquidityPhase(x) }));
 }

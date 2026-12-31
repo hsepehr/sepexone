@@ -52,12 +52,14 @@ export interface ListingRow {
   reviewed_at: Date | null;
   created_at: Date;
   updated_at: Date;
+  /** taken off the public Pools page by the admin */
+  hidden: boolean;
 }
 
 const COLS = `id::text, public_id, applicant_uid, status, chain, token_address, token_raw, symbol, name, decimals,
   image_url, pool_address, quote_asset, listing_mode, initial_price, website, telegram, twitter, description, contact, checks, fee_asset,
   listing_fee::text, fee_tx_id::text, asset_code, market_symbol, review_note, reviewed_by, reviewed_at,
-  created_at, updated_at`;
+  created_at, updated_at, hidden`;
 
 /* ------------------------------------------------------------------------------------------ */
 /* small helpers                                                                              */
@@ -425,10 +427,22 @@ export async function listPublicListings(pool: pg.Pool = getPool()) {
   const r = await pool.query<ListingRow & { market_status: string | null }>(
     `SELECT ${COLS.split(',').map((c) => 'l.' + c.trim()).join(', ')}, m.status AS market_status
        FROM project_listings l LEFT JOIN markets m ON m.symbol = l.market_symbol
-      WHERE l.status = 'approved'
+      WHERE l.status = 'approved' AND NOT l.hidden
       ORDER BY l.reviewed_at DESC NULLS LAST LIMIT 200`,
   );
   return r.rows;
+}
+
+/** The admin hides an approved project from the public Pools page, or shows it again. */
+export async function setListingHidden(publicId: string, hidden: unknown, adminUid: string, pool: pg.Pool = getPool()) {
+  if (typeof hidden !== 'boolean') throw new SpotError(400, 'hidden must be true or false');
+  const r = await pool.query<ListingRow>(
+    `UPDATE project_listings SET hidden = $2, updated_at = now() WHERE public_id = $1 RETURNING ${COLS}`,
+    [publicId, hidden],
+  );
+  if (!r.rowCount) throw new SpotError(404, 'Unknown application');
+  console.info(`[listings] ${publicId} ${hidden ? 'hidden from' : 'shown on'} the Pools page by admin:${adminUid}`);
+  return r.rows[0];
 }
 
 /* ------------------------------------------------------------------------------------------ */

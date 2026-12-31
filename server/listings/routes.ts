@@ -29,6 +29,7 @@ import {
   recheckListing,
   rejectListing,
   setListingFee,
+  setListingHidden,
   submitListing,
   suggestMarketParams,
   toWhole,
@@ -107,7 +108,7 @@ function adminSettings(s: Awaited<ReturnType<typeof getListingSettings>>) {
 }
 
 function adminView(l: ListingRow, feeDecimals: number) {
-  return { ...ownerView(l, feeDecimals), applicantUid: l.applicant_uid, reviewedBy: l.reviewed_by, reviewedAt: l.reviewed_at };
+  return { ...ownerView(l, feeDecimals), applicantUid: l.applicant_uid, reviewedBy: l.reviewed_by, reviewedAt: l.reviewed_at, hidden: l.hidden };
 }
 
 async function isOwner(uid: string, listingId: string): Promise<boolean> {
@@ -406,6 +407,19 @@ export function registerListingRoutes(app: Express, deps: SecureRouteDeps, check
       res.json(await recheckListing(String(req.params.id), checkDeps));
     } catch (err) {
       fail(res, err, 'Could not re-check the token');
+    }
+  });
+
+  // take an approved project off the public Pools page, or show it again (its markets are not touched)
+  app.patch('/api/admin/listings/:id/visibility', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const admin = await requireAdmin(req, deps);
+      const row = await setListingHidden(String(req.params.id), (req.body || {}).hidden, admin.uid);
+      const s = await getListingSettings();
+      res.json({ listing: adminView(row, s.feeDecimals) });
+    } catch (err) {
+      fail(res, err, 'Could not change the visibility');
     }
   });
 

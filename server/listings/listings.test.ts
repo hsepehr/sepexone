@@ -22,6 +22,7 @@ import {
   listPublicListings,
   rejectListing,
   setListingFee,
+  setListingHidden,
   submitListing,
   suggestMarketParams,
   toWhole,
@@ -436,5 +437,27 @@ describe('a token with the symbol of a listed one', () => {
     assert.equal(out.market, 'PAISAT/USDT');
     const after = await pool.query(`SELECT contract_address FROM assets WHERE code = 'PAISA'`);
     assert.deepEqual(after.rows, before.rows);
+  });
+});
+
+describe('hide a project from the Pools page', () => {
+  test('the admin hides an approved project and shows it again; its market is not touched', async () => {
+    const t = world.addToken({ symbol: 'HIDE', liquidityUsd: 300 });
+    const l = await submitListing('hider', { tokenAddress: t.token, ...links }, world.deps(), pool);
+    const out = await approveListing(l.public_id, {}, 'admin1', pool, async () => 1);
+    const inPublic = async () => (await listPublicListings(pool)).some((x) => x.public_id === l.public_id);
+    assert.equal(await inPublic(), true);
+    await rejects(setListingHidden(l.public_id, 'yes', 'admin1', pool), 400);
+    await rejects(setListingHidden('PLNOPE', true, 'admin1', pool), 404);
+    const h = await setListingHidden(l.public_id, true, 'admin1', pool);
+    assert.equal(h.hidden, true);
+    assert.equal(await inPublic(), false);
+    // still in the admin list and the owner's own list, and its market still exists
+    assert.ok((await listListingsAdmin('approved', pool)).some((x) => x.public_id === l.public_id && x.hidden));
+    assert.ok((await listMyListings('hider', pool)).some((x) => x.public_id === l.public_id));
+    const m = await pool.query('SELECT 1 FROM markets WHERE symbol = $1', [out.market]);
+    assert.equal(m.rowCount, 1);
+    await setListingHidden(l.public_id, false, 'admin1', pool);
+    assert.equal(await inPublic(), true);
   });
 });
