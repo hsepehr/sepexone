@@ -28,7 +28,7 @@ export function registerStakingRoutes(app: Express, deps: SecureRouteDeps): void
   route('get', '/api/staking/me', 'Could not load your stakes', async (req) => myStakes((await requireUser(req, deps)).uid));
   route('post', '/api/staking/stake', 'Could not stake', async (req) => {
     const { uid } = await requireUser(req, deps);
-    return stake({ uid, planId: req.body?.planId, amount: req.body?.amount, requestId: req.body?.requestId, lockDays: req.body?.lockDays, multiplier: req.body?.multiplier });
+    return stake({ uid, planId: req.body?.planId, amount: req.body?.amount, requestId: req.body?.requestId, lockDays: req.body?.lockDays, rate: req.body?.rate });
   });
   route('post', '/api/staking/unstake', 'Could not unstake', async (req) => {
     await unstake((await requireUser(req, deps)).uid, req.body?.id);
@@ -39,15 +39,15 @@ export function registerStakingRoutes(app: Express, deps: SecureRouteDeps): void
   admin('get', 'pools', 'Could not load the staking pools', async (_req, uid) => {
     await ensurePaisaPool(db());
     const [out, oldOwed] = await Promise.all([adminPools(uid), totalOwedPaisa(db())]);
-    // old PAISA positions are paid from the same rewards pool
+    // Old PAISA positions are paid from the free part of the rewards pool. All other rewards were set aside.
     return {
       ...out,
-      pools: out.pools.map((p) => (p.asset === REWARD_ASSET ? { ...p, owed: (BigInt(p.owed) + paisaToUnits(oldOwed, p.decimals)).toString() } : p)),
+      pools: out.pools.map((p) => ({ ...p, owed: p.asset === REWARD_ASSET ? paisaToUnits(oldOwed, p.decimals).toString() : '0' })),
       oldPositionsAsset: REWARD_ASSET,
     };
   });
   admin('post', 'pools', 'Could not save the staking pool', async (req, uid) => {
-    // PAISA's first pool must come from the old settings, or its plans and daily reward would be lost.
+    // PAISA's first pool must come from the old settings, or its plans would be lost.
     await ensurePaisaPool(db());
     await savePool(req.body ?? {}, uid, getPool());
     return { ok: true };

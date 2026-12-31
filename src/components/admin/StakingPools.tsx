@@ -13,7 +13,8 @@ interface AdminPlan extends StakingPlanView {
 }
 interface AdminPool extends StakingPoolView {
   plans: AdminPlan[];
-  rewardsPool: string;
+  /** promised to running stakes and already taken out of rewardsPool */
+  reserved: string;
   adminBalance: string;
   owed: string;
 }
@@ -75,7 +76,7 @@ export function StakingPools() {
           className="flex flex-wrap items-end gap-2 border-t border-[#1c2742] pt-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void save('pools', { asset: newAsset }, L(`${newAsset} pool created. Set its daily reward and plans, then open it.`, `استخر ${newAsset} ساخته شد. بودجه روزانه و پلن‌ها را تنظیم کنید و بعد بازش کنید.`)).then((ok) => {
+            void save('pools', { asset: newAsset }, L(`${newAsset} pool created. Fund it, add a plan, then open it.`, `استخر ${newAsset} ساخته شد. صندوق سود را شارژ کنید، پلن اضافه کنید و بعد بازش کنید.`)).then((ok) => {
               if (ok) { setPicked(newAsset); setNewAsset(''); }
             });
           }}
@@ -129,17 +130,21 @@ function PoolChip({ pool, on, onClick }: { pool: AdminPool; on: boolean; onClick
 function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean; saving: boolean; save: Save }) {
   const { L } = useL();
   const dec = pool.decimals;
-  const [daily, setDaily] = useState(toInput(BigInt(pool.dailyReward), dec));
   const [amount, setAmount] = useState('');
-  const [plan, setPlan] = useState({ label: '', lockDays: '30', multiplier: '1', minStake: '0' });
+  const [plan, setPlan] = useState<PlanForm>({ label: '', lockDays: '30', rate: '', minStake: '0' });
   const [editing, setEditing] = useState<AdminPlan | null>(null);
   const [deleting, setDeleting] = useState<AdminPlan | null>(null);
-  const reward = BigInt(pool.dailyReward);
   const spare = BigInt(pool.rewardsPool) - BigInt(pool.owed);
-  const days = reward > 0n && spare > 0n ? Number(spare / reward) : 0;
   const move = (direction: 'fund' | 'withdraw') =>
     save('rewards-pool', { asset: pool.asset, amount, direction }, direction === 'fund' ? L('Rewards pool funded.', 'صندوق سود شارژ شد.') : L('Moved to your exchange balance.', 'به حساب صرافی شما برگشت.')).then((ok) => ok && setAmount(''));
-  const ready = reward > 0n && pool.plans.some((p) => p.active);
+  /** How much more can be staked in a plan before the free rewards run out. */
+  const roomLeft = (p: AdminPlan) => {
+    const perToken = BigInt(Math.round(p.rate * 100)) * BigInt(p.lockDays);
+    if (perToken <= 0n) return null;
+    const room = (BigInt(pool.rewardsPool) * 10_000n * 365n) / perToken;
+    return <span>{L('room for', 'ظرفیت')} <Num>{formatUnits(room, dec, 0)}</Num></span>;
+  };
+  const ready = pool.plans.some((p) => p.active);
 
   return (
     <>
@@ -154,7 +159,7 @@ function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean
             kind={pool.active ? 'ghost' : 'primary'}
             busy={saving}
             disabled={!pool.active && !ready}
-            title={!pool.active && !ready ? L('Set a daily reward and an open plan first', 'اول بودجه روزانه و یک پلن باز تعیین کنید') : undefined}
+            title={!pool.active && !ready ? L('Open a plan first', 'اول یک پلن را باز کنید') : undefined}
             onClick={() => void save('pools', { asset: pool.asset, active: !pool.active }, pool.active ? L('Closed. Running stakes keep earning.', 'بسته شد. سپرده‌های فعلی همچنان سود می‌گیرند.') : L('Open for new stakes.', 'برای استیک جدید باز شد.'))}
           >
             {pool.active ? L('Close to new stakes', 'بستن استیک جدید') : L('Open pool', 'باز کردن استخر')}
@@ -169,29 +174,22 @@ function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean
         </div>
         {old && (
           <p className="text-xs text-slate-400">
-            {L('The daily reward is shared with the old on-chain positions, by power. They are listed in the "Old PAISA positions" tab.', 'بودجه روزانه با سپرده‌های قدیمی (واریز از کیف پول) بر اساس قدرت تقسیم می‌شود. فهرست آن‌ها در زبانه «سپرده‌های قدیمی پیسه» است.')}
+            {L('Old on-chain positions earn the yearly rate of the plan with the same lock days, from the free part of the rewards pool. They are listed in the "Old PAISA positions" tab.', 'سپرده‌های قدیمی (واریز از کیف پول) فیصدی پلنی را می‌گیرند که روزهای قفلش با آن‌ها یکی است، از بخش آزاد صندوق سود. فهرست آن‌ها در زبانه «سپرده‌های قدیمی پیسه» است.')}
           </p>
         )}
-
-        <form
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(e) => { e.preventDefault(); void save('pools', { asset: pool.asset, dailyReward: daily.trim() }, L('Daily reward saved. It counts from the next distribution.', 'بودجه روزانه ذخیره شد و از پخش بعدی حساب می‌شود.')); }}
-        >
-          <Field label={L(`Daily reward for everyone together (${pool.asset})`, `بودجه روزانه برای همه کاربران (${pool.asset})`)}>
-            <Input dir="ltr" inputMode="decimal" value={daily} onChange={(e) => setDaily(e.target.value)} />
-          </Field>
-          <Btn type="submit" busy={saving}>{L('Save', 'ذخیره')}</Btn>
-        </form>
       </Card>
 
       <Card className="p-4 space-y-3">
         <h3 className="text-sm font-bold text-white">{L('Rewards pool', 'صندوق سود')}</h3>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-          <Stat label={L('In the rewards pool', 'موجودی صندوق')}><Amount units={pool.rewardsPool} decimals={dec} className={spare < 0n ? 'text-amber-300' : 'text-emerald-400'} /></Stat>
-          <Stat label={L('Enough for', 'کافی برای')}>{reward > 0n ? L(`${days} days`, `${days} روز`) : '—'}</Stat>
+          <Stat label={L('Free for new stakes', 'آزاد برای استیک جدید')}><Amount units={pool.rewardsPool} decimals={dec} className={spare < 0n ? 'text-amber-300' : 'text-emerald-400'} /></Stat>
+          <Stat label={L('Set aside for running stakes', 'رزرو برای سپرده‌های فعلی')}><Amount units={pool.reserved} decimals={dec} /></Stat>
           <Stat label={L('Your exchange balance', 'موجودی حساب صرافی شما')}><Amount units={pool.adminBalance} decimals={dec} /></Stat>
         </div>
-        {spare < 0n && <Notice>{L('The pool holds less than what is owed. Rewards wait, and are paid when you fund it.', 'موجودی صندوق از بدهی کمتر است. سودها منتظر می‌مانند و بعد از شارژ پرداخت می‌شوند.')}</Notice>}
+        <p className="text-xs text-slate-400">
+          {L('The reward of each stake until its lock ends is set aside here. If the free amount is too small, a new stake or a higher rate is refused. A lower rate frees some.', 'سود هر استیک تا پایان قفل از این صندوق رزرو می‌شود. اگر مبلغ آزاد کافی نباشد، استیک جدید یا زیاد کردن فیصدی پذیرفته نمی‌شود. کم کردن فیصدی بخشی را آزاد می‌کند.')}
+        </p>
+        {spare < 0n && <Notice>{L('The pool holds less than what old positions are owed. Their rewards wait, and are paid when you fund it.', 'موجودی صندوق از بدهی سپرده‌های قدیمی کمتر است. سود آن‌ها منتظر می‌مانند و بعد از شارژ پرداخت می‌شوند.')}</Notice>}
         <div className="flex flex-wrap items-end gap-2">
           <Field label={L(`Amount (${pool.asset})`, `مقدار (${pool.asset})`)}><Input dir="ltr" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
           <Btn busy={saving} disabled={!amount} onClick={() => void move('fund')}>{L('Fund from my balance', 'شارژ از موجودی من')}</Btn>
@@ -208,7 +206,8 @@ function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-400">
                   <bdi className="text-sm font-bold text-white">{p.label}</bdi>
                   <span>{p.lockDays ? L(`${p.lockDays} days`, `${p.lockDays} روز`) : L('no lock', 'بدون قفل')}</span>
-                  <Num className="text-emerald-400">×{p.multiplier}</Num>
+                  <Num className="text-emerald-400">{p.rate}% APR</Num>
+                  {roomLeft(p)}
                   <span>{L('min', 'حداقل')} <Num>{formatUnits(p.minStake, dec)}</Num></span>
                   {p.running > 0 && <span>{L(`${p.running} running`, `${p.running} سپرده فعال`)}</span>}
                   {!p.active && <Badge>{L('closed', 'بسته')}</Badge>}
@@ -234,7 +233,7 @@ function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean
           <PlanFields value={plan} onChange={setPlan} />
           <Btn type="submit" busy={saving}>{L('Add plan', 'افزودن پلن')}</Btn>
         </form>
-        <p className="text-xs text-slate-500">{L('Editing, closing or deleting a plan does not change stakes that already run.', 'ویرایش، بستن یا حذف پلن، سپرده‌های فعلی را تغییر نمی‌دهد.')}</p>
+        <p className="text-xs text-slate-500">{L('A new yearly rate counts for running stakes too, from the next daily payout. A new name, lock or minimum, and closing or deleting the plan, do not change them.', 'فیصدی جدید برای سپرده‌های فعلی هم حساب می‌شود، از پخش روزانه بعدی. تغییر نام، قفل و حداقل، و بستن یا حذف پلن، سپرده‌های فعلی را تغییر نمی‌دهد.')}</p>
       </Card>
       {editing && <EditPlan plan={editing} asset={pool.asset} decimals={dec} saving={saving} save={save} onClose={() => setEditing(null)} />}
       {deleting && (
@@ -242,7 +241,7 @@ function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean
           <p className="text-sm leading-7 text-slate-300">
             <bdi className="font-bold text-white">{deleting.label}</bdi>{' '}
             {deleting.running > 0
-              ? L(`goes away for new stakes. ${deleting.running} running stakes keep their terms to the end.`, `برای استیک جدید حذف می‌شود. ${deleting.running} سپرده فعال آن با همان شرایط تا پایان ادامه پیدا می‌کند.`)
+              ? L(`goes away for new stakes. ${deleting.running} running stakes keep their lock and today's rate to the end.`, `برای استیک جدید حذف می‌شود. ${deleting.running} سپرده فعال آن با همان قفل و فیصدی امروز تا پایان ادامه پیدا می‌کند.`)
               : L('goes away. No stake runs on it.', 'حذف می‌شود. هیچ سپرده فعالی روی آن نیست.')}
           </p>
           <div className="mt-4 flex justify-end gap-2">
@@ -255,7 +254,7 @@ function PoolEditor({ pool, old, saving, save }: { pool: AdminPool; old: boolean
   );
 }
 
-type PlanForm = { label: string; lockDays: string; multiplier: string; minStake: string };
+type PlanForm = { label: string; lockDays: string; rate: string; minStake: string };
 function PlanFields({ value, onChange }: { value: PlanForm; onChange: (v: PlanForm) => void }) {
   const { L } = useL();
   const set = (k: keyof PlanForm) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [k]: e.target.value });
@@ -263,7 +262,7 @@ function PlanFields({ value, onChange }: { value: PlanForm; onChange: (v: PlanFo
     <>
       <Field label={L('Name', 'نام')}><Input required dir="auto" maxLength={64} value={value.label} placeholder="90 Days" onChange={set('label')} /></Field>
       <Field label={L('Lock days (0 = none)', 'روزهای قفل (۰ = بدون قفل)')}><Input required dir="ltr" type="number" min="0" max="3650" value={value.lockDays} onChange={set('lockDays')} /></Field>
-      <Field label={L('Reward multiplier', 'ضریب سود')}><Input required dir="ltr" type="number" step="any" min="0.1" max="10" value={value.multiplier} onChange={set('multiplier')} /></Field>
+      <Field label={L('Yearly rate % (0 = no reward)', 'فیصدی سالانه (۰ = بدون سود)')}><Input required dir="ltr" type="number" step="0.01" min="0" max="1000" placeholder="20" value={value.rate} onChange={set('rate')} /></Field>
       <Field label={L('Minimum stake', 'حداقل استیک')}><Input required dir="ltr" inputMode="decimal" value={value.minStake} onChange={set('minStake')} /></Field>
     </>
   );
@@ -271,7 +270,7 @@ function PlanFields({ value, onChange }: { value: PlanForm; onChange: (v: PlanFo
 
 function EditPlan({ plan, asset, decimals, saving, save, onClose }: { plan: AdminPlan; asset: string; decimals: number; saving: boolean; save: Save; onClose: () => void }) {
   const { L } = useL();
-  const [form, setForm] = useState<PlanForm>({ label: plan.label, lockDays: String(plan.lockDays), multiplier: String(plan.multiplier), minStake: toInput(BigInt(plan.minStake), decimals) });
+  const [form, setForm] = useState<PlanForm>({ label: plan.label, lockDays: String(plan.lockDays), rate: String(plan.rate), minStake: toInput(BigInt(plan.minStake), decimals) });
   return (
     <Modal title={L(`Edit plan (${asset})`, `ویرایش پلن (${asset})`)} onClose={onClose}>
       <form
@@ -279,11 +278,11 @@ function EditPlan({ plan, asset, decimals, saving, save, onClose }: { plan: Admi
         onSubmit={(e) => {
           e.preventDefault();
           // the result shows on the page behind, also when it was refused
-          void save('plans', { id: plan.id, ...form }, L('Plan saved. It counts for new stakes.', 'پلن ذخیره شد و برای استیک‌های جدید حساب می‌شود.')).then(onClose);
+          void save('plans', { id: plan.id, ...form }, L('Plan saved.', 'پلن ذخیره شد.')).then(onClose);
         }}
       >
         <PlanFields value={form} onChange={setForm} />
-        {plan.running > 0 && <Notice tone="blue">{L(`${plan.running} running stakes keep the terms they started with.`, `${plan.running} سپرده فعال با همان شرایط اول خود ادامه پیدا می‌کند.`)}</Notice>}
+        {plan.running > 0 && <Notice tone="blue">{L(`A new rate also counts for the ${plan.running} running stakes, from the next daily payout. The other changes count for new stakes only.`, `فیصدی جدید برای ${plan.running} سپرده فعال هم از پخش روزانه بعدی حساب می‌شود. بقیه تغییرات فقط برای استیک‌های جدید است.`)}</Notice>}
         <div className="flex justify-end gap-2">
           <Btn type="button" kind="ghost" onClick={onClose}>{L('Cancel', 'انصراف')}</Btn>
           <Btn type="submit" busy={saving}>{L('Save', 'ذخیره')}</Btn>

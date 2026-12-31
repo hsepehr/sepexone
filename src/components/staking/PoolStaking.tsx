@@ -46,17 +46,19 @@ export function useStaking() {
   }, [uid]);
   useEffect(() => void load(), [load]);
 
-  /** Whole power of a pool in tokens. Old PAISA positions share that pool's daily reward, so they count too. */
-  const oldPower = useMemo(() => stakeLedger.reduce((s, i) => s + (i.status === 'active' ? Number(i.effectivePower || 0) : 0), 0), [stakeLedger]);
-  const powerOf = (p: StakingPoolView) => num(p.power, p.decimals) + (p.asset === oldAsset ? oldPower : 0);
+  /** Everything staked in a pool, in tokens, with the old on-chain PAISA positions. */
+  const oldStaked = useMemo(() => stakeLedger.reduce((s, i) => s + (i.status === 'active' ? Number(i.amountPaisa || 0) : 0), 0), [stakeLedger]);
+  const stakedIn = (p: StakingPoolView) => num(p.staked, p.decimals) + (p.asset === oldAsset ? oldStaked : 0);
 
-  return { pools, oldAsset, failed, load, ...mine, balances, powerOf };
+  return { pools, oldAsset, failed, load, ...mine, balances, stakedIn };
 }
 
-/** Yearly rate of a plan at today's power; null while nobody stakes, because any number would be wrong. */
-export const yearlyRate = (p: StakingPoolView, power: number, multiplier: number) =>
-  power > 0 ? (num(p.dailyReward, p.decimals) / power) * multiplier * 365 * 100 : null;
-export const rateText = (r: number | null) => (r === null ? '—' : `${fmt(r, 1)}%`);
+export const rateText = (rate: number) => `${fmt(rate, 2)}%`;
+/** The largest stake whose whole reward the pool can still set aside; null = no limit. */
+const roomFor = (p: StakingPoolView, plan: StakingPlanView): bigint | null => {
+  const perToken = BigInt(Math.round(plan.rate * 100)) * BigInt(plan.lockDays);
+  return perToken > 0n ? (BigInt(p.rewardsPool) * 10_000n * 365n) / perToken : null;
+};
 
 /** One button per token that has a pool. */
 export function PoolPicker({ pools, value, onChange }: { pools: StakingPoolView[]; value: string; onChange: (asset: string) => void }) {
@@ -84,7 +86,7 @@ export function PoolPicker({ pools, value, onChange }: { pools: StakingPoolView[
   );
 }
 
-export function PoolFacts({ pool }: { pool: StakingPoolView }) {
+export function PoolFacts() {
   const chip = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full';
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -96,16 +98,12 @@ export function PoolFacts({ pool }: { pool: StakingPoolView }) {
         <Zap className="w-3.5 h-3.5" />
         {L('بدون کارمزد', 'No fee')}
       </span>
-      <span className={`${chip} bg-white/[0.05] text-slate-300`}>
-        {L('پاداش روزانه', 'Daily emission')} <bdi>{formatUnits(pool.dailyReward, pool.decimals, 4)} {pool.asset}</bdi>
-      </span>
     </div>
   );
 }
 
-export function StakeForm({ pool, power, balance, onDone, onDeposit }: {
+export function StakeForm({ pool, balance, onDone, onDeposit }: {
   pool: StakingPoolView;
-  power: number;
   balance: bigint;
   onDone: () => Promise<void>;
   onDeposit: () => void;
@@ -120,8 +118,7 @@ export function StakeForm({ pool, power, balance, onDone, onDeposit }: {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const plan: StakingPlanView | undefined = plans.find((p) => p.id === planId) ?? plans[0];
   const units = parseUnits(amount, pool.decimals);
-  const added = units && plan ? num(units, pool.decimals) * plan.multiplier : 0;
-  const daily = added > 0 ? (added / (power + added)) * num(pool.dailyReward, pool.decimals) : 0;
+  const daily = units && plan ? (num(units, pool.decimals) * plan.rate) / 100 / 365 : 0;
   const change = (fn: () => void) => {
     fn();
     setMsg(null);
@@ -136,10 +133,12 @@ export function StakeForm({ pool, power, balance, onDone, onDeposit }: {
     if (!units || units <= 0n) return say(L('مقدار معتبر وارد کنید.', 'Enter a valid stake amount.'));
     if (units < BigInt(plan.minStake)) return say(L('حداقل مقدار این پلن {0} {1} است.', 'The minimum of this plan is {0} {1}.', formatUnits(plan.minStake, pool.decimals), pool.asset));
     if (units > balance) return say(L('موجودی حساب صرافی کافی نیست.', 'Your exchange balance is too low.'));
+    const room = roomFor(pool, plan);
+    if (room !== null && units > room) return say(L('صندوق سود این پلن الان حداکثر برای {0} {1} جا دارد.', 'The rewards left for this plan cover at most {0} {1} now.', formatUnits(room, pool.decimals, 2), pool.asset));
     setBusy(true);
     setMsg(null);
     try {
-      const r = await authedPost('/api/staking/stake', { planId: plan.id, amount: toInput(units, pool.decimals), requestId, lockDays: plan.lockDays, multiplier: plan.multiplier });
+      const r = await authedPost('/api/staking/stake', { planId: plan.id, amount: toInput(units, pool.decimals), requestId, lockDays: plan.lockDays, rate: plan.rate });
       if (!r.ok) {
         say(r.data.error || L('استیک انجام نشد.', 'The stake was not made.'));
         // the plan was changed or closed meanwhile: show what it is now
@@ -178,13 +177,10 @@ export function StakeForm({ pool, power, balance, onDone, onDeposit }: {
                     p.id === plan.id ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-slate-800 bg-[#0B0F19] hover:border-slate-600'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-white truncate"><bdi>{p.label}</bdi></span>
-                    <span dir="ltr" className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-bold font-mono-num">×{p.multiplier}</span>
-                  </div>
+                  <div className="text-sm font-semibold text-white truncate"><bdi>{p.label}</bdi></div>
                   <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-slate-400">
                     <span>{lockText(p.lockDays)}</span>
-                    <span dir="ltr" className="text-sky-300 font-mono-num">{rateText(yearlyRate(pool, power, p.multiplier))} APR</span>
+                    <span dir="ltr" className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-bold font-mono-num">{rateText(p.rate)} APR</span>
                   </div>
                 </button>
               ))}
@@ -205,7 +201,12 @@ export function StakeForm({ pool, power, balance, onDone, onDeposit }: {
             )}
             <DetailRows
               rows={[
-                [L('سود روزانه تخمینی', 'Est. daily reward'), <span className="font-mono-num" dir="ltr">≈ {fmt(daily, 4)} {pool.asset}</span>],
+                ...(plan.rate > 0
+                  ? ([
+                      [L('سود روزانه', 'Daily reward'), <span className="font-mono-num" dir="ltr">≈ {fmt(daily, 4)} {pool.asset}</span>],
+                      [L('کل سود تا پایان قفل با نرخ امروز', "Total by the end of the lock, at today's rate"), <span className="font-mono-num text-emerald-300" dir="ltr">≈ {fmt(daily * plan.lockDays, 4)} {pool.asset}</span>],
+                    ] as Array<[string, React.ReactNode]>)
+                  : []),
                 [L('دوره قفل', 'Lock'), lockText(plan.lockDays)],
                 [L('حداقل', 'Minimum'), <span className="font-mono-num" dir="ltr">{formatUnits(plan.minStake, pool.decimals)} {pool.asset}</span>],
                 [
@@ -217,7 +218,9 @@ export function StakeForm({ pool, power, balance, onDone, onDeposit }: {
             {msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
             <PrimaryButton disabled={busy}>{busy ? L('در حال ارسال…', 'Sending…') : user ? L('استیک', 'Stake') : L('ورود', 'Sign in')}</PrimaryButton>
             <p className="px-2 text-[11px] text-slate-500 leading-relaxed">
-              {L('بودجه روزانه بین همه بر اساس مقدار × ضریب پلن تقسیم می‌شود. نرخ تضمینی نیست. سپرده کمتر از یک روز، به اندازه همان ساعت‌ها سود می‌گیرد.', 'The daily reward is split between everyone by amount × plan multiplier. Rates are not guaranteed. A stake younger than a day earns for its hours only.')}
+              {plan.rate > 0
+                ? L('نرخ ثابت نیست. اگر زیاد یا کم شود، از پخش روزانه بعدی برای استیک فعلی شما هم حساب می‌شود. سودی که گرفته‌اید تغییر نمی‌کند. روز اول به اندازه ساعت‌های گذشته حساب می‌شود.', 'The rate is not fixed. When it goes up or down, that counts for your running stake too, from the next daily payout. Rewards you already received do not change. The first day counts by the hour.')
+                : L('این پلن فعلاً سود توکنی ندارد.', 'This plan pays no token reward now.')}
             </p>
           </>
         )}
@@ -258,8 +261,9 @@ export function StakeRow({ stake, decimals, onDone }: { stake: Stake; decimals: 
             {closed ? <CheckCircle2 className="w-4 h-4" /> : free ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
           </span>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-white truncate"><bdi>{stake.planLabel}</bdi> <bdi className="text-emerald-300 font-mono-num">×{stake.multiplier}</bdi></div>
+            <div className="text-sm font-semibold text-white truncate"><bdi>{stake.planLabel}</bdi></div>
             <div className="text-[11px] text-slate-500">
+              {stake.rate !== null && <><bdi className="text-emerald-300 font-mono-num">{rateText(stake.rate)} APR</bdi> · </>}
               {closed ? L('به حساب صرافی برگشت', 'Returned to the exchange account') : free ? L('آزاد شده', 'Unlocked') : L('{0} روز تا آزادسازی', '{0}d until unlock', days)}
             </div>
           </div>
