@@ -39,7 +39,7 @@ import { useEvmVerify } from './portfolio/useEvmVerify';
 import { TransferSheet } from './portfolio/TransferSheet';
 import { TxSearch } from './portfolio/TxSearch';
 import { TxSheet, type OpenTx, type StatusOf } from './portfolio/TxSheet';
-import { GIFT_NAME } from '../lib/gifts';
+import { giftName } from '../lib/gifts';
 import { explorerTx } from '../lib/explorer';
 import { dateLocale, tr, trPair } from '../i18n';
 
@@ -249,7 +249,7 @@ export function PortfolioView() {
               {gift > 0n && (
                 <span className="inline-flex items-center gap-1 text-amber-300/90">
                   <Lock className="w-3 h-3 shrink-0" />
-                  {formatUnits(gift, dec, 4)} {L('در Lema Gift', 'in Lema Gift')}
+                  {formatUnits(gift, dec, 4)} {L('در لیما گیفت', 'in Leema Gift')}
                 </span>
               )}
               {p2p > 0n && (
@@ -382,7 +382,7 @@ export function PortfolioView() {
       });
     }
     for (const g of funds.gifts) {
-      const title = g.what === 'returned' ? L('برگشت Lema Gift', 'Lema Gift returned') : GIFT_NAME;
+      const title = g.what === 'returned' ? L('برگشت لیما گیفت', 'Leema Gift returned') : giftName();
       const amount = `${formatUnits(g.amount, g.decimals, 6)} ${g.asset}`;
       items.push({
         key: `gift-${g.what}-${g.id}`,

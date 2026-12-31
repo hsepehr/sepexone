@@ -1226,12 +1226,12 @@
  "Community token, not verified by the DEX.": "Token komunitas, belum diverifikasi oleh DEX.",
  "These points come from futures trading and follow separate rules. They are not added to the points above and do not count in the ranking on this page.": "Poin ini berasal dari trading futures dan memiliki aturan terpisah. Poin ini tidak ditambahkan ke poin di atas dan tidak dihitung dalam peringkat di halaman ini.",
  "You set the start price. After that the price moves with buys and sells in the Sepex pool.": "Anda menentukan harga awal. Setelah itu harga bergerak sesuai pembelian dan penjualan di pool Sepex.",
- "in Lema Gift": "di Lema Gift",
- "Lema Gift returned": "Lema Gift dikembalikan",
+ "in Leema Gift": "di Leema Gift",
+ "Leema Gift returned": "Leema Gift dikembalikan",
  "Token gifts with a code": "Hadiah token dengan kode",
  "The page could not be loaded. Please try again later.": "Halaman tidak dapat dimuat. Coba lagi nanti.",
- "Lema Gift is not open yet. It starts soon.": "Lema Gift belum dibuka. Segera dimulai.",
- "Admin: turn it on in the admin panel under Lema Gift.": "Admin: aktifkan di panel admin pada bagian Lema Gift.",
+ "Leema Gift is not open yet. It starts soon.": "Leema Gift belum dibuka. Segera dimulai.",
+ "Admin: turn it on in the admin panel under Leema Gift.": "Admin: aktifkan di panel admin pada bagian Leema Gift.",
  "A gift is waiting for you. Open it.": "Ada hadiah menunggu Anda. Bukalah.",
  "Enter a gift code and the tokens go straight to your balance.": "Masukkan kode hadiah dan token langsung masuk ke saldo Anda.",
  "You already opened this gift:": "Anda sudah membuka hadiah ini:",
@@ -1244,7 +1244,7 @@
  "You have not made a gift yet.": "Anda belum membuat hadiah.",
  "{0} min left": "Sisa {0} menit",
  "{0} h {1} min left": "Sisa {0} jam {1} menit",
- "{0} for {1} people in Lema Gift on Sepex": "{0} untuk {1} orang di Lema Gift, Sepex",
+ "{0} for {1} people in Leema Gift on Sepex": "{0} untuk {1} orang di Leema Gift, Sepex",
  "For verified users only": "Hanya untuk pengguna terverifikasi",
  "Code:": "Kode:",
  "Equal": "Sama rata",
@@ -1309,5 +1309,6 @@
  "Counted from when you make it. It ends sooner if all shares are taken.": "Dihitung sejak dibuat. Berakhir lebih cepat jika semua bagian sudah diambil.",
  "Make a code and post it in your channel. You choose how long it stays open.": "Buat kode dan bagikan di channel Anda. Anda memilih berapa lama kode terbuka.",
  "This amount is locked from your balance now. What nobody takes in time comes back to you by itself.": "Jumlah ini langsung dikunci dari saldo Anda. Yang tidak diambil sampai waktunya habis kembali otomatis kepada Anda.",
- "Open for {0}, or until all shares are taken": "Durasi: {0}, atau sampai semua bagian diambil"
+ "Open for {0}, or until all shares are taken": "Durasi: {0}, atau sampai semua bagian diambil",
+ "Leema Gift": "Leema Gift"
 }

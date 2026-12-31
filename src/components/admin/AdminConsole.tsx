@@ -154,7 +154,7 @@ function Console() {
         ['markets', L('Tokens and markets', 'توکن‌ها و بازارها'), Repeat],
         ['staking', L('Staking', 'استیکینگ'), PiggyBank, stakingQueue],
         ['points', L('Points and tasks', 'پوینت و تسک'), Sparkles],
-        ['gifts', 'Lema Gift', Gift],
+        ['gifts', L('Leema Gift', 'لیما گیفت'), Gift],
         ['projects', L('Project API', 'API پروژه‌ها'), Plug],
         ['transfers', L('Internal transfers', 'انتقال داخلی'), ArrowLeftRight],
         ['swap', L('Swap and pools', 'سواپ و استخر'), Droplets],

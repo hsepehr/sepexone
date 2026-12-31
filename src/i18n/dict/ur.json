@@ -1226,12 +1226,12 @@
  "Community token, not verified by the DEX.": "کمیونٹی ٹوکن، DEX سے تصدیق شدہ نہیں۔",
  "These points come from futures trading and follow separate rules. They are not added to the points above and do not count in the ranking on this page.": "یہ پوائنٹس فیوچرز ٹریڈنگ سے آتے ہیں اور ان کے قواعد الگ ہیں۔ یہ اوپر کے پوائنٹس میں شامل نہیں ہوتے اور اس صفحے کی درجہ بندی میں شمار نہیں ہوتے۔",
  "You set the start price. After that the price moves with buys and sells in the Sepex pool.": "ابتدائی قیمت آپ مقرر کرتے ہیں۔ اس کے بعد قیمت Sepex پول میں خرید و فروخت کے ساتھ بدلتی ہے۔",
- "in Lema Gift": "Lema Gift میں",
- "Lema Gift returned": "Lema Gift واپس آیا",
+ "in Leema Gift": "لیما گفٹ میں",
+ "Leema Gift returned": "لیما گفٹ واپس آیا",
  "Token gifts with a code": "کوڈ کے ساتھ ٹوکن کے تحفے",
  "The page could not be loaded. Please try again later.": "صفحہ لوڈ نہیں ہو سکا۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔",
- "Lema Gift is not open yet. It starts soon.": "Lema Gift ابھی کھلا نہیں ہے۔ جلد شروع ہوگا۔",
- "Admin: turn it on in the admin panel under Lema Gift.": "ایڈمن: ایڈمن پینل میں Lema Gift کے حصے سے اسے آن کریں۔",
+ "Leema Gift is not open yet. It starts soon.": "لیما گفٹ ابھی کھلا نہیں ہے۔ جلد شروع ہوگا۔",
+ "Admin: turn it on in the admin panel under Leema Gift.": "ایڈمن: ایڈمن پینل میں لیما گفٹ کے حصے سے اسے آن کریں۔",
  "A gift is waiting for you. Open it.": "ایک تحفہ آپ کا انتظار کر رہا ہے۔ اسے کھولیں۔",
  "Enter a gift code and the tokens go straight to your balance.": "تحفے کا کوڈ درج کریں، ٹوکن فوراً آپ کے بیلنس میں آ جائیں گے۔",
  "You already opened this gift:": "آپ یہ تحفہ پہلے ہی کھول چکے ہیں:",
@@ -1244,7 +1244,7 @@
  "You have not made a gift yet.": "آپ نے ابھی کوئی تحفہ نہیں بنایا۔",
  "{0} min left": "{0} منٹ باقی",
  "{0} h {1} min left": "{0} گھنٹے {1} منٹ باقی",
- "{0} for {1} people in Lema Gift on Sepex": "Sepex پر Lema Gift میں {1} لوگوں کے لیے {0}",
+ "{0} for {1} people in Leema Gift on Sepex": "Sepex پر لیما گفٹ میں {1} لوگوں کے لیے {0}",
  "For verified users only": "صرف تصدیق شدہ صارفین کے لیے",
  "Code:": "کوڈ:",
  "Equal": "برابر",
@@ -1309,5 +1309,6 @@
  "Counted from when you make it. It ends sooner if all shares are taken.": "بنانے کے وقت سے گنا جاتا ہے۔ تمام حصے پہلے لے لیے جائیں تو اسی وقت ختم ہو جاتا ہے۔",
  "Make a code and post it in your channel. You choose how long it stays open.": "کوڈ بنائیں اور اپنے چینل میں لگائیں۔ یہ کتنی دیر کھلا رہے، آپ خود چنتے ہیں۔",
  "This amount is locked from your balance now. What nobody takes in time comes back to you by itself.": "یہ رقم ابھی آپ کے بیلنس سے لاک ہو جاتی ہے۔ جو وقت ختم ہونے تک نہ لی جائے وہ خود بخود آپ کو واپس مل جاتی ہے۔",
- "Open for {0}, or until all shares are taken": "مدت: {0}، یا جب تک تمام حصے نہ لے لیے جائیں"
+ "Open for {0}, or until all shares are taken": "مدت: {0}، یا جب تک تمام حصے نہ لے لیے جائیں",
+ "Leema Gift": "لیما گفٹ"
 }

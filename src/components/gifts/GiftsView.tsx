@@ -1,10 +1,10 @@
-/** Lema Gift page: open a gift with its code, make one, and follow your own. The rules are in server/gifts/gifts.ts. */
+/** Leema Gift page: open a gift with its code, make one, and follow your own. The rules are in server/gifts/gifts.ts. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Gift, PartyPopper } from 'lucide-react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../../firebase';
 import { tr } from '../../i18n';
-import { deviceId, forgetGiftCode, GIFT_NAME, savedGiftCode, type GiftToken } from '../../lib/gifts';
+import { deviceId, forgetGiftCode, giftName, savedGiftCode, type GiftToken } from '../../lib/gifts';
 import { formatUnits } from '../../lib/units';
 import type { NavSection } from '../../types/exchange';
 import { Notice, PrimaryButton } from '../portfolio/Sheet';
@@ -57,8 +57,8 @@ export function GiftsView({ onNavigate }: { onNavigate: (s: NavSection) => void 
       {failed && <Notice kind="error">{tr('صفحه بارگذاری نشد. کمی بعد دوباره امتحان کنید.', 'The page could not be loaded. Please try again later.')}</Notice>}
       {closed && (
         <Notice kind="warn">
-          {tr('Lema Gift هنوز باز نشده است. به‌زودی فعال می‌شود.', 'Lema Gift is not open yet. It starts soon.')}
-          {isAdmin && ` ${tr('ادمین: از پنل مدیریت، بخش Lema Gift آن را روشن کنید.', 'Admin: turn it on in the admin panel under Lema Gift.')}`}
+          {tr('لیما گیفت هنوز باز نشده است. به‌زودی فعال می‌شود.', 'Leema Gift is not open yet. It starts soon.')}
+          {isAdmin && ` ${tr('ادمین: از پنل مدیریت، بخش لیما گیفت آن را روشن کنید.', 'Admin: turn it on in the admin panel under Leema Gift.')}`}
         </Notice>
       )}
       <OpenGift
@@ -126,7 +126,7 @@ function OpenGift({ signedIn, onSignIn, onVerify, onWallet, onOpened }: { signed
             <Gift className="h-6 w-6" />
           </span>
           <div>
-            <h1 className="text-xl font-bold text-white"><bdi>{GIFT_NAME}</bdi></h1>
+            <h1 className="text-xl font-bold text-white"><bdi>{giftName()}</bdi></h1>
             <p className="text-sm text-slate-400">
               {linked && !got ? tr('یک تحفه برای شما رسیده است. آن را باز کنید.', 'A gift is waiting for you. Open it.') : tr('کد تحفه را وارد کنید؛ توکن فوراً به موجودی شما می‌آید.', 'Enter a gift code and the tokens go straight to your balance.')}
             </p>

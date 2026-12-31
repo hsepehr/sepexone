@@ -1,4 +1,4 @@
-/** The form that makes a Lema Gift. The amount is locked once the sender confirms with the PIN. */
+/** The form that makes a Leema Gift. The amount is locked once the sender confirms with the PIN. */
 import React, { useMemo, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { tr } from '../../i18n';

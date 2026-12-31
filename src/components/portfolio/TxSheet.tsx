@@ -3,7 +3,7 @@ import { Check, Copy, ExternalLink } from 'lucide-react';
 import { authedGet } from '../../firebase';
 import { dateLocale, tr } from '../../i18n';
 import { explorerTx } from '../../lib/explorer';
-import { GIFT_NAME } from '../../lib/gifts';
+import { giftName } from '../../lib/gifts';
 import { formatUnits } from '../../lib/units';
 import { shortAddr } from './assetMeta';
 import { Notice, Sheet } from './Sheet';
@@ -54,7 +54,7 @@ export function txTitle(t: UserTx): string {
     return: [tr('ارسال به پروژه', 'Sent to a project'), tr('دریافت از کاربر', 'Received from a user')],
     trade: [tr('فروش اسپات', 'Spot sale'), tr('خرید اسپات', 'Spot purchase')],
     p2p: [tr('فروش P2P', 'P2P sale'), tr('خرید P2P', 'P2P purchase')],
-    gift: [GIFT_NAME, GIFT_NAME],
+    gift: [giftName(), giftName()],
   };
   return names[t.kind][t.direction === 'out' ? 0 : 1];
 }

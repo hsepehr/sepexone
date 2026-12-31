@@ -89,7 +89,7 @@ const GiftItem: React.FC<{ g: MyGift; bot: string | null; now: number }> = ({ g,
   const link = bot ? telegramGiftLink(bot, g.code) : giftLink(g.code);
   const text = [
     `🎁 ${g.title}`,
-    tr('{0} برای {1} نفر در Lema Gift، صرافی Sepex', '{0} for {1} people in Lema Gift on Sepex', show(g.total), g.people),
+    tr('{0} برای {1} نفر در لیما گیفت، صرافی Sepex', '{0} for {1} people in Leema Gift on Sepex', show(g.total), g.people),
     g.kycOnly ? tr('فقط برای کاربران تأییدشده', 'For verified users only') : '',
     tr('مدت: {0}، یا تا وقتی همهٔ سهم‌ها گرفته شود', 'Open for {0}, or until all shares are taken', hoursText(Math.round((Date.parse(g.expiresAt) - Date.parse(g.createdAt)) / 3_600_000))),
     `${tr('کد:', 'Code:')} ${showCode(g.code)}`,

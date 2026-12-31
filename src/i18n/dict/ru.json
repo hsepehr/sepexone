@@ -1226,12 +1226,12 @@
  "Community token, not verified by the DEX.": "Токен сообщества, не проверен DEX.",
  "These points come from futures trading and follow separate rules. They are not added to the points above and do not count in the ranking on this page.": "Эти баллы начисляются за торговлю фьючерсами по отдельным правилам. Они не добавляются к баллам выше и не учитываются в рейтинге на этой странице.",
  "You set the start price. After that the price moves with buys and sells in the Sepex pool.": "Начальную цену задаёте вы. Затем цена меняется с покупками и продажами в пуле Sepex.",
- "in Lema Gift": "в Lema Gift",
- "Lema Gift returned": "Возврат Lema Gift",
+ "in Leema Gift": "в Leema Gift",
+ "Leema Gift returned": "Возврат Leema Gift",
  "Token gifts with a code": "Подарки в токенах по коду",
  "The page could not be loaded. Please try again later.": "Не удалось загрузить страницу. Попробуйте позже.",
- "Lema Gift is not open yet. It starts soon.": "Lema Gift ещё не открыт. Скоро запуск.",
- "Admin: turn it on in the admin panel under Lema Gift.": "Администратор: включите его в панели управления, раздел Lema Gift.",
+ "Leema Gift is not open yet. It starts soon.": "Leema Gift ещё не открыт. Скоро запуск.",
+ "Admin: turn it on in the admin panel under Leema Gift.": "Администратор: включите его в панели управления, раздел Leema Gift.",
  "A gift is waiting for you. Open it.": "Вас ждёт подарок. Откройте его.",
  "Enter a gift code and the tokens go straight to your balance.": "Введите код подарка, и токены сразу поступят на ваш баланс.",
  "You already opened this gift:": "Вы уже открыли этот подарок:",
@@ -1244,7 +1244,7 @@
  "You have not made a gift yet.": "Вы ещё не создавали подарков.",
  "{0} min left": "Осталось {0} мин",
  "{0} h {1} min left": "Осталось {0} ч {1} мин",
- "{0} for {1} people in Lema Gift on Sepex": "{0} на {1} чел. в Lema Gift на Sepex",
+ "{0} for {1} people in Leema Gift on Sepex": "{0} на {1} чел. в Leema Gift на Sepex",
  "For verified users only": "Только для подтверждённых пользователей",
  "Code:": "Код:",
  "Equal": "Поровну",
@@ -1309,5 +1309,6 @@
  "Counted from when you make it. It ends sooner if all shares are taken.": "Отсчёт с момента создания. Закончится раньше, если разберут все доли.",
  "Make a code and post it in your channel. You choose how long it stays open.": "Создайте код и опубликуйте его в своём канале. Вы сами выбираете, сколько он открыт.",
  "This amount is locked from your balance now. What nobody takes in time comes back to you by itself.": "Эта сумма сейчас блокируется на вашем балансе. То, что не успеют забрать, вернётся вам автоматически.",
- "Open for {0}, or until all shares are taken": "Срок: {0} или пока не разберут все доли"
+ "Open for {0}, or until all shares are taken": "Срок: {0} или пока не разберут все доли",
+ "Leema Gift": "Leema Gift"
 }

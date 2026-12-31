@@ -80,7 +80,7 @@ export interface TransferRow {
   createdAt: string;
 }
 
-/** Lema Gift: a share received, a gift sent, or what came back of it. */
+/** Leema Gift: a share received, a gift sent, or what came back of it. */
 export interface GiftMove {
   id: string;
   what: 'received' | 'sent' | 'returned';
@@ -183,7 +183,7 @@ export function useExchangeFunds() {
     return m;
   }, [balances]);
 
-  /** Part of `locked` that is in open Lema Gifts. */
+  /** Part of `locked` that is in open Leema Gifts. */
   const giftLocked = useMemo(() => {
     const m: Record<string, bigint> = {};
     for (const b of balances) if (b.kind === 'locked' && b.sub.startsWith('gift:')) m[b.asset] = (m[b.asset] || 0n) + BigInt(b.balance);
