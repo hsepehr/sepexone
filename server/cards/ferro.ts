@@ -66,7 +66,8 @@ export const ferro: Ferro = {
   async create({ cents, cardRef, asset, callbackUrl }) {
     const d = await call('/card/create', {
       method: 'POST',
-      body: JSON.stringify({ disposable: false, amount_usd: cents, ...(cardRef ? { card_reference: cardRef } : {}), callback_url: callbackUrl, deposit: { method: 'blockchain', asset } }),
+      // a top-up names the card and nothing about its kind, as in Ferro's docs
+      body: JSON.stringify({ ...(cardRef ? { card_reference: cardRef } : { disposable: false }), amount_usd: cents, callback_url: callbackUrl, deposit: { method: 'blockchain', asset } }),
     });
     const dep = obj(d.deposit);
     const out = { reference: str(d.reference), address: str(dep.wallet_address), asset: str(dep.asset), cents: num(dep.amount) ?? 0, note: str(dep.note).slice(0, 300) };

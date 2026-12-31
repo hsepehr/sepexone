@@ -15,7 +15,7 @@ import { runMigrations } from '../ledger/migrate.ts';
 import { withPin } from '../security/testPin.ts';
 import { ensureAccountNo } from '../transfers/transfers.ts';
 import { adminCards, cardDetails, checkCardOrder, createCardOrder, handleFerroEvent, loadCardSettings, moveCards, myCards, rejectCardOrder, saveCardSettings, submitCardOrder, syncCard } from './cards.ts';
-import { CardError, isFromFerro, type Ferro, type FerroCard } from './ferro.ts';
+import { CardError, ferro, isFromFerro, type Ferro, type FerroCard } from './ferro.ts';
 import { registerCardRoutes } from './routes.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -306,6 +306,25 @@ describe('refusals and spending', () => {
     await assert.rejects(order('ali', 'issue', '10'), status(403, /not available/));
     assert.equal((await myCards('ali', pool)).cards.length, 1);
     await pool.query('UPDATE card_settings SET enabled = true');
+  });
+});
+
+describe('requests to Ferro', () => {
+  test('a new card says it is reusable; a top-up only names its card', async () => {
+    const real = globalThis.fetch;
+    const sent: unknown[] = [];
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return Response.json({ success: true, data: { reference: 'r', deposit: { wallet_address: '0x1', amount: 306, asset: 'bsc:usdt' } } });
+    }) as typeof fetch;
+    try {
+      await ferro.create({ cents: 300, cardRef: null, asset: 'bsc:usdt', callbackUrl: 'https://x' });
+      await ferro.create({ cents: 300, cardRef: 'card-A', asset: 'bsc:usdt', callbackUrl: 'https://x' });
+    } finally {
+      globalThis.fetch = real;
+    }
+    const rest = { amount_usd: 300, callback_url: 'https://x', deposit: { method: 'blockchain', asset: 'bsc:usdt' } };
+    assert.deepEqual(sent, [{ disposable: false, ...rest }, { card_reference: 'card-A', ...rest }]);
   });
 });
 
