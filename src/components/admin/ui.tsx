@@ -7,7 +7,7 @@ import { Btn, cx, Num, useL } from '../../p2p/ui';
 
 export type Section =
   | 'overview' | 'treasury' | 'transactions' | 'withdrawals' | 'kyc' | 'listings' | 'users' | 'messages'
-  | 'wallets' | 'markets' | 'staking' | 'projects' | 'transfers' | 'swap' | 'cards' | 'points' | 'gifts';
+  | 'wallets' | 'markets' | 'staking' | 'projects' | 'transfers' | 'swap' | 'cards' | 'points' | 'gifts' | 'charity';
 
 export interface Party {
   uid: string;
@@ -146,6 +146,7 @@ export function systemName(id: string, L: (en: string, fa: string) => string): s
     fees: L('Fees earned', 'کارمزدهای صرافی'),
     staking_rewards_pool: L('Staking rewards pool', 'صندوق سود استیکینگ'),
     staking_reserved: L('Staking rewards set aside', 'سود رزروشده استیکینگ'),
+    charity: L('Charity funds', 'صندوق‌های خیریه'),
     market_maker: L('Market maker bot', 'ربات بازارساز'),
     deposits: L('Deposits from the blockchain', 'واریز از بلاکچین'),
     withdrawals: L('Withdrawals to the blockchain', 'برداشت به بلاکچین'),

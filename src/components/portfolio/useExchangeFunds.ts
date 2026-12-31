@@ -92,6 +92,18 @@ export interface GiftMove {
   at: string;
 }
 
+/** Charity: a donation, or a payout and what came back of it when this account does the buying. */
+export interface CharityMove {
+  id: string;
+  what: 'given' | 'payout' | 'return';
+  asset: string;
+  decimals: number;
+  amount: string;
+  titleFa: string;
+  titleEn: string;
+  at: string;
+}
+
 /** Everything the exchange account needs: balances, deposit/withdraw config, transfers, history. */
 export function useExchangeFunds() {
   const { user } = useAuthBridge();
@@ -111,6 +123,7 @@ export function useExchangeFunds() {
   const [transferUnavailable, setTransferUnavailable] = useState('');
   const [transfers, setTransfers] = useState<TransferRow[]>([]);
   const [gifts, setGifts] = useState<GiftMove[]>([]);
+  const [charity, setCharity] = useState<CharityMove[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
@@ -122,7 +135,7 @@ export function useExchangeFunds() {
       authedGet<{ wallets: LinkedWallet[] }>('/api/wallet/links'),
       authedGet<{ withdrawals: Withdrawal[] }>('/api/withdrawals'),
       authedGet<TransferMe>('/api/transfers/me'),
-      authedGet<{ transfers: TransferRow[]; gifts?: GiftMove[] }>('/api/transfers'),
+      authedGet<{ transfers: TransferRow[]; gifts?: GiftMove[]; charity?: CharityMove[] }>('/api/transfers'),
       authedGet<BscInfo>('/api/bsc/info'),
     ]).catch(() => [] as never);
     if (!dep) return;
@@ -145,6 +158,7 @@ export function useExchangeFunds() {
     if (trs.ok) {
       setTransfers(trs.data.transfers || []);
       setGifts(trs.data.gifts || []);
+      setCharity(trs.data.charity || []);
     }
     if (bsc?.ok) setBscInfo(bsc.data);
     setLoaded(true);
@@ -217,6 +231,7 @@ export function useExchangeFunds() {
     transferUnavailable,
     transfers,
     gifts,
+    charity,
     decimalsOf,
   };
 }

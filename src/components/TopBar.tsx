@@ -13,7 +13,7 @@ import {
   ChevronDown,
   Target,
   Sprout,
-  Pickaxe,
+  HandHeart,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -97,7 +97,7 @@ export const HEADER_MENU_SLOT_ID = 'sepex-header-menu-slot';
 type MenuGroup = 'trade' | 'earn';
 interface MenuItem {
   /** a page of the exchange, or a coming-soon entry */
-  id: NavSection | 'predict' | 'mining';
+  id: NavSection | 'predict';
   label: string;
   hint: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -169,7 +169,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
         { id: 'staking', label: labels.nav.staking, hint: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), icon: Coins },
         { id: 'points', label: L('پوینت', 'Points'), hint: L('پوینت معامله و تسک‌ها', 'Points for trades and tasks'), icon: Sparkles },
         { id: 'gifts', label: giftName(), hint: L('تحفهٔ توکن با کد', 'Token gifts with a code'), icon: Gift },
-        { id: 'mining', label: L('ماینینگ', 'Mining'), hint: L('ماینینگ روزانه', 'Daily mining'), icon: Pickaxe, soon: true },
+        { id: 'charity', label: L('خیریه', 'Charity'), hint: L('کمک به نیازمندان، شفاف', 'Help people in need, openly'), icon: HandHeart },
       ],
     },
   };

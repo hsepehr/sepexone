@@ -18,6 +18,7 @@ import {
   type UserDirectory,
 } from './transfers.ts';
 import { confirmable } from '../security/routes.ts';
+import { charityHistory } from '../charity/charity.ts';
 import { giftHistory } from '../gifts/gifts.ts';
 import { listUserReturns } from '../partners/returns.ts';
 import { confirmPayout, listPayoutBatches, listPayoutSenders, payoutInfo, previewPayout, setPayoutSender } from './payouts.ts';
@@ -149,14 +150,14 @@ export function registerTransferRoutes(app: Express, deps: SecureRouteDeps): voi
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
       const limitRows = Number(req.query.limit) || 50;
-      const [transfers, returns, gifts] = await Promise.all([listTransfers(user.uid, limitRows, getPool(), dir), listUserReturns(user.uid, 50), giftHistory(user.uid)]);
+      const [transfers, returns, gifts, charity] = await Promise.all([listTransfers(user.uid, limitRows, getPool(), dir), listUserReturns(user.uid, 50), giftHistory(user.uid), charityHistory(user.uid)]);
       const sentBack = returns
         .filter((r) => r.status !== 'refunded')
         .map((r) => ({
           id: r.id, direction: 'out' as const, asset: r.asset, decimals: r.decimals, amount: r.amount, counterparty: { label: r.project, accountNo: '' },
           via: 'telegram' as const, note: null, status: r.status === 'pending' ? ('pending' as const) : ('completed' as const), createdAt: r.createdAt,
         }));
-      res.json({ transfers: [...transfers, ...sentBack].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, limitRows), gifts });
+      res.json({ transfers: [...transfers, ...sentBack].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, limitRows), gifts, charity });
     } catch (err) {
       fail(res, err, 'Could not load transfers');
     }
