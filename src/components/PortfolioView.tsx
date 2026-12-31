@@ -27,7 +27,7 @@ import { TokenIcon } from './swap/TokenIcon';
 import { chainLogo, guessLogo } from './swap/tokens';
 import { fmtUsd, shortAddr, useAssetMeta } from './portfolio/assetMeta';
 import { useEvmPrices } from './portfolio/usdPrices';
-import { useExchangeFunds } from './portfolio/useExchangeFunds';
+import { useExchangeFunds, type AccountMove } from './portfolio/useExchangeFunds';
 import { useTonVerify } from './portfolio/useTonVerify';
 import { Segmented } from './portfolio/Sheet';
 import { useVirtualCards, VirtualCardsSheet } from './cards/VirtualCards';
@@ -36,6 +36,7 @@ import { WalletCard, WalletCardHeader } from './portfolio/WalletCard';
 import { DepositSheet } from './portfolio/DepositSheet';
 import { WithdrawSheet } from './portfolio/WithdrawSheet';
 import { useEvmVerify } from './portfolio/useEvmVerify';
+import { usePendingDeposits } from './portfolio/usePendingDeposits';
 import { TransferSheet } from './portfolio/TransferSheet';
 import { TxSearch } from './portfolio/TxSearch';
 import { TxSheet, type OpenTx, type StatusOf } from './portfolio/TxSheet';
@@ -56,6 +57,7 @@ const STATUS: Record<string, { fa: string; en: string; tone: 'ok' | 'wait' | 'ba
   approved: { fa: 'در صف پرداخت', en: 'Queued', tone: 'wait' },
   signing: { fa: 'در حال ارسال', en: 'Sending', tone: 'wait' },
   completed: { fa: 'انجام شد', en: 'Completed', tone: 'ok' },
+  confirming: { fa: 'در انتظار تأیید شبکه', en: 'Waiting for the network', tone: 'wait' },
   confirmed: { fa: 'انجام شد', en: 'Confirmed', tone: 'ok' },
   pending: { fa: 'در انتظار', en: 'Pending', tone: 'wait' },
   failed: { fa: 'ناموفق', en: 'Failed', tone: 'bad' },
@@ -89,6 +91,26 @@ const TX_LABEL: Record<string, { fa: string; en: string }> = {
   STAKE: { fa: 'استیک', en: 'Stake' },
   UNSTAKE: { fa: 'آن‌استیک', en: 'Unstake' },
 };
+
+/** What the ledger calls a move -> what the user calls it. */
+const MOVE_LABEL: Record<AccountMove['what'], { fa: string; en: string }> = {
+  deposit: { fa: 'واریز', en: 'Deposit' },
+  buy: { fa: 'خرید اسپات', en: 'Spot purchase' },
+  sell: { fa: 'فروش اسپات', en: 'Spot sale' },
+  p2p_buy: { fa: 'خرید P2P', en: 'P2P purchase' },
+  p2p_sell: { fa: 'فروش P2P', en: 'P2P sale' },
+  card_issue: { fa: 'کارت مجازی جدید', en: 'New virtual card' },
+  card_topup: { fa: 'شارژ کارت', en: 'Card top-up' },
+  project_hold: { fa: 'ارسال از پروژه', en: 'Sent from a project' },
+  stake: { fa: 'استیک', en: 'Stake' },
+  unstake: { fa: 'آن‌استیک', en: 'Unstake' },
+  staking_reward: { fa: 'پاداش استیکینگ', en: 'Staking reward' },
+  fee: { fa: 'کارمزد لیست شدن', en: 'Listing fee' },
+  project_liquidity: { fa: 'نقدینگی پروژه', en: 'Project liquidity' },
+  admin_adjustment: { fa: 'اصلاح موجودی', en: 'Balance correction' },
+};
+/** Those with a page of their own on the server (steps, balance after). */
+const MOVE_KIND: Partial<Record<AccountMove['what'], 'deposit' | 'p2p' | 'project'>> = { deposit: 'deposit', p2p_buy: 'p2p', p2p_sell: 'p2p', project_hold: 'project' };
 
 function toNum(s: string | number | undefined | null): number {
   if (s === undefined || s === null) return 0;
@@ -169,6 +191,7 @@ export function PortfolioView() {
   const cards = useVirtualCards(funds);
   const ton = useTonVerify(funds.wallets, funds.load);
   const evm = useEvmVerify(funds.wallets, funds.load);
+  const pending = usePendingDeposits(user?.uid, funds);
 
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [withdrawAsset, setWithdrawAsset] = useState<string | undefined>();
@@ -203,7 +226,13 @@ export function PortfolioView() {
     setWithdrawAsset(asset);
     setSheet(k);
   };
-  const closeSheet = useCallback(() => setSheet(null), []);
+  const { setVerifyMsg: setTonMsg } = ton;
+  const { setVerifyMsg: setEvmMsg } = evm;
+  const closeSheet = useCallback(() => {
+    setSheet(null);
+    setTonMsg(null);
+    setEvmMsg(null);
+  }, [setTonMsg, setEvmMsg]);
 
   const refreshAll = () => {
     void refreshBalances();
@@ -338,7 +367,7 @@ export function PortfolioView() {
   const walletsUsd = sum(tonRows) + sum(evmRows) + sum(futuresRows);
   const totalUsd = exchangeUsd + walletsUsd;
 
-  /* ---------- Activity: withdrawals, internal transfers, on-chain actions ---------- */
+  /* ---------- Activity: everything that moved money, newest first ---------- */
   const cancelWithdrawal = useCallback(
     async (id: string) => {
       setCancelError('');
@@ -351,6 +380,43 @@ export function PortfolioView() {
 
   const activity: ActivityItem[] = useMemo(() => {
     const items: ActivityItem[] = [];
+    for (const p of pending.items) {
+      const amount = `${formatUnits(p.amount, funds.decimalsOf(p.asset), 6)} ${p.asset}`;
+      items.push({
+        key: `pending-${p.id}`,
+        icon: 'in',
+        title: L('واریز', 'Deposit'),
+        sub: p.network,
+        amount: `+${amount}`,
+        positive: true,
+        status: 'confirming',
+        when: new Date(p.at),
+        href: p.hash ? explorerTx(p.network, p.hash) : undefined,
+        open: { title: L('واریز', 'Deposit'), amount: `+${amount}`, status: 'confirming', network: p.network, hash: p.hash || '', href: p.hash ? explorerTx(p.network, p.hash) : undefined, when: new Date(p.at) },
+      });
+    }
+    for (const m of funds.activity) {
+      const title = trPair(MOVE_LABEL[m.what] ?? { fa: m.what, en: m.what });
+      const plus = m.direction === 'in';
+      const amount = `${plus ? '+' : '-'}${formatUnits(m.amount, m.decimals, 6)} ${m.asset}`;
+      const quote = m.quote && `${formatUnits(m.quote.amount, m.quote.decimals, 6)} ${m.quote.asset}`;
+      const kind = MOVE_KIND[m.what];
+      const chain = m.chain ?? '';
+      items.push({
+        key: `move-${m.what}-${m.id}-${m.asset}`,
+        icon: m.quote ? 'swap' : plus ? 'in' : 'out',
+        title,
+        sub: quote ? (plus ? L('پرداخت {0}', 'Paid {0}', quote) : L('دریافت {0}', 'Received {0}', quote)) : chain,
+        amount,
+        positive: plus,
+        status: m.status,
+        when: toDate(m.at),
+        href: m.hash ? explorerTx(m.chain, m.hash) : undefined,
+        open: kind
+          ? { id: m.id, kind }
+          : { title, amount, paid: plus && quote ? quote : undefined, received: !plus && quote ? quote : undefined, status: m.status, network: 'Sepex', hash: '', when: toDate(m.at) },
+      });
+    }
     for (const w of funds.withdrawals) {
       items.push({
         key: `wd-${w.id}`,
@@ -442,7 +508,7 @@ export function PortfolioView() {
     }
     return items.sort((a, b) => (b.when?.getTime() || 0) - (a.when?.getTime() || 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [funds.withdrawals, funds.transfers, funds.gifts, funds.charity, funds.decimalsOf, txHistory, language, cancelWithdrawal]);
+  }, [pending.items, funds.activity, funds.withdrawals, funds.transfers, funds.gifts, funds.charity, funds.decimalsOf, txHistory, language, cancelWithdrawal]);
 
   const shownActivity = showAllActivity ? activity : activity.slice(0, 6);
 
@@ -819,7 +885,7 @@ export function PortfolioView() {
                 <EmptyState
                   icon={<Repeat className="w-6 h-6" />}
                   title={L('هنوز فعالیتی نیست', 'No activity yet')}
-                  body={L('واریزها، برداشت‌ها، انتقال‌ها و سواپ‌های شما اینجا نمایش داده می‌شوند.', 'Your deposits, withdrawals, transfers and swaps show up here.')}
+                  body={L('واریزها، برداشت‌ها، معامله‌ها، انتقال‌ها و سواپ‌های شما اینجا نمایش داده می‌شوند.', 'Your deposits, withdrawals, trades, transfers and swaps show up here.')}
                 />
               ) : (
                 <div className="-mx-2 mt-1 space-y-0.5">
@@ -868,8 +934,8 @@ export function PortfolioView() {
                             <div
                               dir="ltr"
                               className={`shrink-0 text-xs min-[360px]:text-sm font-semibold font-mono-num ${
-                                // a cancelled or failed one never left
-                                a.positive ? 'text-emerald-400' : a.icon !== 'out' ? 'text-white' : st?.tone === 'bad' ? 'text-slate-400' : 'text-rose-400'
+                                // a cancelled or failed one never moved the balance
+                                st?.tone === 'bad' ? 'text-slate-400' : a.positive ? 'text-emerald-400' : a.icon !== 'out' ? 'text-white' : 'text-rose-400'
                               }`}
                             >
                               {mask(a.amount)}
@@ -877,7 +943,7 @@ export function PortfolioView() {
                           </div>
                           <div className={`text-xs text-slate-500 ${a.name ? 'break-words' : 'truncate'}`}>
                             {a.when ? a.when.toLocaleDateString(dateLocale('fa-IR', 'en-US'), { month: 'short', day: 'numeric' }) : ''}
-                            {a.when ? ' · ' : ''}
+                            {a.when && (a.sub || a.name) ? ' · ' : ''}
                             <bdi>{a.sub}</bdi> {a.name && <bdi className="text-slate-300">{a.name}</bdi>}
                           </div>
                           {a.note && <div className="truncate text-xs text-slate-500"><bdi>{a.note}</bdi></div>}
@@ -911,8 +977,8 @@ export function PortfolioView() {
 
       {user && (
         <>
-          <DepositSheet open={sheet === 'deposit'} onClose={closeSheet} funds={funds} ton={ton} evm={evm} />
-          <WithdrawSheet open={sheet === 'withdraw'} onClose={closeSheet} funds={funds} initialAsset={withdrawAsset} />
+          <DepositSheet open={sheet === 'deposit'} onClose={closeSheet} funds={funds} ton={ton} evm={evm} pending={pending} />
+          <WithdrawSheet open={sheet === 'withdraw'} onClose={closeSheet} funds={funds} ton={ton} evm={evm} initialAsset={withdrawAsset} />
           {openTx && <TxSheet open={openTx} statusOf={statusOf} onClose={() => setOpenTx(null)} />}
           {sheet === 'card' && <VirtualCardsSheet cards={cards} funds={funds} hidden={hidden} onClose={closeSheet} />}
           <TransferSheet open={sheet === 'transfer'} onClose={closeSheet} funds={funds} />

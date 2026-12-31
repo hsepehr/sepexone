@@ -73,6 +73,20 @@ export async function loadAssets(pool: pg.Pool | pg.PoolClient): Promise<AssetRo
   return r.rows;
 }
 
+/** Balances of `owner` in the tokens open for deposit, by ledger code, in smallest units. */
+export async function tonWalletBalances(
+  client: Pick<TonClient, 'getTonBalance' | 'getJettonBalances'>,
+  assets: AssetRow[],
+  owner: Address,
+): Promise<Record<string, string>> {
+  const [ton, jettons] = await Promise.all([client.getTonBalance(owner), client.getJettonBalances(owner)]);
+  return Object.fromEntries(
+    assets
+      .filter((a) => a.deposits_enabled)
+      .map((a) => [a.code, (isNativeTon(a) ? ton : (jettons.get(Address.parse(a.contract_address!).toRawString()) ?? 0n)).toString()]),
+  );
+}
+
 export interface DetectedDeposit {
   txHash: string;
   lt: bigint;

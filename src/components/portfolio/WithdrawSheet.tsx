@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpFromLine, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpFromLine, PenLine, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { securePost } from '../security/SecondFactor';
 import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { Notice, PrimaryButton, Sheet } from './Sheet';
@@ -7,21 +7,31 @@ import { NetworkPicker } from './NetworkPicker';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
 import { fmtUsd, shortAddr, useAssetMeta } from './assetMeta';
 import type { ExchangeFunds, Withdrawal } from './useExchangeFunds';
+import type { TonVerify } from './useTonVerify';
+import type { EvmVerify } from './useEvmVerify';
+import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { dateLocale, tr } from '../../i18n';
+
+const sameAddress = (network: 'TON' | 'BSC', a: string, b: string) => (network === 'BSC' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 export function WithdrawSheet({
   open,
   onClose,
   funds,
+  ton,
+  evm,
   initialAsset,
 }: {
   open: boolean;
   onClose: () => void;
   funds: ExchangeFunds;
+  ton: TonVerify;
+  evm: EvmVerify;
   initialAsset?: string;
 }) {
   const L = tr;
   const meta = useAssetMeta();
+  const { evmAddress, tonAddress } = useAuthBridge();
   const when = (iso: string) => new Date(iso).toLocaleString(dateLocale('fa-IR', 'en-GB'), { weekday: 'long', hour: '2-digit', minute: '2-digit' });
   const errorText = (m: string) => {
     if (!/need identity verification/.test(m)) return m;
@@ -43,26 +53,39 @@ export function WithdrawSheet({
   const wallets = useMemo(() => allWallets.filter((w) => (w.chain || 'TON') === network), [allWallets, network]);
   const [asset, setAsset] = useState('GRAM');
   const [amount, setAmount] = useState('');
+  /** The user's own wallets on this network: those proven by signature, then the one that is only connected. */
+  const own = useMemo(() => {
+    const connected = network === 'BSC' ? evmAddress : tonAddress;
+    const list = wallets.map((w) => ({ address: w.address, verified: true }));
+    if (connected && !list.some((w) => sameAddress(network, w.address, connected))) list.push({ address: connected, verified: false });
+    return list;
+  }, [wallets, network, evmAddress, tonAddress]);
   const [address, setAddress] = useState('');
+  /** the user is writing a destination of their own, so nothing fills the field for them */
+  const [custom, setCustom] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     if (open && initialAsset && wdAssets.some((a) => a.code === initialAsset)) setAsset(initialAsset);
-    if (!open) setMsg(null);
+    if (!open) {
+      setMsg(null);
+      setCustom(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialAsset]);
   useEffect(() => {
-    setAddress(wallets[0]?.address || '');
+    setCustom(false);
     setMsg(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [network]);
   useEffect(() => {
     if (wdAssets.length && !wdAssets.some((a) => a.code === asset)) setAsset(wdAssets[0].code);
   }, [wdAssets, asset]);
   useEffect(() => {
-    if (!address && wallets[0]) setAddress(wallets[0].address);
-  }, [wallets, address]);
+    if (custom) return;
+    // a wallet they picked stays picked when the list loads again
+    setAddress((now) => (own.find((w) => sameAddress(network, w.address, now)) ?? own[0])?.address || '');
+  }, [own, custom, network]);
 
   const info = wdAssets.find((a) => a.code === asset);
   const dec = info?.decimals ?? 9;
@@ -71,13 +94,18 @@ export function WithdrawSheet({
   const fee = BigInt(info?.fee || '0');
   const net = units !== null && units > fee ? units - fee : 0n;
   const linked = useMemo(
-    () => wallets.find((w) => (network === 'BSC' ? w.address.toLowerCase() === address.trim().toLowerCase() : w.address === address.trim())),
+    () => wallets.find((w) => sameAddress(network, w.address, address.trim())),
     [wallets, address, network]
   );
   /** a wallet linked less than 24 hours ago: payouts to it wait until this time */
   const waitUntil = linked?.readyAt && new Date(linked.readyAt).getTime() > Date.now() ? when(linked.readyAt) : '';
   const tooLow = units !== null && units > 0n && info?.min && units < BigInt(info.min);
   const tooHigh = units !== null && units > bal;
+  /** nothing would arrive: the network fee takes all of it (the server refuses this too) */
+  const feeEatsAll = units !== null && units > 0n && units <= fee;
+  /** their connected wallet, not proven yet: one signature makes later payouts to it instant */
+  const proof = network === 'BSC' ? evm : ton;
+  const provable = !linked && !!address.trim() && own.some((w) => !w.verified && w.address === address.trim());
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,6 +142,8 @@ export function WithdrawSheet({
     }
   };
 
+  const addressBox = useRef<HTMLInputElement>(null);
+  const chip = (on: boolean) => (on ? 'border-emerald-500/60 bg-emerald-500/10 text-white' : 'border-slate-800 text-slate-300 hover:border-slate-600');
   const usd = units ? meta.price(asset) * Number(formatUnits(units, dec).replace(/,/g, '')) : 0;
 
   return (
@@ -179,33 +209,48 @@ export function WithdrawSheet({
                 : L('آدرس مقصد (TON)', 'Destination (TON)')}
             </div>
             <input
+              ref={addressBox}
               value={address}
-              onChange={(e) => setAddress(e.target.value)}
+              onChange={(e) => {
+                setCustom(true);
+                setAddress(e.target.value);
+              }}
               required
               dir="ltr"
               placeholder={network === 'BSC' ? '0x…' : 'UQ… / EQ…'}
               className="w-full bg-transparent text-sm text-white placeholder:text-slate-600 focus:outline-none font-mono-num"
             />
-            {wallets.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {wallets.map((w) => (
-                  <button
-                    key={w.raw}
-                    type="button"
-                    onClick={() => setAddress(w.address)}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono-num border cursor-pointer ${
-                      address === w.address
-                        ? 'border-emerald-500/60 bg-emerald-500/10 text-white'
-                        : 'border-slate-800 text-slate-300 hover:border-slate-600'
-                    }`}
-                    dir="ltr"
-                  >
-                    <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                    {shortAddr(w.address)}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="flex flex-wrap gap-1.5">
+              {own.map((w) => (
+                <button
+                  key={w.address}
+                  type="button"
+                  onClick={() => {
+                    setCustom(false);
+                    setAddress(w.address);
+                  }}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono-num border cursor-pointer ${chip(!custom && address === w.address)}`}
+                  dir="ltr"
+                >
+                  {w.verified ? <ShieldCheck className="w-3 h-3 text-emerald-400" /> : <ShieldAlert className="w-3 h-3 text-amber-300" />}
+                  {shortAddr(w.address)}
+                </button>
+              ))}
+              {own.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustom(true);
+                    setAddress('');
+                    addressBox.current?.focus();
+                  }}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs border cursor-pointer ${chip(custom)}`}
+                >
+                  <PenLine className="w-3 h-3" />
+                  {L('آدرس دیگر', 'Another address')}
+                </button>
+              )}
+            </div>
           </div>
 
           <DetailRows
@@ -241,6 +286,21 @@ export function WithdrawSheet({
             ]}
           />
 
+          {provable && (
+            <Notice kind="warn">
+              {L('این کیف پول شما وصل است ولی با امضا تأیید نشده، پس هر برداشت به آن ۲۴ ساعت صبر می‌کند. یک بار تأیید کنید (رایگان)؛ ۲۴ ساعت بعد از تأیید، برداشت‌ها به آن دیگر این انتظار را ندارند.', 'This wallet of yours is connected but not verified by signature, so every withdrawal to it waits 24 hours. Verify it once (free); 24 hours after that, withdrawals to it no longer have this wait.')}{' '}
+              <button type="button" onClick={() => void proof.verifyWallet()} className="font-semibold text-sky-300 hover:text-sky-200 underline cursor-pointer">
+                {L('تأیید کیف پول', 'Verify wallet')}
+              </button>
+            </Notice>
+          )}
+          {proof.verifyMsg && <Notice kind={proof.verifyMsg.kind}>{proof.verifyMsg.text}</Notice>}
+
+          {feeEatsAll && !tooLow && (
+            <Notice kind="warn">
+              {L('مقدار باید بیشتر از کارمزد شبکه ({0}) باشد؛ وگرنه چیزی به کیف پول شما نمی‌رسد.', 'The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.', `${formatUnits(fee, dec, 6)} ${asset}`)}
+            </Notice>
+          )}
           {tooLow && info?.min && (
             <Notice kind="warn">
               {L('حداقل برداشت: ', 'Minimum: ')}
@@ -250,7 +310,7 @@ export function WithdrawSheet({
 
           <PrimaryButton
             tone="sky"
-            disabled={busy || !amount || units === null || units <= 0n || tooHigh || !!tooLow || !address.trim()}
+            disabled={busy || !amount || units === null || units <= 0n || tooHigh || !!tooLow || feeEatsAll || !address.trim()}
           >
             {busy
               ? L('در حال ثبت…', 'Submitting…')

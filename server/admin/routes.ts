@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { accountActivity } from '../ledger/activity.ts';
 import { getPool, isLedgerConfigured } from '../ledger/db.ts';
 import { fail, requireAdmin } from '../payments/routes.ts';
 import { findUser } from '../profile/routes.ts';
@@ -75,6 +76,10 @@ export function registerAdminConsoleRoutes(app: Express, deps: SecureRouteDeps):
   route('user', '/api/transactions/search', 'Search failed', async (req, uid) => {
     limit(`tx-search:${uid}`, 30, 60 * 1000);
     return { rows: (await withFullNames(await findTransactions(req.query.q, { onlyUid: uid }, getPool()), uid, dir)).map((t) => forUser(t, uid)) };
+  });
+  route('user', '/api/transactions/activity', 'Could not load your activity', async (_req, uid) => {
+    limit(`tx-activity:${uid}`, 60, 60 * 1000);
+    return { rows: await accountActivity(uid) };
   });
   route('user', '/api/transactions/detail', 'Could not load the transaction', async (req, uid) => {
     limit(`tx-detail:${uid}`, 60, 60 * 1000);

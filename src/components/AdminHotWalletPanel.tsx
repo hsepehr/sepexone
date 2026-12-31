@@ -1,12 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Fragment, useCallback, useEffect, useState } from 'react';
 import { authedGet, authedPatch, authedPost } from '../firebase';
-import { formatUnits } from '../lib/units';
+import { formatUnits, parseUnits, toInput } from '../lib/units';
+import { fmtUsd, useAssetMeta } from './portfolio/assetMeta';
 
 interface HotAsset {
   code: string;
   decimals: number;
   withdrawalsEnabled: boolean;
   balance: string | null;
+  /** GRAM itself, not a token on TON */
+  native: boolean;
+  withdrawalFee: string;
+  minWithdrawal: string;
   autoApproveMax: string;
   hotDailyCap: string;
   lowBalance: string;
@@ -29,6 +34,8 @@ interface SignerInfo {
 interface HotInfo {
   address: string | null;
   paused: boolean;
+  /** nano GRAM the hot wallet spends on one payout */
+  payoutCost: { native: string; token: string; tokenMax: string };
   signer: SignerInfo | null;
   updatedBy: string | null;
   updatedAt: string | null;
@@ -43,6 +50,7 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
   const [info, setInfo] = useState<HotInfo | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const r = await authedGet<HotInfo>('/api/admin/hot-wallet');
@@ -112,27 +120,15 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
     void load();
   };
 
-  const editLimits = async (a: HotAsset) => {
-    const plain = (v: string) => formatUnits(v, a.decimals).replace(/,/g, '');
-    const auto_approve_max = window.prompt(
-      `${L('تأیید خودکار هر برداشت تا (0 = همه نیاز به تأیید)', 'Auto-approve each withdrawal up to (0 = all need approval)')} (${a.code})`,
-      plain(a.autoApproveMax),
-    );
-    if (auto_approve_max === null) return;
-    const hot_daily_cap = window.prompt(
-      `${L('سقف پرداخت خودکار روزانه برای همهٔ کاربران', 'Daily automatic payouts, all users together')} (${a.code})`,
-      plain(a.hotDailyCap),
-    );
-    if (hot_daily_cap === null) return;
-    const hot_low_balance = window.prompt(
-      `${L('هشدار تلگرام وقتی موجودی کمتر از (0 = بدون هشدار)', 'Telegram alert when balance is below (0 = off)')} (${a.code})`,
-      plain(a.lowBalance),
-    );
-    if (hot_low_balance === null) return;
-    setBusy(true);
-    const r = await authedPatch(`/api/admin/spot/assets/${a.code}`, { auto_approve_max, hot_daily_cap, hot_low_balance });
-    setBusy(false);
-    setMsg(r.ok ? L('محدودیت‌ها ذخیره شد.', 'Limits saved.') : (r.data as { error?: string }).error || 'Failed');
+  const save = async (a: HotAsset, patch: Record<string, string>) => {
+    if (Object.keys(patch).length) {
+      setBusy(true);
+      const r = await authedPatch(`/api/admin/spot/assets/${a.code}`, patch);
+      setBusy(false);
+      setMsg(r.ok ? `${a.code}: ${L('محدودیت‌ها و کارمزد ذخیره شد.', 'Limits and fee saved.')}` : (r.data as { error?: string }).error || 'Failed');
+      if (!r.ok) return;
+    }
+    setEditing(null);
     void load();
   };
 
@@ -220,6 +216,7 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
               <tr className="text-slate-500 text-start">
                 <th className="py-1 text-start">{L('دارایی', 'Asset')}</th>
                 <th className="py-1 text-start">{L('موجودی', 'Balance')}</th>
+                <th className="py-1 text-start">{L('کارمزد برداشت', 'Withdrawal fee')}</th>
                 <th className="py-1 text-start">{L('خودکار تا', 'Auto up to')}</th>
                 <th className="py-1 text-start">{L('امروز / سقف روزانه', 'Today / daily cap')}</th>
                 <th className="py-1 text-start">{L('در صف', 'Queued')}</th>
@@ -230,23 +227,33 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
               {info.assets.map((a) => {
                 const low = a.balance !== null && BigInt(a.lowBalance) > 0n && BigInt(a.balance) < BigInt(a.lowBalance);
                 return (
-                  <tr key={a.code} className="border-t border-slate-800 text-slate-200">
+                  <Fragment key={a.code}>
+                  <tr className="border-t border-slate-800 text-slate-200">
                     <td className="py-2">
                       {a.code}
                       {!a.withdrawalsEnabled && <span className="text-slate-500"> ({L('برداشت خاموش', 'withdrawals off')})</span>}
                     </td>
                     <td className={`py-2 font-mono-num ${low ? 'text-rose-300' : ''}`}>{a.balance === null ? '-' : formatUnits(a.balance, a.decimals, 4)}</td>
+                    <td className="py-2 font-mono-num">{formatUnits(a.withdrawalFee, a.decimals)}</td>
                     <td className="py-2 font-mono-num">{formatUnits(a.autoApproveMax, a.decimals)}</td>
                     <td className="py-2 font-mono-num">
                       {formatUnits(a.usedToday, a.decimals, 4)} / {formatUnits(a.hotDailyCap, a.decimals)}
                     </td>
                     <td className="py-2 font-mono-num">{a.queued}</td>
                     <td className="py-2 text-end">
-                      <button type="button" disabled={busy} onClick={() => void editLimits(a)} className="text-sky-300 cursor-pointer">
-                        {L('محدودیت‌ها', 'Limits')}
+                      <button type="button" disabled={busy} onClick={() => setEditing(editing === a.code ? null : a.code)} className="text-sky-300 cursor-pointer">
+                        {L('محدودیت‌ها و کارمزد', 'Limits & fee')}
                       </button>
                     </td>
                   </tr>
+                  {editing === a.code && (
+                    <tr>
+                      <td colSpan={7} className="pb-3">
+                        <LimitsForm fa={fa} asset={a} cost={info.payoutCost} busy={busy} onSave={(p) => void save(a, p)} onCancel={() => setEditing(null)} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -260,6 +267,98 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
         )}
       </p>
     </section>
+  );
+}
+
+/** Fee and limits of one token, with what a payout really costs, so the fee is not set below it unnoticed. */
+function LimitsForm({ fa, asset: a, cost, busy, onSave, onCancel }: {
+  fa: boolean;
+  asset: HotAsset;
+  cost: HotInfo['payoutCost'];
+  busy: boolean;
+  onSave: (patch: Record<string, string>) => void;
+  onCancel: () => void;
+}) {
+  const L = (f: string, e: string) => (fa ? f : e);
+  const { price } = useAssetMeta();
+  const fields = [
+    { key: 'withdrawal_fee', label: L('کارمزد هر برداشت', 'Fee for each withdrawal'), now: a.withdrawalFee },
+    { key: 'min_withdrawal', label: L('حداقل برداشت', 'Minimum withdrawal'), now: a.minWithdrawal },
+    { key: 'auto_approve_max', label: L('تأیید خودکار هر برداشت تا (0 = همه نیاز به تأیید)', 'Auto-approve each withdrawal up to (0 = all need approval)'), now: a.autoApproveMax },
+    { key: 'hot_daily_cap', label: L('سقف پرداخت خودکار روزانه برای همهٔ کاربران', 'Daily automatic payouts, all users together'), now: a.hotDailyCap },
+    { key: 'hot_low_balance', label: L('هشدار تلگرام وقتی موجودی کمتر از (0 = بدون هشدار)', 'Telegram alert when balance is below (0 = off)'), now: a.lowBalance },
+  ];
+  const [text, setText] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, toInput(BigInt(f.now), a.decimals)])));
+  const units = (key: string) => parseUnits(text[key].trim(), a.decimals);
+  const bad = fields.some((f) => units(f.key) === null);
+  const patch = bad ? {} : Object.fromEntries(fields.filter((f) => units(f.key) !== BigInt(f.now)).map((f) => [f.key, toInput(units(f.key)!, a.decimals)]));
+
+  const gram = (nano: string) => Number(nano) / 1e9;
+  const usual = gram(a.native ? cost.native : cost.token);
+  const most = gram(a.native ? cost.native : cost.tokenMax);
+  const usd = (g: number) => (price('GRAM') ? ` (${fmtUsd(g * price('GRAM'))})` : '');
+  const fee = units('withdrawal_fee');
+  const min = units('min_withdrawal');
+  const feeWhole = fee === null ? 0 : Number(toInput(fee, a.decimals));
+  // in GRAM; null when a price is missing, and then there is nothing to compare
+  const feeGram = a.native ? feeWhole : price(a.code) && price('GRAM') ? (feeWhole * price(a.code)) / price('GRAM') : null;
+  const feeUsd = price(a.code) ? feeWhole * price(a.code) : 0;
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(patch);
+      }}
+      className="rounded-lg border border-slate-800 bg-slate-950/40 p-3 space-y-3 text-xs text-slate-300"
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        {fields.map((f) => (
+          <label key={f.key} className="block space-y-1">
+            <span className="text-slate-400">{f.label}</span>
+            <span className={`flex items-center gap-2 rounded-lg border bg-slate-950 px-3 py-2 ${units(f.key) === null ? 'border-rose-500' : 'border-slate-700'}`} dir="ltr">
+              <input
+                name={f.key}
+                inputMode="decimal"
+                value={text[f.key]}
+                onChange={(e) => setText({ ...text, [f.key]: e.target.value })}
+                className="min-w-0 flex-1 bg-transparent font-mono-num text-white outline-none"
+              />
+              {f.key === 'withdrawal_fee' && feeUsd > 0 && <span className="text-slate-500">≈ {fmtUsd(feeUsd)}</span>}
+              <span className="text-slate-500">{a.code}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="text-slate-400">
+        {a.native
+          ? L(`هزینه واقعی هر پرداخت برای هات والت حدود ${usual} GRAM${usd(usual)} است.`, `Each payout really costs the hot wallet about ${usual} GRAM${usd(usual)}.`)
+          : L(
+              `هزینه واقعی هر پرداخت برای هات والت معمولاً حدود ${usual} GRAM${usd(usual)} است، و اگر گیرنده قبلاً این توکن را نداشته باشد حداکثر ${most} GRAM${usd(most)}.`,
+              `Each payout really costs the hot wallet about ${usual} GRAM${usd(usual)}, and at most ${most} GRAM${usd(most)} when the receiver never had this token before.`,
+            )}
+      </p>
+      {feeGram !== null && feeGram < most && (
+        <p className="text-amber-300">
+          {feeGram < usual
+            ? L('این کارمزد از هزینه واقعی کمتر است؛ صرافی در هر برداشت ضرر می‌کند.', 'This fee is below the real cost; the exchange loses money on every withdrawal.')
+            : L('این کارمزد هزینه معمول را می‌پوشاند، ولی نه پرداخت به کسی که این توکن را نداشته است.', 'This fee covers the usual cost, but not a payout to someone who never had this token.')}
+        </p>
+      )}
+      {fee !== null && min !== null && min <= fee && (
+        <p className="text-amber-300">
+          {L('حداقل برداشت بیشتر از کارمزد نیست. برداشت‌های کوچک‌تر یا برابر کارمزد رد می‌شوند؛ بهتر است حداقل را بالاتر بگذارید.', 'The minimum withdrawal is not above the fee. Withdrawals up to the fee are refused; better set a higher minimum.')}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy || bad} className="rounded bg-emerald-600 px-4 py-1.5 font-semibold text-white disabled:opacity-50 cursor-pointer">
+          {L('ذخیره', 'Save')}
+        </button>
+        <button type="button" onClick={onCancel} className="rounded bg-slate-700 px-4 py-1.5 font-semibold text-white cursor-pointer">
+          {L('لغو', 'Cancel')}
+        </button>
+      </div>
+    </form>
   );
 }
 
