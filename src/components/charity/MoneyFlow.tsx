@@ -49,7 +49,7 @@ export function MoneyFlow({ funds, signedIn, version }: { funds: Fund[]; signedI
     <section className={card}>
       <div className={inner}>
         <h2 className="text-lg font-bold text-white">{tr('جریان پول', 'Where the money goes')}</h2>
-        <p className="mb-4 mt-0.5 text-sm leading-6 text-slate-400">{tr('هر کمک و هر پرداخت همان لحظه این‌جا ثبت می‌شود. هیچ‌کس، حتی ادمین، آن را پاک یا عوض کرده نمی‌تواند.', 'Each donation and payout is listed here at once. Nobody can delete or change it, not even an admin.')}</p>
+        <p className="mb-4 mt-0.5 text-sm leading-6 text-slate-400">{tr('هر کمک و هر پرداخت همان لحظه این‌جا ثبت می‌شود. اگر ثبت اشتباه حذف شود، پول آن هم برمی‌گردد تا حساب درست بماند.', 'Each donation and payout is listed here at once. If a wrong record is deleted, its money goes back too, so the sums stay right.')}</p>
         <div className="mb-3 space-y-2">
           <div className="-mx-1 overflow-x-auto px-1">
             <Segmented<Tab>
@@ -84,7 +84,7 @@ export function MoneyFlow({ funds, signedIn, version }: { funds: Fund[]; signedI
 function Row({ m, fund, onPhoto }: { m: Move; fund: string; onPhoto: (id: string) => void }) {
   const out = m.what === 'payout';
   const Icon = m.what === 'donation' ? ArrowDownLeft : out ? ArrowUpRight : RotateCcw;
-  const reported = m.reports.some((r) => !r.removed);
+  const reported = m.reports.length > 0;
   return (
     <li className="border-t border-slate-800/80 py-3.5 first:border-0">
       <div className="flex items-start gap-3">
@@ -112,28 +112,22 @@ function Row({ m, fund, onPhoto }: { m: Move; fund: string; onPhoto: (id: string
           <div className="mt-0.5 break-all font-mono-num text-[11px] text-slate-500"><bdi>{m.id}</bdi></div>
           {m.reports.map((r) => (
             <div key={r.id} className="mt-2.5 rounded-2xl border border-slate-800/80 bg-[#0d1424] p-3 text-sm">
-              {r.removed ? (
-                <p className="text-xs leading-5 text-slate-400">{tr('یک گزارش برداشته شد. دلیل:', 'A report was taken down. Reason:')} <bdi>{r.removed}</bdi></p>
-              ) : (
-                <>
-                  <p dir="auto" className="whitespace-pre-line break-words leading-6 text-slate-200">{words(r.text)}</p>
-                  {(r.families || r.people) && (
-                    <p className="mt-1 text-xs font-semibold text-emerald-300">
-                      {[r.families && tr('{0} فامیل', '{0} families', r.families.toLocaleString('en-US')), r.people && tr('{0} نفر', '{0} people', r.people.toLocaleString('en-US'))].filter(Boolean).join(' · ')}
-                    </p>
-                  )}
-                  {r.photos.length > 0 && (
-                    <div className="mt-2.5 grid grid-cols-4 gap-2 sm:grid-cols-6">
-                      {r.photos.map((p, i) => (
-                        <button key={p} type="button" onClick={() => onPhoto(p)} aria-label={tr('سند {0}', 'Proof {0}', i + 1)} className="aspect-square cursor-pointer overflow-hidden rounded-xl border border-slate-800 hover:border-slate-500">
-                          <img src={photoUrl(p)} alt="" loading="lazy" className="h-full w-full object-cover" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <p className="mt-2 text-[11px] text-slate-500">{txTime(r.at)}</p>
-                </>
+              <p dir="auto" className="whitespace-pre-line break-words leading-6 text-slate-200">{words(r.text)}</p>
+              {(r.families || r.people) && (
+                <p className="mt-1 text-xs font-semibold text-emerald-300">
+                  {[r.families && tr('{0} فامیل', '{0} families', r.families.toLocaleString('en-US')), r.people && tr('{0} نفر', '{0} people', r.people.toLocaleString('en-US'))].filter(Boolean).join(' · ')}
+                </p>
               )}
+              {r.photos.length > 0 && (
+                <div className="mt-2.5 grid grid-cols-4 gap-2 sm:grid-cols-6">
+                  {r.photos.map((p, i) => (
+                    <button key={p} type="button" onClick={() => onPhoto(p)} aria-label={tr('سند {0}', 'Proof {0}', i + 1)} className="aspect-square cursor-pointer overflow-hidden rounded-xl border border-slate-800 hover:border-slate-500">
+                      <img src={photoUrl(p)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="mt-2 text-[11px] text-slate-500">{txTime(r.at)}</p>
             </div>
           ))}
         </div>

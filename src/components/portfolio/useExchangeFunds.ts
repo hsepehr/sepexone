@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet } from '../../firebase';
+import type { Words } from '../../lib/charity';
 
 export interface AssetInfo {
   code: string;
@@ -92,15 +93,14 @@ export interface GiftMove {
   at: string;
 }
 
-/** Charity: a donation, or a payout and what came back of it when this account does the buying. */
+/** Charity: a donation (or one an admin deleted, whose money came back), or a payout and what came back of it when this account does the buying. */
 export interface CharityMove {
   id: string;
-  what: 'given' | 'payout' | 'return';
+  what: 'given' | 'refund' | 'payout' | 'return';
   asset: string;
   decimals: number;
   amount: string;
-  titleFa: string;
-  titleEn: string;
+  title: Words;
   at: string;
 }
 

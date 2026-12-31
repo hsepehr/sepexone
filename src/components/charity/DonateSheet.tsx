@@ -44,8 +44,8 @@ export function DonateSheet({ fund, assets, signedIn, onSignIn, onDeposit, onGiv
   const amount = parseUnits(typed, dec) ?? 0n;
   const shown = `${formatUnits(amount, dec)} ${asset}`;
   const dollars = DOLLARS.includes(asset);
-  const packages = dollars && fund.unit ? Math.floor(Number(amount) / 10 ** dec / fund.unit.usd + 1e-9) : 0;
-  const quick = !dollars ? [] : fund.unit ? [1, 2, 5].map((n) => String(n * fund.unit!.usd)) : ['5', '10', '50'];
+  const packages = dollars && fund.unitUsd ? Math.floor(Number(amount) / 10 ** dec / fund.unitUsd + 1e-9) : 0;
+  const quick = !dollars ? [] : fund.unitUsd ? [1, 2, 5].map((n) => String(n * fund.unitUsd!)) : ['5', '10', '50'];
 
   const next = (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,7 +121,7 @@ export function DonateSheet({ fund, assets, signedIn, onSignIn, onDeposit, onGiv
               ))}
             </div>
           )}
-          {packages > 0 && fund.unit && <p className="px-1 text-sm text-emerald-200"><bdi className="font-mono-num font-bold">{packages.toLocaleString('en-US')} ×</bdi> <bdi>{words(fund.unit)}</bdi></p>}
+          {packages > 0 && <p className="px-1 text-sm text-emerald-200"><bdi className="font-mono-num font-bold">{packages.toLocaleString('en-US')} ×</bdi> <bdi>{words(fund.unit)}</bdi></p>}
           <div>
             <Segmented value={who} onChange={setWho} options={[{ id: 'anonymous', label: tr('بی‌نام', 'Anonymous') }, { id: 'name', label: tr('با نام من', 'With my name') }]} />
             <p className="mt-2 px-1 text-xs leading-5 text-slate-400">

@@ -1355,7 +1355,8 @@
  "Everyone sees your profile name next to the amount, and it cannot be changed later.": "Herkes tutarın yanında profil adınızı görür ve bu sonradan değiştirilemez.",
  "Everyone sees the amount, but not your name.": "Herkes tutarı görür, adınızı görmez.",
  "Where the money goes": "Para nereye gidiyor",
- "Each donation and payout is listed here at once. Nobody can delete or change it, not even an admin.": "Her bağış ve ödeme anında burada listelenir. Yönetici dahil hiç kimse silemez veya değiştiremez.",
+ "Each donation and payout is listed here at once. If a wrong record is deleted, its money goes back too, so the sums stay right.": "Her bağış ve ödeme anında burada listelenir. Hatalı bir kayıt silinirse parası da geri döner, böylece hesap doğru kalır.",
+ "Charity donation returned to you": "Bağışınız size iade edildi",
  "All": "Tümü",
  "Donations": "Bağışlar",
  "Payouts": "Ödemeler",
@@ -1368,7 +1369,6 @@
  "Reported": "Raporu var",
  "Waiting for the report": "Rapor bekleniyor",
  "Came back to the fund:": "Fona geri dönen:",
- "A report was taken down. Reason:": "Bir rapor kaldırıldı. Neden:",
  "Proof {0}": "Belge {0}",
  "Proof": "Belge"
 }

@@ -1355,7 +1355,8 @@
  "Everyone sees your profile name next to the amount, and it cannot be changed later.": "Todos ven el nombre de tu perfil junto a la cantidad, y no se puede cambiar después.",
  "Everyone sees the amount, but not your name.": "Todos ven la cantidad, pero no tu nombre.",
  "Where the money goes": "Adónde va el dinero",
- "Each donation and payout is listed here at once. Nobody can delete or change it, not even an admin.": "Cada donación y cada pago aparece aquí al instante. Nadie puede borrarlo ni cambiarlo, ni siquiera un admin.",
+ "Each donation and payout is listed here at once. If a wrong record is deleted, its money goes back too, so the sums stay right.": "Cada donación y cada pago aparece aquí al instante. Si se borra un registro erróneo, su dinero también vuelve, y las cuentas siguen cuadrando.",
+ "Charity donation returned to you": "Donación devuelta a usted",
  "All": "Todo",
  "Donations": "Donaciones",
  "Payouts": "Pagos",
@@ -1368,7 +1369,6 @@
  "Reported": "Con informe",
  "Waiting for the report": "Esperando el informe",
  "Came back to the fund:": "Volvió al fondo:",
- "A report was taken down. Reason:": "Se retiró un informe. Motivo:",
  "Proof {0}": "Comprobante {0}",
  "Proof": "Comprobante"
 }

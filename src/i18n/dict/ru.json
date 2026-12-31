@@ -1355,7 +1355,8 @@
  "Everyone sees your profile name next to the amount, and it cannot be changed later.": "Все видят имя вашего профиля рядом с суммой, и позже его нельзя изменить.",
  "Everyone sees the amount, but not your name.": "Все видят сумму, но не ваше имя.",
  "Where the money goes": "Куда идут деньги",
- "Each donation and payout is listed here at once. Nobody can delete or change it, not even an admin.": "Каждое пожертвование и выплата сразу появляются здесь. Никто не может их удалить или изменить, даже админ.",
+ "Each donation and payout is listed here at once. If a wrong record is deleted, its money goes back too, so the sums stay right.": "Каждое пожертвование и выплата сразу появляются здесь. Если ошибочную запись удаляют, её деньги тоже возвращаются, и суммы остаются верными.",
+ "Charity donation returned to you": "Пожертвование возвращено вам",
  "All": "Все",
  "Donations": "Пожертвования",
  "Payouts": "Выплаты",
@@ -1368,7 +1369,6 @@
  "Reported": "Есть отчёт",
  "Waiting for the report": "Ждём отчёт",
  "Came back to the fund:": "Вернулось в фонд:",
- "A report was taken down. Reason:": "Отчёт снят. Причина:",
  "Proof {0}": "Документ {0}",
  "Proof": "Документ"
 }

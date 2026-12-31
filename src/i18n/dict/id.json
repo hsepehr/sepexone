@@ -1355,7 +1355,8 @@
  "Everyone sees your profile name next to the amount, and it cannot be changed later.": "Semua orang melihat nama profil Anda di samping jumlahnya, dan tidak dapat diubah nanti.",
  "Everyone sees the amount, but not your name.": "Semua orang melihat jumlahnya, tetapi tidak nama Anda.",
  "Where the money goes": "Ke mana uangnya pergi",
- "Each donation and payout is listed here at once. Nobody can delete or change it, not even an admin.": "Setiap donasi dan pembayaran langsung tercatat di sini. Tidak ada yang bisa menghapus atau mengubahnya, termasuk admin.",
+ "Each donation and payout is listed here at once. If a wrong record is deleted, its money goes back too, so the sums stay right.": "Setiap donasi dan pembayaran langsung tercatat di sini. Jika catatan yang salah dihapus, uangnya juga kembali, sehingga jumlahnya tetap benar.",
+ "Charity donation returned to you": "Donasi dikembalikan kepada Anda",
  "All": "Semua",
  "Donations": "Donasi",
  "Payouts": "Pembayaran",
@@ -1368,7 +1369,6 @@
  "Reported": "Ada laporan",
  "Waiting for the report": "Menunggu laporan",
  "Came back to the fund:": "Kembali ke dana:",
- "A report was taken down. Reason:": "Sebuah laporan dicabut. Alasan:",
  "Proof {0}": "Bukti {0}",
  "Proof": "Bukti"
 }

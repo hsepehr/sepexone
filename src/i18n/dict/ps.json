@@ -1750,7 +1750,8 @@
  "Everyone sees your profile name next to the amount, and it cannot be changed later.": "ټول ستاسو د پروفایل نوم د اندازې تر څنګ ویني او وروسته نه بدلېږي.",
  "Everyone sees the amount, but not your name.": "ټول اندازه ویني، خو ستاسو نوم نه.",
  "Where the money goes": "پیسې چېرته ځي",
- "Each donation and payout is listed here at once. Nobody can delete or change it, not even an admin.": "هره مرسته او ورکړه همدا شېبه دلته ثبتېږي. هېڅوک، حتی اډمین، یې پاکولی یا بدلولی نه شي.",
+ "Each donation and payout is listed here at once. If a wrong record is deleted, its money goes back too, so the sums stay right.": "هره مرسته او ورکړه همدا شېبه دلته ثبتېږي. که ناسم ثبت پاک شي، پیسې یې هم بېرته ځي، نو حساب سم پاتې کېږي.",
+ "Charity donation returned to you": "د خیریې مرسته بېرته تاسو ته راغله",
  "All": "ټول",
  "Donations": "مرستې",
  "Payouts": "ورکړې",
@@ -1763,7 +1764,6 @@
  "Reported": "راپور لري",
  "Waiting for the report": "د راپور په تمه",
  "Came back to the fund:": "صندوق ته راستنې شوې:",
- "A report was taken down. Reason:": "یو راپور لرې شو. دلیل:",
  "Proof {0}": "سند {0}",
  "Proof": "سند"
 }
