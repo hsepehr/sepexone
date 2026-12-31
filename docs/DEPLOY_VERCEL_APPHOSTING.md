@@ -32,6 +32,10 @@ Every link in a Telegram message or an email comes from `APP_URL` (`server/site.
    accepted by itself. The bot keeps working through the old host meanwhile, so do not remove that yet.
 4. After the rollout, press "Move to the new domain" in the identity verification part of the admin console, so that
    Telegram calls the new address.
+5. In @BotFather, set the bot's website login domain and its Mini App address to the new domain.
+
+The site's own domain is `sepex.fi`. The hosted.app address keeps serving the same site and must not redirect:
+partners (ANTS) call the Partner API there and refuse redirects.
 
 Scheduled jobs: both services share the same database, so cron-job.org can keep calling Cloud Run until Cloud Run
 is turned off. Before turning it off, change the three job URLs to the hosted.app domain.
