@@ -400,15 +400,15 @@ export function PortfolioView() {
       });
     }
     for (const m of funds.charity) {
-      const title = m.what === 'given' ? L('کمک به خیریه', 'Charity donation') : m.what === 'payout' ? L('دریافت از خیریه', 'Received from charity') : L('برگشت به خیریه', 'Returned to charity');
+      const title = m.what === 'given' ? L('کمک به خیریه', 'Charity donation') : m.what === 'refund' ? L('برگشت کمک خیریه به شما', 'Charity donation returned to you') : m.what === 'payout' ? L('دریافت از خیریه', 'Received from charity') : L('برگشت به خیریه', 'Returned to charity');
       const amount = `${formatUnits(m.amount, m.decimals, 6)} ${m.asset}`;
-      const positive = m.what === 'payout';
+      const positive = m.what === 'payout' || m.what === 'refund';
       items.push({
-        key: `charity-${m.id}`,
+        key: `charity-${m.what}-${m.id}-${m.at}`,
         icon: positive ? 'in' : 'out',
         title,
         sub: '',
-        note: words({ fa: m.titleFa, en: m.titleEn }),
+        note: words(m.title),
         amount: `${positive ? '+' : '-'}${amount}`,
         positive,
         status: 'completed',

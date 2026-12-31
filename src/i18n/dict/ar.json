@@ -1355,7 +1355,8 @@
  "Everyone sees your profile name next to the amount, and it cannot be changed later.": "يرى الجميع اسم ملفك الشخصي بجانب المبلغ، ولا يمكن تغييره لاحقًا.",
  "Everyone sees the amount, but not your name.": "يرى الجميع المبلغ دون اسمك.",
  "Where the money goes": "أين يذهب المال",
- "Each donation and payout is listed here at once. Nobody can delete or change it, not even an admin.": "يُسجَّل كل تبرع وكل صرف هنا فورًا. لا يستطيع أحد حذفه أو تغييره، ولا حتى المشرف.",
+ "Each donation and payout is listed here at once. If a wrong record is deleted, its money goes back too, so the sums stay right.": "يُسجَّل كل تبرع وكل صرف هنا فورًا. إذا حُذف سجل خاطئ يعود ماله أيضًا، فيبقى الحساب صحيحًا.",
+ "Charity donation returned to you": "أُعيد إليك تبرعك الخيري",
  "All": "الكل",
  "Donations": "التبرعات",
  "Payouts": "المصروفات",
@@ -1368,7 +1369,6 @@
  "Reported": "له تقرير",
  "Waiting for the report": "بانتظار التقرير",
  "Came back to the fund:": "عاد إلى الصندوق:",
- "A report was taken down. Reason:": "أُزيل تقرير. السبب:",
  "Proof {0}": "الإثبات {0}",
  "Proof": "إثبات"
 }

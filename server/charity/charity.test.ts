@@ -14,7 +14,7 @@ import { withPin } from '../security/testPin.ts';
 import { deleteAsset } from '../spot/admin.ts';
 import { ensureAccountNo, type UserDirectory } from '../transfers/transfers.ts';
 import {
-  addPhoto, addReport, adminCharity, charityHistory, CharityError, donate, loadFunds, loadMoves, MAX_PHOTOS, moveCharity, payOut, photoFile, removeCharityAsset, removePhoto, removeReport, returnMoney,
+  addPhoto, addReport, adminCharity, adminDonations, charityHistory, CharityError, donate, editDonation, editPayout, editReport, loadFunds, loadMoves, MAX_PHOTOS, moveCharity, payOut, photoFile, removeCharityAsset, removeFund, removeMove, removePhoto, removeReport, returnMoney,
   saveCharityAsset, saveFund, setCharityEnabled, setFundStatus,
 } from './charity.ts';
 
@@ -40,7 +40,7 @@ let food = '';
 let school = '';
 const give = async (uid: string, amount: string, o: Record<string, unknown> = {}) => donate(uid, { requestId: id(), fund: food, asset: 'USDT', amount, ...o }, dir, pool, await withPin(uid, pool));
 const pay = async (amount: string, o: Record<string, unknown> = {}) =>
-  payOut(ADMIN, { requestId: id(), fund: food, asset: 'USDT', amount, purposeFa: 'خرید برنج', place: 'Afghanistan', ...o }, dir, pool, await withPin(ADMIN, pool));
+  payOut(ADMIN, { requestId: id(), fund: food, asset: 'USDT', amount, purpose: { en: 'Rice', fa: 'خرید برنج' }, place: 'Afghanistan', ...o }, dir, pool, await withPin(ADMIN, pool));
 const free = (uid: string) => getBalance(userAccount(uid, 'USDT'), pool);
 const inFund = (f: string) => getBalance(SYSTEM.charity('USDT', f), pool);
 const rejects = (p: Promise<unknown>, status: number, reason?: string) =>
@@ -62,7 +62,7 @@ describe('charity', () => {
     assert.equal((await loadFunds(false, pool)).length, 0);
     assert.deepEqual((await loadFunds(true, pool)).map((f) => [f.kind, f.status]), [['food', 'draft'], ['education', 'draft']]);
     const f = await fundOf(food);
-    assert.ok(f.unit === null && f.unitWords.fa && f.unitWords.en, 'the admin only has to add the price');
+    assert.ok(f.unitUsd === null && f.unit.fa && f.unit.en, 'the admin only has to add the price');
     await rejects(give('ali', '5'), 403, 'off');
     await setCharityEnabled(true, ADMIN, pool);
     await rejects(give('ali', '5'), 409, 'closed');
@@ -108,8 +108,8 @@ describe('charity', () => {
     assert.equal(await inFund(school), 30n * USDT);
     assert.equal(await free(ADMIN), 20n * USDT);
     await rejects(pay('1', { place: '' }), 400);
-    await rejects(pay('1', { purposeFa: '' }), 400);
-    await assert.rejects(payOut(ADMIN, { requestId: id(), fund: food, asset: 'USDT', amount: '1', purposeFa: 'x', place: 'x' }, dir, pool), (e: unknown) => (e as CharityError).info.need === 'pin');
+    await rejects(pay('1', { purpose: { fa: 'برنج' } }), 400, 'english');
+    await assert.rejects(payOut(ADMIN, { requestId: id(), fund: food, asset: 'USDT', amount: '1', purpose: { en: 'x' }, place: 'x' }, dir, pool), (e: unknown) => (e as CharityError).info.need === 'pin');
   });
 
   test('a payout can go to another account; only that account can give the rest back', async () => {
@@ -130,10 +130,10 @@ describe('charity', () => {
     assert.ok(!JSON.stringify(moves).includes(helper) && !JSON.stringify(moves).includes('helper'));
   });
 
-  test('reports count what was done; one taken down leaves its reason and no pictures', async () => {
+  test('reports count what was done; one that is deleted is gone with its pictures', async () => {
     const payout = (await loadMoves({ fund: food, what: 'out' }, pool)).moves[0].id;
-    await rejects(addReport({ payout, textFa: ' ' }, ADMIN, pool), 400);
-    const a = await addReport({ payout, textFa: 'برای ۴ فامیل خریدیم', families: '4', people: '25' }, ADMIN, pool);
+    await rejects(addReport({ payout, text: { fa: 'بدون انگلیسی' } }, ADMIN, pool), 400);
+    const a = await addReport({ payout, text: { en: 'For 4 families', ps: 'د ۴ کورنیو لپاره', xx: 'no such language' }, families: '4', people: '25' }, ADMIN, pool);
     const photo = await addPhoto(a, JPEG, ADMIN, pool);
     assert.equal((await photoFile(photo, pool))?.mime, 'image/jpeg');
     await rejects(addPhoto(a, `data:image/png;base64,${Buffer.from('<svg/>').toString('base64')}`, ADMIN, pool), 400);
@@ -141,26 +141,29 @@ describe('charity', () => {
     await rejects(addPhoto(a, JPEG, ADMIN, pool), 400);
     assert.deepEqual([(await fundOf(food)).families, (await fundOf(food)).people], [4, 25]);
     const second = (await loadMoves({ fund: food, what: 'out' }, pool)).moves[0].reports[0].photos[1];
-    await removePhoto(second, pool);
+    await removePhoto(second, ADMIN, pool);
     assert.equal(await photoFile(second, pool), null);
-    await rejects(removeReport(a, '', ADMIN, pool), 400);
-    await removeReport(a, 'A face was visible', ADMIN, pool);
+    await editReport({ id: a, text: { en: 'For 5 families' }, families: '5' }, ADMIN, pool);
+    const shown = (await loadMoves({ fund: food, what: 'out' }, pool)).moves[0].reports[0];
+    assert.deepEqual([shown.text, shown.families, shown.people], [{ en: 'For 5 families' }, 5, null]);
+    await removeReport(a, ADMIN, pool);
     assert.equal(await photoFile(photo, pool), null);
-    const r = (await loadMoves({ fund: food }, pool)).moves.find((m) => m.id === payout)!.reports[0];
-    assert.deepEqual([r.removed, r.text.fa, r.photos.length, r.families], ['A face was visible', '', 0, null]);
+    assert.deepEqual((await loadMoves({ fund: food }, pool)).moves.find((m) => m.id === payout)!.reports, []);
     assert.equal((await fundOf(food)).families, 0);
     await rejects(addPhoto(a, JPEG, ADMIN, pool), 404);
   });
 
-  test('nobody can change or delete a donation or a payout, or turn a fund into something else', async () => {
-    for (const sql of ['UPDATE charity_donations SET amount = 1', 'DELETE FROM charity_donations', 'UPDATE charity_payouts SET amount = 1', "UPDATE charity_payouts SET purpose_fa = 'x'", 'DELETE FROM charity_payouts', 'DELETE FROM charity_returns']) {
+  test('amounts are fixed and rows stay in the database, and a fund with donations keeps its purpose', async () => {
+    for (const sql of ['UPDATE charity_donations SET amount = 1', 'DELETE FROM charity_donations', 'UPDATE charity_payouts SET amount = 1', 'DELETE FROM charity_payouts', 'DELETE FROM charity_returns', 'DELETE FROM charity_log', 'UPDATE charity_log SET amount = 1']) {
       await assert.rejects(pool.query(sql), /not allowed/);
     }
-    const f = { id: food, titleFa: 'الف', titleEn: 'A' };
+    const f = { id: food, title: { en: 'A', ru: 'Б' } };
     await rejects(saveFund({ ...f, kind: 'general' }, ADMIN, pool), 409);
     await rejects(saveFund({ ...f, kind: 'food', zakat: true }, ADMIN, pool), 409);
-    await saveFund({ ...f, kind: 'food', unitUsd: '45', unitFa: 'غذای یک ماه', unitEn: 'food for a month', goalUsd: '1,000' }, ADMIN, pool);
-    assert.deepEqual([(await fundOf(food)).goalUsd, (await fundOf(food)).unit?.usd], [1000, 45]);
+    await saveFund({ ...f, kind: 'food', unitUsd: '45', unit: { en: 'food for a month' }, goalUsd: '1,000' }, ADMIN, pool);
+    assert.deepEqual([(await fundOf(food)).goalUsd, (await fundOf(food)).unitUsd, (await fundOf(food)).title], [1000, 45, { en: 'A', ru: 'Б' }]);
+    await rejects(saveFund({ ...f, title: { fa: 'الف' }, kind: 'food' }, ADMIN, pool), 400, 'english');
+    await rejects(saveFund({ ...f, kind: 'food', unitUsd: '45' }, ADMIN, pool), 400, 'english');
     await rejects(setFundStatus(food, 'draft', ADMIN, pool), 409);
     await setFundStatus(food, 'closed', ADMIN, pool);
     await rejects(give('ali', '5'), 409, 'closed');
@@ -193,6 +196,65 @@ describe('charity', () => {
     await moveCharity('tg_1', 'google-1', pool);
     assert.equal((await charityHistory('google-1', 200, pool)).length, 25);
     assert.equal((await charityHistory(ADMIN, 200, pool)).filter((x) => x.what === 'payout').length, 2);
+  });
+
+  test('test records can be deleted completely, and every amount goes back where it came from', async () => {
+    const proof = await withPin(ADMIN, pool);
+    await setBlocked('sara', false, 'test', ADMIN, pool);
+    const f = await saveFund({ kind: 'general', title: { en: 'Trial' } }, ADMIN, pool);
+    await setFundStatus(f, 'open', ADMIN, pool);
+    const [sara, mine] = [await free('sara'), await free(ADMIN)];
+    const d = (await give('sara', '5', { fund: f, showName: true })).id;
+    const p = await pay('5', { fund: f, toAccount: await ensureAccountNo(pool, 'helper') });
+    const helper = await free('helper');
+    await returnMoney('helper', { requestId: id(), payout: p, amount: '2' }, pool, await withPin('helper', pool));
+    const report = await addReport({ payout: p, text: { en: 'Done' } }, ADMIN, pool);
+    const photo = await addPhoto(report, JPEG, ADMIN, pool);
+
+    await assert.rejects(removeMove(ADMIN, 'payout', p, pool), (e: unknown) => (e as CharityError).info.need === 'pin');
+    await rejects(removeFund(f, ADMIN, pool), 409, 'fund_used');
+    await rejects(removeMove(ADMIN, 'donation', d, pool, proof), 409, 'paid_out');
+    assert.equal((await loadMoves({ fund: f }, pool)).moves.length, 3, 'a refused delete changes nothing');
+
+    const back = (await loadMoves({ fund: f, what: 'out' }, pool)).moves.find((m) => m.what === 'return')!.id;
+    await removeMove(ADMIN, 'return', back, pool, proof);
+    assert.equal(await free('helper'), helper);
+    await returnMoney('helper', { requestId: id(), payout: p, amount: '1' }, pool, await withPin('helper', pool));
+
+    // the open 4 of 5 come from the admin who deletes, not from the helper
+    const two = await Promise.allSettled([1, 2].map(() => removeMove(ADMIN, 'payout', p, pool, proof)));
+    assert.equal(two.filter((x) => x.status === 'fulfilled').length, 1);
+    assert.deepEqual([await free('helper'), await free(ADMIN)], [helper - USDT, mine - 4n * USDT]);
+    assert.equal(await photoFile(photo, pool), null);
+    await rejects(returnMoney('helper', { requestId: id(), payout: p, amount: '1' }, pool, await withPin('helper', pool)), 404);
+    await rejects(addReport({ payout: p, text: { en: 'x' } }, ADMIN, pool), 404);
+    assert.ok((await fundOf(f)).matches);
+
+    await removeMove(ADMIN, 'donation', d, pool, proof);
+    assert.equal(await free('sara'), sara);
+    assert.deepEqual([(await loadMoves({ fund: f }, pool)).moves, (await loadMoves({ mine: 'sara' }, pool)).moves.filter((m) => m.id === d), (await fundOf(f)).assets], [[], [], []]);
+    assert.deepEqual((await charityHistory('sara', 200, pool)).filter((x) => x.id === d).map((x) => x.what), ['refund', 'given'], 'the giver still sees where the money went');
+    assert.deepEqual((await charityHistory(ADMIN, 200, pool)).filter((x) => x.id === p).map((x) => [x.what, x.amount]), [['return', '4000000']]);
+    await removeFund(f, ADMIN, pool);
+    assert.equal(await fundOf(f), undefined);
+    await rejects(give('sara', '5', { fund: f }), 404);
+    const { log } = await adminCharity(ADMIN, pool);
+    assert.deepEqual(log.slice(0, 4).map((x) => [x.action, x.what, x.amount]), [['delete', 'fund', null], ['delete', 'donation', '5000000'], ['delete', 'payout', '4000000'], ['delete', 'return', '2000000']]);
+  });
+
+  test('an admin can fix the words of a payout and hide a name, but not name an anonymous giver', async () => {
+    const p = (await loadMoves({ fund: food, what: 'out' }, pool)).moves[0].id;
+    await rejects(editPayout({ id: p, purpose: { fa: 'x' }, place: 'Kabul' }, ADMIN, pool), 400, 'english');
+    await editPayout({ id: p, purpose: { en: 'Flour', tr: 'Un' }, place: 'Kabul' }, ADMIN, pool);
+    const m = (await loadMoves({ fund: food, what: 'out' }, pool)).moves[0];
+    assert.deepEqual([m.purpose, m.place], [{ en: 'Flour', tr: 'Un' }, 'Kabul']);
+    const named = (await adminDonations({ q: await ensureAccountNo(pool, 'ali') }, pool)).donations.find((d) => d.name)!;
+    await editDonation(named.id, '', ADMIN, pool);
+    assert.equal((await adminDonations({ q: named.id }, pool)).donations[0].name, null);
+    await rejects(editDonation(named.id, 'Somebody', ADMIN, pool), 409);
+    const first = await adminDonations({}, pool);
+    const second = await adminDonations({ before: first.next }, pool);
+    assert.ok(first.donations.length === 20 && second.donations.length > 0 && second.donations.every((d) => !first.donations.some((x) => x.id === d.id)));
   });
 
   test('the books balance, the treasury shows the fund, and its token cannot be deleted', async () => {

@@ -5,7 +5,8 @@ import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { confirmable } from '../security/routes.ts';
 import { firebaseDirectory, limit } from '../transfers/routes.ts';
 import {
-  addPhoto, addReport, adminCharity, charityAssets, charityEnabled, CharityError, donate, loadFunds, loadMoves, payOut, photoFile, removeCharityAsset, removePhoto, removeReport, returnMoney,
+  addPhoto, addReport, adminCharity, adminDonations, charityAssets, charityEnabled, CharityError, donate, editDonation, editPayout, editReport, loadFunds, loadMoves, payOut, photoFile,
+  removeCharityAsset, removeFund, removeMove, removePhoto, removeReport, returnMoney,
   saveCharityAsset, saveFund, setCharityEnabled, setFundStatus,
 } from './charity.ts';
 
@@ -78,15 +79,26 @@ export function registerCharityRoutes(app: Express, deps: SecureRouteDeps): void
       return { ...(await adminCharity(uid)), ...(typeof out === 'string' && { id: out }) };
     });
   route('get', '/api/admin/charity', 'Could not load charity', async (req) => adminCharity((await requireAdmin(req, deps)).uid));
+  route('get', '/api/admin/charity/donations', 'Could not load the donations', async (req) => {
+    await requireAdmin(req, deps);
+    return adminDonations({ q: req.query.q, before: req.query.before });
+  });
   admin('settings', 'Could not save the settings', (b, uid) => setCharityEnabled(b.enabled, uid));
   admin('asset', 'Could not save the token', (b, uid) => saveCharityAsset(b, uid));
   admin('asset/remove', 'Could not remove the token', (b) => removeCharityAsset(b.asset));
   admin('fund', 'Could not save the fund', (b, uid) => saveFund(b, uid));
   admin('fund/status', 'Could not change the fund', (b, uid) => setFundStatus(b.id, b.status, uid));
+  admin('fund/remove', 'Could not delete the fund', (b, uid) => removeFund(b.id, uid));
+  admin('donation/edit', 'Could not save the donation', (b, uid) => editDonation(b.id, b.name, uid));
+  admin('payout/edit', 'Could not save the payout', (b, uid) => editPayout(b, uid));
+  for (const what of ['donation', 'payout', 'return'] as const) {
+    admin(`${what}/remove`, 'Could not delete the record', (b, uid) => confirmable(uid, b, deps, (proof) => removeMove(uid, what, b.id, getPool(), proof)));
+  }
   admin('payout', 'The payout failed', (b, uid) => confirmable(uid, b, deps, (proof) => payOut(uid, b, dir, getPool(), proof)));
   admin('return', 'The money could not be returned', (b, uid) => confirmable(uid, b, deps, (proof) => returnMoney(uid, b, getPool(), proof)));
   admin('report', 'Could not save the report', (b, uid) => addReport(b, uid));
-  admin('report/remove', 'Could not take the report down', (b, uid) => removeReport(b.id, b.reason, uid));
+  admin('report/edit', 'Could not save the report', (b, uid) => editReport(b, uid));
+  admin('report/remove', 'Could not delete the report', (b, uid) => removeReport(b.id, uid));
   admin('photo', 'Could not save the picture', (b, uid) => addPhoto(b.report, b.image, uid));
-  admin('photo/remove', 'Could not delete the picture', (b) => removePhoto(b.id));
+  admin('photo/remove', 'Could not delete the picture', (b, uid) => removePhoto(b.id, uid));
 }

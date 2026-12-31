@@ -71,6 +71,7 @@ export const ledgerTypeName = (t: string, L: Lf) =>
     charity_donation: L('Charity donation', 'کمک به خیریه'),
     charity_payout: L('Charity payout', 'پرداخت از خیریه'),
     charity_return: L('Charity money returned', 'برگشت به خیریه'),
+    charity_undo: L('Charity record deleted', 'حذف ثبت خیریه'),
   })[t] ?? t;
 
 type Tone = 'green' | 'yellow' | 'red' | 'slate' | 'blue';

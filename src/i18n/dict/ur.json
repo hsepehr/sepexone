@@ -1355,7 +1355,8 @@
  "Everyone sees your profile name next to the amount, and it cannot be changed later.": "سب کو رقم کے ساتھ آپ کے پروفائل کا نام نظر آتا ہے اور بعد میں تبدیل نہیں ہوتا۔",
  "Everyone sees the amount, but not your name.": "سب کو رقم نظر آتی ہے، لیکن آپ کا نام نہیں۔",
  "Where the money goes": "رقم کہاں جاتی ہے",
- "Each donation and payout is listed here at once. Nobody can delete or change it, not even an admin.": "ہر عطیہ اور ادائیگی فوراً یہاں درج ہوتی ہے۔ کوئی بھی، حتیٰ کہ ایڈمن بھی، اسے مٹا یا بدل نہیں سکتا۔",
+ "Each donation and payout is listed here at once. If a wrong record is deleted, its money goes back too, so the sums stay right.": "ہر عطیہ اور ادائیگی فوراً یہاں درج ہوتی ہے۔ اگر کوئی غلط اندراج مٹایا جائے تو اس کی رقم بھی واپس جاتی ہے، اس لیے حساب درست رہتا ہے۔",
+ "Charity donation returned to you": "خیراتی عطیہ آپ کو واپس ملا",
  "All": "سب",
  "Donations": "عطیات",
  "Payouts": "ادائیگیاں",
@@ -1368,7 +1369,6 @@
  "Reported": "رپورٹ موجود ہے",
  "Waiting for the report": "رپورٹ کا انتظار",
  "Came back to the fund:": "فنڈ میں واپس آئی:",
- "A report was taken down. Reason:": "ایک رپورٹ ہٹا دی گئی۔ وجہ:",
  "Proof {0}": "ثبوت {0}",
  "Proof": "ثبوت"
 }

@@ -1,11 +1,9 @@
-import { currentLanguage, tr } from '../i18n';
+import { currentLanguage, tr, type Language } from '../i18n';
 import { formatUnits } from './units';
 
 /** Charity as the server sends it (server/charity/charity.ts). Amounts in smallest units; USD values are those of the day itself. */
-export interface Words {
-  fa: string;
-  en: string;
-}
+/** A text in the languages an admin wrote it in; English is always there, except in some of the oldest records. */
+export type Words = Partial<Record<Language, string>>;
 export interface CharityToken {
   code: string;
   name: string;
@@ -20,8 +18,8 @@ export interface Fund {
   title: Words;
   about: Words;
   goalUsd: number | null;
-  unit: { usd: number; fa: string; en: string } | null;
-  unitWords: Words;
+  unitUsd: number | null;
+  unit: Words;
   status: 'draft' | 'open' | 'closed';
   assets: Array<{ asset: string; decimals: number; raised: string; paid: string; left: string }>;
   raisedUsd: number;
@@ -40,7 +38,6 @@ export interface Report {
   people: number | null;
   photos: string[];
   at: string;
-  removed: string | null;
 }
 export interface Move {
   tx: string;
@@ -60,8 +57,8 @@ export interface Move {
   at: string;
 }
 
-/** Texts an admin writes exist in Persian and English; Pashto readers get the Persian one. */
-export const words = (w: Words) => (['fa', 'ps'].includes(currentLanguage()) ? w.fa || w.en : w.en || w.fa);
+/** In the reader's language, otherwise in English. */
+export const words = (w: Words, lang: Language = currentLanguage()): string => w[lang] || w.en || Object.values(w)[0] || '';
 export const photoUrl = (id: string) => `/api/charity/photos/${id}`;
 export const charityLink = () => `${window.location.origin}/?section=charity`;
 export const usdText = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;

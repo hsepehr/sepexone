@@ -36,6 +36,7 @@ export type LedgerTxType =
   | 'charity_donation'
   | 'charity_payout'
   | 'charity_return'
+  | 'charity_undo'
   | 'test';
 
 export interface AccountRef {

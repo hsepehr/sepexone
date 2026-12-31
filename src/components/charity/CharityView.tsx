@@ -152,9 +152,9 @@ function FundCard({ fund: f, canGive, onGive }: { fund: Fund; canGive: boolean; 
           </div>
         </div>
         {about && <p dir="auto" className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-slate-300">{about}</p>}
-        {f.unit && (
+        {f.unitUsd !== null && (
           <p className="mt-2 text-sm text-emerald-200">
-            <bdi className="font-mono-num font-bold">{usdText(f.unit.usd)}</bdi> = <bdi>{words(f.unit)}</bdi>
+            <bdi className="font-mono-num font-bold">{usdText(f.unitUsd)}</bdi> = <bdi>{words(f.unit)}</bdi>
           </p>
         )}
         <div className="mt-auto pt-4">
