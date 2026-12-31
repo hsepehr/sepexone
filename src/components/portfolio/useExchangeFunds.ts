@@ -104,6 +104,23 @@ export interface CharityMove {
   at: string;
 }
 
+/** Deposits, Spot trades, P2P, cards, staking and fees (server/ledger/activity.ts). */
+export interface AccountMove {
+  what:
+    | 'deposit' | 'buy' | 'sell' | 'p2p_buy' | 'p2p_sell' | 'card_issue' | 'card_topup' | 'project_hold'
+    | 'stake' | 'unstake' | 'staking_reward' | 'fee' | 'project_liquidity' | 'admin_adjustment';
+  id: string;
+  direction: 'in' | 'out';
+  asset: string;
+  decimals: number;
+  amount: string;
+  quote: { asset: string; decimals: number; amount: string } | null;
+  status: string;
+  chain: string | null;
+  hash: string | null;
+  at: string;
+}
+
 /** Everything the exchange account needs: balances, deposit/withdraw config, transfers, history. */
 export function useExchangeFunds() {
   const { user } = useAuthBridge();
@@ -124,11 +141,12 @@ export function useExchangeFunds() {
   const [transfers, setTransfers] = useState<TransferRow[]>([]);
   const [gifts, setGifts] = useState<GiftMove[]>([]);
   const [charity, setCharity] = useState<CharityMove[]>([]);
+  const [activity, setActivity] = useState<AccountMove[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     if (!user) return;
-    const [dep, cfg, bal, wl, wds, me, trs, bsc] = await Promise.all([
+    const [dep, cfg, bal, wl, wds, me, trs, bsc, act] = await Promise.all([
       authedGet<{ address: string; assets: AssetInfo[] }>('/api/deposit/info'),
       authedGet<{ assets: AssetInfo[]; needsApproval?: boolean }>('/api/withdrawal/config'),
       authedGet<{ balances: BalanceRow[] }>('/api/ledger/balances'),
@@ -137,6 +155,7 @@ export function useExchangeFunds() {
       authedGet<TransferMe>('/api/transfers/me'),
       authedGet<{ transfers: TransferRow[]; gifts?: GiftMove[]; charity?: CharityMove[] }>('/api/transfers'),
       authedGet<BscInfo>('/api/bsc/info'),
+      authedGet<{ rows: AccountMove[] }>('/api/transactions/activity'),
     ]).catch(() => [] as never);
     if (!dep) return;
     if (dep.status === 503) setDepositUnavailable(dep.data.error || 'Deposits are not available yet');
@@ -161,6 +180,7 @@ export function useExchangeFunds() {
       setCharity(trs.data.charity || []);
     }
     if (bsc?.ok) setBscInfo(bsc.data);
+    if (act?.ok) setActivity(act.data.rows || []);
     setLoaded(true);
   }, [user]);
 
@@ -232,6 +252,7 @@ export function useExchangeFunds() {
     transfers,
     gifts,
     charity,
+    activity,
     decimalsOf,
   };
 }

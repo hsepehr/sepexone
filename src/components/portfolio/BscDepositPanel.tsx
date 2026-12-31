@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, ShieldCheck, Wallet } from 'lucide-react';
 import { authedPost } from '../../firebase';
-import { formatUnits, parseUnits } from '../../lib/units';
+import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { Notice, PrimaryButton, Segmented } from './Sheet';
-import { AmountBox, AssetChips } from './AssetChips';
-import { shortAddr } from './assetMeta';
+import { AmountBox, AssetChips, DetailRows } from './AssetChips';
+import { fmtUsd, shortAddr, useAssetMeta } from './assetMeta';
 import type { BscAssetInfo, ExchangeFunds } from './useExchangeFunds';
 import type { EvmVerify } from './useEvmVerify';
+import type { PendingDeposits } from './usePendingDeposits';
+import { maxDeposit, useWalletBalances } from './useWalletBalances';
 import { tr } from '../../i18n';
 
 interface ClaimResult {
@@ -24,8 +26,9 @@ function toOnchain(human: string, a: BscAssetInfo): bigint | null {
 }
 
 /** BNB Smart Chain (BEP20) deposit: from the verified wallet, or to the address and then by tx hash. */
-export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: EvmVerify }) {
+export function BscDepositPanel({ funds, evm, pending, onSent }: { funds: ExchangeFunds; evm: EvmVerify; pending: PendingDeposits; onSent: () => void }) {
   const L = tr;
+  const meta = useAssetMeta();
   const info = funds.bscInfo;
   const assets = (info?.assets || []).filter((a) => a.depositsEnabled);
   const [method, setMethod] = useState<'wallet' | 'address'>('wallet');
@@ -41,6 +44,13 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
     if (assets.length && !assets.some((a) => a.code === asset)) setAsset(assets[0].code);
   }, [assets, asset]);
   const a = assets.find((x) => x.code === asset);
+  const dec = a?.decimals ?? 6;
+  const balances = useWalletBalances('BSC', evm.connectedWallet, true);
+  const inWallet = balances?.[asset];
+  const typed = parseUnits(amount || '0', dec);
+  const tooHigh = typed !== null && inWallet !== undefined && typed > inWallet;
+  const tooLow = typed !== null && typed > 0n && typed < BigInt(a?.minDeposit || '0');
+  const usd = typed ? meta.price(asset) * Number(toInput(typed, dec)) : 0;
   const bscWallets = funds.wallets.filter((w) => w.chain === 'BSC');
 
   const describe = (r: ClaimResult): { kind: 'ok' | 'warn'; text: string } => {
@@ -71,6 +81,7 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
     setMsg(describe(r.data));
     if (r.data.status === 'done') {
       void funds.load();
+      if (r.data.deposits.length && r.data.deposits.every((d) => d.status === 'credited' && d.owner === 'you')) onSent();
       return true;
     }
     return false;
@@ -100,20 +111,16 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
     if (!a || !info?.depositAddress) return;
     const units = toOnchain(amount, a);
     if (!units || units <= 0n) return;
-    if (parseUnits(amount, a.decimals)! < BigInt(a.minDeposit || '0')) {
-      setMsg({ kind: 'error', text: L('کمتر از حداقل واریز است.', 'Below the minimum deposit.') });
-      return;
-    }
     setBusy(true);
     try {
       const hash = await evm.sendDeposit(info.depositAddress, a.contract, units);
-      setTxHash(hash);
+      pending.add({ network: 'BSC', asset, amount: String(typed ?? 0n), hash });
       setAmount('');
       setMsg({
         kind: 'ok',
         text: L('تراکنش فرستاده شد. بعد از تأیید شبکه BSC (معمولاً کمتر از یک دقیقه) به موجودی شما اضافه می‌شود.', 'Sent. It is credited once BNB Smart Chain confirms it (usually under a minute).'),
       });
-      claimSoon(hash);
+      onSent();
     } catch (err) {
       setMsg({ kind: 'error', text: err instanceof Error ? err.message.split('\n')[0] : String(err) });
     } finally {
@@ -150,7 +157,12 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
       />
       <div className="space-y-2">
         <div className="text-xs text-slate-400">{L('دارایی (BEP20)', 'Asset (BEP20)')}</div>
-        <AssetChips codes={assets.map((x) => x.code)} value={asset} onChange={setAsset} />
+        <AssetChips
+          codes={assets.map((x) => x.code)}
+          value={asset}
+          onChange={setAsset}
+          hint={(c) => (balances?.[c] ? formatUnits(balances[c], assets.find((x) => x.code === c)?.decimals ?? 6, 4) : undefined)}
+        />
       </div>
 
       {method === 'wallet' ? (
@@ -160,30 +172,44 @@ export function BscDepositPanel({ funds, evm }: { funds: ExchangeFunds; evm: Evm
             value={amount}
             onChange={setAmount}
             symbol={asset}
-            balanceLabel={a ? `min ${formatUnits(a.minDeposit || '0', a.decimals, 6)}` : undefined}
+            balanceLabel={evm.connectedWallet ? `${L('در کیف پول', 'In wallet')} ${!balances ? '…' : inWallet === undefined ? '—' : formatUnits(inWallet, dec, 6)}` : undefined}
+            onMax={inWallet ? () => setAmount(toInput(maxDeposit(asset, inWallet, dec), dec)) : undefined}
+            usd={usd > 0 ? `≈ ${fmtUsd(usd)}` : undefined}
           />
-          <div className="flex items-center justify-between gap-3 px-4 py-3 bg-white/[0.02] border border-slate-800/80 rounded-2xl text-sm">
-            <span className="text-slate-400">{L('کیف پول مبدأ', 'From wallet')}</span>
-            {evm.connectedWallet ? (
-              <span className="flex items-center gap-1.5 font-mono-num text-white" dir="ltr">
-                {shortAddr(evm.connectedWallet)}
-                {evm.connectedIsVerified ? (
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+          <DetailRows
+            rows={[
+              [
+                L('کیف پول مبدأ', 'From wallet'),
+                evm.connectedWallet ? (
+                  <span className="flex items-center gap-1.5 font-mono-num" dir="ltr">
+                    {shortAddr(evm.connectedWallet)}
+                    {evm.connectedIsVerified ? (
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <span className="text-[11px] text-amber-300 font-sans">{L('تأییدنشده', 'unverified')}</span>
+                    )}
+                  </span>
                 ) : (
-                  <span className="text-[11px] text-amber-300 font-sans">{L('تأییدنشده', 'unverified')}</span>
-                )}
-              </span>
-            ) : (
-              <span className="text-slate-500">{L('وصل نیست', 'Not connected')}</span>
-            )}
-          </div>
-          <PrimaryButton disabled={busy || evm.verifying || (evm.connectedIsVerified && !amount)}>
+                  <span className="text-slate-500">{L('وصل نیست', 'Not connected')}</span>
+                ),
+              ],
+              [
+                L('حداقل واریز', 'Minimum deposit'),
+                <span className="font-mono-num" dir="ltr">{formatUnits(a?.minDeposit || '0', dec, 6)} {asset}</span>,
+              ],
+            ]}
+          />
+          <PrimaryButton disabled={busy || evm.verifying || (evm.connectedIsVerified && (!typed || tooHigh || tooLow))}>
             {busy || evm.verifying
               ? L('در انتظار امضا…', 'Waiting for signature…')
               : !evm.connectedWallet
               ? L('اتصال کیف پول BSC', 'Connect BSC wallet')
               : evm.connectedIsVerified
-              ? L('واریز', 'Deposit')
+              ? tooHigh
+                ? L('موجودی کیف پول کافی نیست', 'Not enough in your wallet')
+                : tooLow
+                ? L('کمتر از حداقل واریز است.', 'Below the minimum deposit.')
+                : L('واریز', 'Deposit')
               : L('تأیید کیف پول با امضا (رایگان)', 'Verify wallet by signature (free)')}
           </PrimaryButton>
         </form>

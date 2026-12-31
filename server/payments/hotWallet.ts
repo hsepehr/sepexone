@@ -9,6 +9,12 @@ import { isNativeTon } from './deposits.ts';
 
 /** TON kept aside for network fees when paying out TON. */
 export const TON_FEE_RESERVE = toNano('0.05');
+/**
+ * What one payout costs the hot wallet, in nano GRAM, for the admin who sets the withdrawal fee. Measured on its own
+ * payouts: 0.0006 for GRAM, 0.0028 for a token. A receiver who never had the token also needs a token wallet, paid
+ * from the 0.05 sent along, so that case can cost up to all of it.
+ */
+export const PAYOUT_COST = { native: toNano('0.001').toString(), token: toNano('0.003').toString(), tokenMax: toNano('0.051').toString() };
 /** TON the hot wallet needs for one jetton payout (0.05 attached + fees; the excess comes back). */
 export const TON_FOR_JETTON_PAYOUT = toNano('0.1');
 

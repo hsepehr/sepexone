@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowDownToLine, Check, Copy, ShieldCheck, Wallet } from 'lucide-react';
 import { authedPost } from '../../firebase';
-import { formatUnits } from '../../lib/units';
+import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { Notice, PrimaryButton, Segmented, Sheet } from './Sheet';
-import { AmountBox, AssetChips } from './AssetChips';
-import { shortAddr } from './assetMeta';
+import { AmountBox, AssetChips, DetailRows } from './AssetChips';
+import { fmtUsd, shortAddr, useAssetMeta } from './assetMeta';
 import type { ExchangeFunds } from './useExchangeFunds';
 import type { TonVerify } from './useTonVerify';
 import type { EvmVerify } from './useEvmVerify';
 import { BscDepositPanel } from './BscDepositPanel';
 import { NetworkPicker } from './NetworkPicker';
+import type { PendingDeposits } from './usePendingDeposits';
+import { maxDeposit, useWalletBalances } from './useWalletBalances';
 import { tr } from '../../i18n';
 
 export function DepositSheet({
@@ -18,14 +20,17 @@ export function DepositSheet({
   funds,
   ton,
   evm,
+  pending,
 }: {
   open: boolean;
   onClose: () => void;
   funds: ExchangeFunds;
   ton: TonVerify;
   evm: EvmVerify;
+  pending: PendingDeposits;
 }) {
   const L = tr;
+  const meta = useAssetMeta();
   const { depositInfo, depositUnavailable, wallets } = funds;
   const [network, setNetwork] = useState<'TON' | 'BSC'>('TON');
   const bscOn = Boolean(funds.bscInfo?.depositAddress && funds.bscInfo.assets.some((a) => a.depositsEnabled));
@@ -44,10 +49,26 @@ export function DepositSheet({
     if (!open) {
       setMsg(null);
       setCopied(false);
+      setSent(false);
     }
   }, [open]);
 
+  // Once the deposit is signed there is nothing left to do here: the card closes and Activity shows the rest.
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    if (!sent) return;
+    const t = setTimeout(onClose, 2500);
+    return () => clearTimeout(t);
+  }, [sent, onClose]);
+
   const info = assets.find((a) => a.code === asset);
+  const dec = info?.decimals ?? 9;
+  const balances = useWalletBalances('TON', ton.connectedWallet, open && network === 'TON');
+  const inWallet = balances?.[asset];
+  const units = parseUnits(amount || '0', dec);
+  const tooHigh = units !== null && inWallet !== undefined && units > inWallet;
+  const tooLow = units !== null && units > 0n && units < BigInt(info?.minDeposit || '0');
+  const usd = units ? meta.price(asset) * Number(toInput(units, dec)) : 0;
 
   // The server scans the deposit address on its own only every 30 minutes (to keep the database asleep), so
   // after a transfer we ask it to look now, a few times while TON confirms it.
@@ -98,8 +119,9 @@ export function DepositSheet({
         kind: 'ok',
         text: L('انتقال امضا شد. بعد از ثبت روی شبکه TON (معمولاً کمتر از یک دقیقه) به موجودی شما اضافه می‌شود.', 'Transfer signed. It is credited once TON confirms it (usually under a minute).'),
       });
+      pending.add({ network: 'TON', asset, amount: String(units ?? 0n), hash: null });
       setAmount('');
-      checkSoon();
+      setSent(true);
     } catch (err) {
       setMsg({
         kind: 'error',
@@ -141,7 +163,7 @@ export function DepositSheet({
         </div>
       )}
       {network === 'BSC' ? (
-        <BscDepositPanel funds={funds} evm={evm} />
+        <BscDepositPanel funds={funds} evm={evm} pending={pending} onSent={() => setSent(true)} />
       ) : (
       <div className="space-y-4">
         {depositUnavailable && <Notice kind="warn">{depositUnavailable}</Notice>}
@@ -181,7 +203,12 @@ export function DepositSheet({
 
             <div className="space-y-2">
               <div className="text-xs text-slate-400">{L('دارایی', 'Asset')}</div>
-              <AssetChips codes={assets.map((a) => a.code)} value={asset} onChange={setAsset} />
+              <AssetChips
+                codes={assets.map((a) => a.code)}
+                value={asset}
+                onChange={setAsset}
+                hint={(c) => (balances?.[c] ? formatUnits(balances[c], assets.find((a) => a.code === c)?.decimals ?? 9, 2) : undefined)}
+              />
             </div>
 
             {method === 'wallet' ? (
@@ -191,31 +218,42 @@ export function DepositSheet({
                   value={amount}
                   onChange={setAmount}
                   symbol={asset}
-                  balanceLabel={info ? `min ${formatUnits(info.minDeposit || '0', info.decimals, 6)}` : undefined}
+                  balanceLabel={ton.connectedWallet ? `${L('در کیف پول', 'In wallet')} ${!balances ? '…' : inWallet === undefined ? '—' : formatUnits(inWallet, dec, 6)}` : undefined}
+                  onMax={inWallet ? () => setAmount(toInput(maxDeposit(asset, inWallet, dec), dec)) : undefined}
+                  usd={usd > 0 ? `≈ ${fmtUsd(usd)}` : undefined}
                 />
-                <div className="flex items-center justify-between gap-3 px-4 py-3 bg-white/[0.02] border border-slate-800/80 rounded-2xl text-sm">
-                  <span className="text-slate-400">{L('کیف پول مبدأ', 'From wallet')}</span>
-                  {ton.connectedWallet ? (
-                    <span className="flex items-center gap-1.5 font-mono-num text-white" dir="ltr">
-                      {shortAddr(
-                        wallets.find((w) => w.raw.toLowerCase() === ton.connectedWallet.toLowerCase())?.address ||
-                          ton.connectedWallet
-                      )}
-                      {ton.connectedIsVerified ? (
-                        <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <DetailRows
+                  rows={[
+                    [
+                      L('کیف پول مبدأ', 'From wallet'),
+                      ton.connectedWallet ? (
+                        <span className="flex items-center gap-1.5 font-mono-num" dir="ltr">
+                          {shortAddr(wallets.find((w) => w.raw.toLowerCase() === ton.connectedWallet.toLowerCase())?.address || ton.connectedWallet)}
+                          {ton.connectedIsVerified ? (
+                            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                          ) : (
+                            <span className="text-[11px] text-amber-300 font-sans">{L('تأییدنشده', 'unverified')}</span>
+                          )}
+                        </span>
                       ) : (
-                        <span className="text-[11px] text-amber-300 font-sans">{L('تأییدنشده', 'unverified')}</span>
-                      )}
-                    </span>
-                  ) : (
-                    <span className="text-slate-500">{L('وصل نیست', 'Not connected')}</span>
-                  )}
-                </div>
-                <PrimaryButton disabled={busy || (ton.connectedIsVerified && !amount)}>
+                        <span className="text-slate-500">{L('وصل نیست', 'Not connected')}</span>
+                      ),
+                    ],
+                    [
+                      L('حداقل واریز', 'Minimum deposit'),
+                      <span className="font-mono-num" dir="ltr">{formatUnits(info?.minDeposit || '0', dec, 6)} {asset}</span>,
+                    ],
+                  ]}
+                />
+                <PrimaryButton disabled={busy || sent || (ton.connectedIsVerified && (!units || tooHigh || tooLow))}>
                   {busy
                     ? L('در انتظار امضا…', 'Waiting for signature…')
                     : ton.connectedIsVerified
-                    ? L('واریز', 'Deposit')
+                    ? tooHigh
+                      ? L('موجودی کیف پول کافی نیست', 'Not enough in your wallet')
+                      : tooLow
+                      ? L('کمتر از حداقل واریز است.', 'Below the minimum deposit.')
+                      : L('واریز', 'Deposit')
                     : L('اتصال و تأیید کیف پول', 'Connect & verify wallet')}
                 </PrimaryButton>
               </form>

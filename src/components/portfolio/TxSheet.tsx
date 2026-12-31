@@ -36,6 +36,8 @@ export interface WalletTx {
   title: string;
   amount: string;
   received?: string;
+  /** a purchase: what it cost */
+  paid?: string;
   status: string;
   network: string;
   hash: string;
@@ -119,6 +121,7 @@ export function TxSheet({ open, statusOf, onClose }: { open: OpenTx; statusOf: S
       <Sheet open onClose={onClose} title={open.title}>
         <Head amount={open.amount} status={st.name} tone={st.tone} />
         <div className={box}>
+          {open.paid && <Line label={tr('پرداخت', 'Paid')}><bdi className="font-mono-num">{open.paid}</bdi></Line>}
           {open.received && <Line label={tr('دریافت', 'Received')}><bdi className="font-mono-num">{open.received}</bdi></Line>}
           {open.when && <Line label={tr('زمان', 'Time')}>{txTime(open.when)}</Line>}
           <Line label={tr('شبکه', 'Network')}>{open.network}</Line>

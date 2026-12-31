@@ -33,6 +33,16 @@ export function setBscClientForTests(c: BscClient | null) {
 }
 const bscClient = () => clientOverride || createBscClient();
 
+/** Balances of a wallet in the BEP20 tokens open for deposit, by ledger code, in ledger units. */
+export async function bscWalletBalances(input: string): Promise<Record<string, string>> {
+  const address = normalizeEvmAddress(input);
+  if (!address) throw new WithdrawalError(400, 'Invalid wallet address');
+  const client = bscClient();
+  const listings = (await loadBscListings(getPool())).filter((l) => l.deposits_enabled);
+  const units = await Promise.all(listings.map((l) => (l.contract_address ? client.getTokenBalance(l.contract_address, address) : client.getBalance(address))));
+  return Object.fromEntries(listings.map((l, i) => [l.asset, toLedger(units[i], l).toString()]));
+}
+
 const CODE_RE = /^[A-Z0-9]{2,16}$/;
 const AMOUNT_FIELDS = ['min_deposit', 'min_withdrawal', 'withdrawal_fee', 'auto_approve_max', 'hot_daily_cap', 'hot_low_balance'] as const;
 const FLAG_FIELDS = ['deposits_enabled', 'withdrawals_enabled'] as const;

@@ -12,9 +12,9 @@ import { runSigner, wakeSigner, type SignerRun } from './signerWake.ts';
 import { expireGifts } from '../gifts/gifts.ts';
 import { deliverWebhooks, expireHeldTransfers } from '../partners/partners.ts';
 import { expireReturns } from '../partners/returns.ts';
-import { registerBscRoutes } from './bscRoutes.ts';
-import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits } from './deposits.ts';
-import { CRON_HEARTBEAT_KEY, hotAssets, hotBalance, isPaused, readHeartbeat, setPaused } from './hotWallet.ts';
+import { bscWalletBalances, registerBscRoutes } from './bscRoutes.ts';
+import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits, tonWalletBalances } from './deposits.ts';
+import { CRON_HEARTBEAT_KEY, hotAssets, hotBalance, isPaused, PAYOUT_COST, readHeartbeat, setPaused } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
 import {
   adminDecide,
@@ -271,6 +271,28 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
     }
   });
 
+  /** What a wallet holds of every token that can be deposited, read from the chain (no answer rather than a wrong 0). */
+  app.get('/api/deposit/wallet-balances', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      await requireUser(req, deps);
+      const address = String(req.query.address || '');
+      if (req.query.network === 'BSC') {
+        res.json({ balances: await bscWalletBalances(address) });
+        return;
+      }
+      let owner: Address;
+      try {
+        owner = Address.parse(address);
+      } catch {
+        throw new WithdrawalError(400, 'Invalid wallet address');
+      }
+      res.json({ balances: await tonWalletBalances(tonClient(), await loadAssets(getPool()), owner) });
+    } catch (err) {
+      fail(res, err, 'Could not read the wallet balance');
+    }
+  });
+
   /** "I sent it": scan the deposit address now instead of waiting for the signer's next pass. */
   app.post('/api/deposits/check', async (req, res) => {
     try {
@@ -421,8 +443,8 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       const settings = await pool.query<{ paused: boolean; updated_by: string | null; updated_at: Date }>(
         'SELECT paused, updated_by, updated_at FROM hot_wallet_settings WHERE id',
       );
-      const limits = await pool.query<{ code: string; auto_approve_max: string; hot_daily_cap: string }>(
-        `SELECT code, auto_approve_max::text, hot_daily_cap::text FROM assets WHERE chain = 'TON' AND is_active`,
+      const limits = await pool.query<{ code: string; auto_approve_max: string; hot_daily_cap: string; withdrawal_fee: string; min_withdrawal: string }>(
+        `SELECT code, auto_approve_max::text, hot_daily_cap::text, withdrawal_fee::text, min_withdrawal::text FROM assets WHERE chain = 'TON' AND is_active`,
       );
       const usage = await pool.query<{ asset: string; used: string }>(
         `SELECT asset, coalesce(sum(net_amount), 0)::text AS used FROM withdrawals
@@ -450,6 +472,9 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
           decimals: a.decimals,
           withdrawalsEnabled: a.withdrawals_enabled,
           balance,
+          native: isNativeTon(a),
+          withdrawalFee: l?.withdrawal_fee || '0',
+          minWithdrawal: l?.min_withdrawal || '0',
           autoApproveMax: l?.auto_approve_max || '0',
           hotDailyCap: l?.hot_daily_cap || '0',
           lowBalance: a.hot_low_balance,
@@ -462,6 +487,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       res.json({
         address: address ? address.toString({ bounceable: false, urlSafe: true }) : null,
         paused: settings.rows[0]?.paused ?? true,
+        payoutCost: PAYOUT_COST,
         signer: hb
           ? {
               lastSeen: hb.at,

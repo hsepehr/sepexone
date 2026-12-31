@@ -7,7 +7,11 @@ import { after, before, describe, test } from 'node:test';
 import { Address } from '@ton/core';
 import pg from 'pg';
 import { postTransaction, reconcile, SYSTEM, userAccount, type Leg } from '../ledger/ledger.ts';
+import { accountActivity } from '../ledger/activity.ts';
 import { runMigrations } from '../ledger/migrate.ts';
+import { tonWalletBalances, type AssetRow } from '../payments/deposits.ts';
+import { placeOrder } from '../spot/engine.ts';
+import { updateMarket } from '../spot/admin.ts';
 import { ensureAccountNo } from '../transfers/transfers.ts';
 import { accountBalances, activity, holders, openWork, statement, treasury } from './stats.ts';
 import { wallets, type WalletClients } from './wallets.ts';
@@ -253,4 +257,64 @@ describe('wallets', () => {
     assert.deepEqual((await wallets(pool, clients, async () => 1)).wallets.map((w) => `${w.chain} ${w.role}`), ['TON hot', 'BSC hot', 'BSC deposit']);
     process.env.DEPOSIT_TON_ADDRESS = COLD;
   });
+});
+
+describe('the activity list of a user', () => {
+  const PAISA = 1_000_000_000n;
+  const mine = (uid: string) => accountActivity(uid, 50, pool);
+
+  test('a deposit is there with its network and hash, and only for its owner', async () => {
+    const [d, ...rest] = await mine('alice');
+    assert.deepEqual([d.what, d.direction, d.asset, d.amount, d.status, d.chain, d.hash], ['deposit', 'in', 'USDT', (1000n * USDT).toString(), 'credited', 'TON', B64]);
+    assert.match(d.id, /^D\d+$/);
+    // her 60 transfers and her withdrawal come from their own endpoints and are not repeated here
+    assert.equal(rest.length, 0);
+    assert.equal((await mine('bob'))[0].hash, BSC);
+    assert.deepEqual(await mine('carol'), []);
+  });
+
+  test('a Spot order is one line for both sides, with what each really received', async () => {
+    const fund = (uid: string, asset: string, amount: bigint) =>
+      postTransaction({ idempotencyKey: `test:fund:${uid}:${asset}`, type: 'deposit', createdBy: 'test', legs: [{ account: SYSTEM.deposits(asset), amount: -amount }, { account: userAccount(uid, asset), amount }] }, pool);
+    await updateMarket('PAISA/USDT', { status: 'active' }, 'test', pool);
+    await fund('seller', 'PAISA', 20_000n * PAISA);
+    await fund('buyer', 'USDT', 100n * USDT);
+    const order = (uid: string, side: 'buy' | 'sell', qty: bigint) =>
+      placeOrder({ owner: { type: 'user', id: uid }, market: 'PAISA/USDT', side, type: 'limit', price: 1000n, baseQty: qty }, pool);
+    await order('seller', 'sell', 5_000n * PAISA);
+    await order('seller', 'sell', 5_000n * PAISA);
+    await order('buyer', 'buy', 10_000n * PAISA); // two fills
+    const buys = await mine('buyer');
+    assert.deepEqual(buys.map((r) => [r.what, r.direction, r.asset, r.quote?.asset, r.quote?.amount]), [['buy', 'in', 'PAISA', 'USDT', (10n * USDT).toString()]]);
+    const got = await pool.query<{ balance: string }>(`SELECT balance::text FROM accounts WHERE owner_id = 'buyer' AND asset = 'PAISA' AND kind = 'available'`);
+    assert.equal(buys[0].amount, got.rows[0].balance);
+    const sells = await mine('seller');
+    assert.deepEqual(sells.map((r) => [r.what, r.direction, r.amount]), [['sell', 'out', (5_000n * PAISA).toString()], ['sell', 'out', (5_000n * PAISA).toString()]]);
+    const usdt = await pool.query<{ balance: string }>(`SELECT balance::text FROM accounts WHERE owner_id = 'seller' AND asset = 'USDT' AND kind = 'available'`);
+    assert.equal(sells.reduce((n, r) => n + BigInt(r.quote!.amount), 0n).toString(), usdt.rows[0].balance);
+  });
+
+  test('stakes, rewards and fees are there; locks and transfers are not', async () => {
+    const move = (type: 'stake' | 'unstake' | 'staking_reward' | 'fee' | 'order_lock', legs: Leg[]) => postTransaction({ idempotencyKey: `test:dave:${type}`, type, createdBy: 'test', legs }, pool);
+    await transfer('TCCCCCCCCCCCCCC', 'alice', 'dave', 20n * USDT);
+    const free = userAccount('dave', 'USDT');
+    await move('stake', [{ account: free, amount: -5n * USDT }, { account: userAccount('dave', 'USDT', 'staked'), amount: 5n * USDT }]);
+    await move('unstake', [{ account: userAccount('dave', 'USDT', 'staked'), amount: -5n * USDT }, { account: free, amount: 5n * USDT }]);
+    await move('fee', [{ account: free, amount: -USDT }, { account: SYSTEM.fees('USDT'), amount: USDT }]);
+    await move('order_lock', [{ account: free, amount: -USDT }, { account: userAccount('dave', 'USDT', 'locked', 'spot'), amount: USDT }]);
+    assert.deepEqual((await mine('dave')).map((r) => [r.what, r.direction, r.amount]), [['fee', 'out', '1000000'], ['unstake', 'in', '5000000'], ['stake', 'out', '5000000']]);
+  });
+});
+
+test('wallet balances: the coin and each token open for deposit, by contract and not by name', async () => {
+  const master = Address.parseRaw(`0:${'11'.repeat(32)}`);
+  const other = Address.parseRaw(`0:${'22'.repeat(32)}`);
+  const asset = (code: string, contract: string | null, on = true) => ({ code, decimals: 9, contract_address: contract, deposits_enabled: on }) as AssetRow;
+  const client = { getTonBalance: async () => 3n, getJettonBalances: async () => new Map([[master.toRawString(), 7n]]) };
+  assert.deepEqual(
+    await tonWalletBalances(client, [asset('GRAM', null), asset('ANTS', master.toString()), asset('PAISA', other.toString()), asset('OFF', other.toString(), false)], master),
+    { GRAM: '3', ANTS: '7', PAISA: '0' },
+  );
+  const down = { ...client, getJettonBalances: async () => { throw new Error('down'); } };
+  await assert.rejects(tonWalletBalances(down, [asset('ANTS', master.toString())], master));
 });
