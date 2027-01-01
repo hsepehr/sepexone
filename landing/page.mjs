@@ -45,7 +45,7 @@ export function page({ lang, t: raw, appUrl, siteUrl, files }) {
 ${visual}
 </article>`;
   const book = (price, width, side) => `<div class="level ${side}"><i style="width:${width}%"></i><span>${price}</span><span>${(width * 410).toLocaleString('en-US')}</span></div>`;
-  const item = (id, soon) => `<div class="item"><h3>${t[`${id}T`]}${soon ? ` <small>${t.soon}</small>` : ''}</h3><p>${t[`${id}P`]}</p></div>`;
+  const item = (id) => `<div class="item"><h3>${t[`${id}T`]}</h3><p>${t[`${id}P`]}</p></div>`;
   const qa = (i, open) => `<details${open ? ' open' : ''}><summary>${t[`q${i}`]}</summary><p>${t[`a${i}`]}</p></details>`;
   const col = (title, links) => `<div><b>${title}</b>${links.map(([label, href]) => `<a href="${href}">${label}</a>`).join('')}</div>`;
   const alternates = siteUrl
@@ -119,7 +119,7 @@ ${way('p2p', `<ol class="panel pale steps">${[1, 2, 3].map((i) => `<li><b>${t[`p
 <section id="earn"><div class="wrap stack">
 <h2>${t.earnT}</h2>
 <div class="points"><div><h3>${t.pointsT}</h3><p>${t.pointsP}</p><a href="${app('points')}">${t.pointsGo}</a></div><div class="referral"><h4>${t.referralT}</h4><p>${t.referralP}</p></div></div>
-<div class="grid">${item('staking', true)}${item('pools')}${item('card')}${item('gift')}${item('transfer')}${item('charity')}</div>
+<div class="grid">${item('staking')}${item('pools')}${item('card')}${item('gift')}${item('transfer')}${item('charity')}</div>
 </div></section>
 
 <section id="security" class="deep"><div class="wrap split">
