@@ -1449,5 +1449,12 @@
  "Not needed": "Gerekli değil",
  "Less than a minute": "Bir dakikadan az",
  "My Futures": "Vadeli hesabım",
- "The other way: from Futures to Sepex": "Tersi: vadeli işlemlerden Sepex'e"
+ "The other way: from Futures to Sepex": "Tersi: vadeli işlemlerden Sepex'e",
+ "Fast order": "Hızlı emir",
+ "Long": "Long",
+ "Short": "Short",
+ "Max {0}": "Maks. {0}",
+ "Qty ({0})": "Miktar ({0})",
+ "Move": "Taşı",
+ "The order was not placed": "Emir verilmedi"
 }

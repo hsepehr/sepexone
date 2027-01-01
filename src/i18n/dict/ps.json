@@ -1844,5 +1844,12 @@
  "Not needed": "اړتیا نشته",
  "Less than a minute": "له یوې دقیقې کم",
  "My Futures": "زما فیوچرز",
- "The other way: from Futures to Sepex": "برعکس: له فیوچرز څخه Sepex ته"
+ "The other way: from Futures to Sepex": "برعکس: له فیوچرز څخه Sepex ته",
+ "Fast order": "چټک فرمایش",
+ "Long": "لانګ",
+ "Short": "شارټ",
+ "Max {0}": "تر ټولو زیات {0}",
+ "Qty ({0})": "اندازه ({0})",
+ "Move": "خوځول",
+ "The order was not placed": "فرمایش ثبت نه شو"
 }

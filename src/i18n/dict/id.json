@@ -1449,5 +1449,12 @@
  "Not needed": "Tidak perlu",
  "Less than a minute": "Kurang dari satu menit",
  "My Futures": "Futures Saya",
- "The other way: from Futures to Sepex": "Sebaliknya: dari Futures ke Sepex"
+ "The other way: from Futures to Sepex": "Sebaliknya: dari Futures ke Sepex",
+ "Fast order": "Order cepat",
+ "Long": "Long",
+ "Short": "Short",
+ "Max {0}": "Maks {0}",
+ "Qty ({0})": "Jml ({0})",
+ "Move": "Pindahkan",
+ "The order was not placed": "Order tidak terkirim"
 }

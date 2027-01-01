@@ -13,6 +13,7 @@ import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
 import { chartTypePlugin } from './FuturesChartType';
 import { dayStatsPlugin } from './FuturesDayStats';
+import { fastOrderPlugin } from './FuturesFastOrder';
 import { FuturesLoading } from './FuturesLoading';
 import { FuturesTabs } from './FuturesTabs';
 import { FuturesTransferHost, futuresTransferPlugin } from './FuturesTransfer';
@@ -145,7 +146,7 @@ const APP_ICONS = { main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-
 const widgetConfigs = () => ({ announcement: { excludeOfficial: true }, marketTabs: (...args: Parameters<typeof marketTabs>) => marketTabs(...args) });
 /** Prediction markets are still "coming soon" in the site menu. */
 const FEATURES = { prediction: false };
-const PLUGINS = [dayStatsPlugin, chartTypePlugin, futuresTransferPlugin];
+const PLUGINS = [dayStatsPlugin, chartTypePlugin, futuresTransferPlugin, fastOrderPlugin];
 
 // Portfolio, Markets and referral load when one of them is opened first.
 const FuturesPages = lazy(() => import('./FuturesPages'));

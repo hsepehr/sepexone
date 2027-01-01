@@ -1449,5 +1449,12 @@
  "Not needed": "غير مطلوب",
  "Less than a minute": "أقل من دقيقة",
  "My Futures": "عقودي الآجلة",
- "The other way: from Futures to Sepex": "العكس: من العقود الآجلة إلى Sepex"
+ "The other way: from Futures to Sepex": "العكس: من العقود الآجلة إلى Sepex",
+ "Fast order": "أمر سريع",
+ "Long": "شراء (Long)",
+ "Short": "بيع (Short)",
+ "Max {0}": "الأقصى {0}",
+ "Qty ({0})": "الكمية ({0})",
+ "Move": "نقل",
+ "The order was not placed": "لم يتم تنفيذ الأمر"
 }

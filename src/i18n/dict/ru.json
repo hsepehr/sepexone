@@ -1449,5 +1449,12 @@
  "Not needed": "Не нужна",
  "Less than a minute": "Меньше минуты",
  "My Futures": "Мои фьючерсы",
- "The other way: from Futures to Sepex": "Наоборот: с фьючерсов на Sepex"
+ "The other way: from Futures to Sepex": "Наоборот: с фьючерсов на Sepex",
+ "Fast order": "Быстрый ордер",
+ "Long": "Лонг",
+ "Short": "Шорт",
+ "Max {0}": "Макс. {0}",
+ "Qty ({0})": "Кол-во ({0})",
+ "Move": "Переместить",
+ "The order was not placed": "Ордер не размещён"
 }
