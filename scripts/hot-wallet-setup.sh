@@ -242,7 +242,18 @@ fi
 echo
 echo "Test: waking the signer once (it sleeps otherwise)..."
 SIGNER_SELF_URL=$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')
-curl -s -m 280 -X POST -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$SIGNER_SELF_URL/wake" || true
+# Right after a deploy, or with an old Cloud Shell login, Google can refuse the first calls (401/403): this is only
+# this test call, the website wakes the signer with its own account. So try again before worrying anyone.
+for TRY in 1 2 3 4; do
+  CODE=$(curl -s -m 280 -o "$WORK/wake.txt" -w '%{http_code}' -X POST \
+    -H "Authorization: Bearer $(gcloud auth print-identity-token 2>/dev/null || true)" "$SIGNER_SELF_URL/wake" || true)
+  case "$CODE" in 401|403) [ "$TRY" = 4 ] || sleep 15 ;; *) break ;; esac
+done
+case "$CODE" in
+  200) cat "$WORK/wake.txt" ;;
+  401|403) echo "     Google refused this test call ($CODE). The signer is deployed; check it in the admin panel (Refresh)." ;;
+  *) echo "     no good answer (HTTP $CODE):"; head -c 500 "$WORK/wake.txt" 2>/dev/null || true ;;
+esac
 echo
 
 echo

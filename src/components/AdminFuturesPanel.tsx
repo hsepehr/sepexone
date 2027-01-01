@@ -50,6 +50,30 @@ export function AdminFuturesPanel({ fa }: { fa: boolean }) {
     setMsg(r.ok ? ok : err(r.data));
     void load();
   };
+  /** Has the signer look at the account now (the panel only shows its last look), then shows what it found. */
+  const refresh = async () => {
+    if (!info?.status && info?.paused) return void load(); // not opened yet, so there is nothing to look at
+    setBusy(true);
+    setMsg(L('سرویس امضا حساب را بررسی می‌کند…', 'The signer is checking the account…'));
+    const asked = Date.now();
+    let found = false;
+    try {
+      const r = await authedPost('/api/futures/check', {});
+      if (!r.ok) throw new Error(err(r.data));
+      while (!found && Date.now() - asked < 60_000) {
+        await new Promise((res) => setTimeout(res, 4000));
+        const s = await authedGet<Info>('/api/admin/futures');
+        if (!s.ok) throw new Error(err(s.data));
+        setInfo(s.data);
+        found = s.data.status !== null && s.data.status.secondsAgo < (Date.now() - asked) / 1000;
+      }
+      setMsg(found ? L('به‌روز شد.', 'Up to date.') : L('سرویس امضا هنوز جواب نداده است. یک دقیقه بعد دوباره امتحان کنید.', 'The signer has not answered yet. Try again in a minute.'));
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const togglePause = async () => {
     if (!info) return;
     const paused = !info.paused;
@@ -86,7 +110,7 @@ export function AdminFuturesPanel({ fa }: { fa: boolean }) {
         <h2 className="text-sm font-semibold text-white">{L('حساب Sepex در فیوچرز (انتقال رایگان)', "Sepex's account in Futures (free transfers)")}</h2>
         {info && (
           <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => void load()} className="px-3 py-1 rounded text-xs font-semibold bg-slate-700 text-white cursor-pointer">
+            <button type="button" disabled={busy} onClick={() => void refresh()} className="px-3 py-1 rounded text-xs font-semibold bg-slate-700 text-white cursor-pointer">
               {L('به‌روزرسانی', 'Refresh')}
             </button>
             <button type="button" disabled={busy} onClick={() => void togglePause()} className={`px-3 py-1 rounded text-xs font-semibold cursor-pointer text-white ${info.paused ? 'bg-emerald-600' : 'bg-rose-600'}`}>
