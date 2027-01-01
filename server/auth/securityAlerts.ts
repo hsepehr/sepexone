@@ -10,7 +10,7 @@
 import { sendTelegram } from '../p2p/p2p.ts';
 import { addAlertMessage } from '../messages/messages.ts';
 import type { SecureRouteDeps } from '../secureRoutes.ts';
-import { withLink } from '../site.ts';
+import { withUserLinks } from '../site.ts';
 import { emailAlert } from './mail.ts';
 
 const MAX_WAIT_MS = 5000; // the server may be paused once the request is answered, so a slow email needs this time
@@ -69,7 +69,10 @@ export async function alertUser(
       .then(run)
       .catch((err: unknown) => console.error(`[security] user alert by ${way} failed`, (err as Error).message));
   const work = Promise.all([
-    attempt('Telegram', async () => Promise.all((await telegramIdsOf(uid, deps)).map((id) => send(id, withLink(text)).catch(() => false)))),
+    attempt('Telegram', async () => {
+      const m = withUserLinks(text);
+      await Promise.all((await telegramIdsOf(uid, deps)).map((id) => send(id, m.text, m.entities).catch(() => false)));
+    }),
     attempt('bell', () => bell(uid, alert)),
     attempt('email', () => email(uid, text, deps)),
   ]);

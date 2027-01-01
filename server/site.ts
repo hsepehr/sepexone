@@ -18,3 +18,42 @@ export function siteHosts(): string[] {
 
 /** `text` with a link to a page of the website under it. */
 export const withLink = (text: string, page = ''): string => (siteUrl() ? `${text}\n${siteUrl()}${page}` : text);
+
+/** Opens the site inside Telegram (TELEGRAM_MINI_APP, a t.me link). `start` names a page: see startPath in src/lib/telegram.ts. */
+export function miniAppUrl(start = ''): string {
+  const base = (process.env.TELEGRAM_MINI_APP || '').trim().replace(/\/+$/, '');
+  if (!/^https:\/\/t\.me\/\w+(\/\w+)?$/.test(base)) return '';
+  return start ? `${base}?startapp=${start}` : base;
+}
+
+export interface TextLink {
+  type: 'text_link';
+  offset: number;
+  length: number;
+  url: string;
+}
+
+/** Both ways in, for messages to users: the Mini App and the website. */
+const userLinks = (page: string, start: string) =>
+  [
+    { text: 'dApp', url: miniAppUrl(start) },
+    { text: 'Sepex', url: siteUrl() && `${siteUrl()}${page}` },
+  ].filter((l) => l.url);
+
+/**
+ * `text` with "dApp | Sepex" under it, for a Telegram message to a user. The words are linked with `entities`, not
+ * HTML, so names and chat text inside the message need no escaping.
+ */
+export function withUserLinks(text: string, page = '', start = ''): { text: string; entities: TextLink[] } {
+  const entities: TextLink[] = [];
+  let out = text;
+  for (const l of userLinks(page, start)) {
+    out += entities.length ? ' | ' : '\n\n';
+    entities.push({ type: 'text_link', offset: out.length, length: l.text.length, url: l.url });
+    out += l.text;
+  }
+  return { text: out, entities };
+}
+
+/** The same two links as one row of buttons; Telegram takes only https ones. Empty when nothing is set. */
+export const userLinkButtons = () => userLinks('', '').filter((l) => l.url.startsWith('https://'));

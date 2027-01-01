@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { activateLanguage, savedLanguage } from './i18n';
+import { openStartPage } from './lib/telegram';
 import type { LegalPageId } from './legal/content.ts';
 import { polyfillCountryFlagEmojis } from 'country-flag-emoji-polyfill';
 import flagFont from 'country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2?url';
@@ -18,6 +19,7 @@ const P2PAdminApp = lazy(() => import('./p2p/admin/P2PAdminApp.tsx'));
 const LegalPage = lazy(() => import('./legal/LegalPage.tsx'));
 const LEGAL_PATHS: Record<string, LegalPageId> = { '/terms': 'terms', '/privacy': 'privacy', '/risk': 'risk', '/contact': 'contact' };
 
+openStartPage(); // before the address is read
 const path = window.location.pathname.replace(/\/+$/, '');
 const root = createRoot(document.getElementById('root')!);
 function render() {

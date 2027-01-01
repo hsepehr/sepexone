@@ -21,6 +21,7 @@ if (!url || /prod/i.test(url)) {
 const pool = new pg.Pool({ connectionString: url, max: 10 });
 delete process.env.ADMIN_TELEGRAM_CHAT_ID;
 process.env.APP_URL = 'https://sepex.test';
+process.env.TELEGRAM_MINI_APP = 'https://t.me/Sepex_bot/Sepex';
 // verification is open only with somewhere to store files
 process.env.KYC_FILE_KEY = 'ab'.repeat(32);
 process.env.KYC_LOCAL_DIR = os.tmpdir();
@@ -124,7 +125,7 @@ describe('support chat', () => {
   test('/start shows the menu; verification answers never go to support', async () => {
     await send(77777, { text: '/start' });
     const menu = JSON.stringify(to(77777)[0].p.reply_markup);
-    assert.match(menu, /Open Sepex.*Verify my identity.*Contact support/);
+    assert.match(menu, /dApp.*t\.me\/Sepex_bot\/Sepex.*Sepex.*sepex\.test.*Verify my identity.*Contact support/);
     await tap(77777, 'support');
     assert.match(to(77777).at(-1)!.p.text, /Write your message/);
     await tap(77777, 'start');

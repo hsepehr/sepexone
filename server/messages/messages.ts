@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import { getPool } from '../ledger/db.ts';
-import { siteUrl } from '../site.ts';
+import { userLinkButtons } from '../site.ts';
 import type { Tg } from '../telegram/api.ts';
 
 export class MessageError extends Error {
@@ -87,7 +87,7 @@ export async function sendBatch(id: string, tg: Tg, pool: pg.Pool = getPool(), f
   if (!m) return { waitSeconds: 0 };
   // claimed by a server that stopped: it may have arrived, so it is never sent again
   await pool.query("UPDATE admin_message_targets SET state = 'failed', updated_at = now() WHERE message_id = $1 AND state = 'sending' AND updated_at < now() - interval '2 minutes'", [id]);
-  const url = siteUrl();
+  const links = userLinkButtons();
   const text = `📢 ${m.title}\n\n${m.body}`;
   const until = Date.now() + forMs;
   while (Date.now() < until) {
@@ -104,7 +104,7 @@ export async function sendBatch(id: string, tg: Tg, pool: pg.Pool = getPool(), f
     const results = await Promise.all(
       claimed.rows.map(async ({ tg_id }) => {
         try {
-          await tg.call('sendMessage', { chat_id: tg_id, text, link_preview_options: { is_disabled: true }, ...(url.startsWith('https://') ? { reply_markup: { inline_keyboard: [[{ text: 'Sepex', url }]] } } : {}) });
+          await tg.call('sendMessage', { chat_id: tg_id, text, link_preview_options: { is_disabled: true }, ...(links.length ? { reply_markup: { inline_keyboard: [links] } } : {}) });
           return { tg_id, state: 'sent' };
         } catch (e) {
           const why = (e as Error).message;
