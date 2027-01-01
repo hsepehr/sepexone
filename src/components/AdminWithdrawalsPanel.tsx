@@ -7,7 +7,7 @@ interface Row {
   id: string;
   uid: string;
   asset: string;
-  network?: 'TON' | 'BSC';
+  network?: 'TON' | 'BSC' | 'FUTURES';
   amount: string;
   netAmount: string;
   toAddress: string;
@@ -96,7 +96,7 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
                 {w.first && <span className="ms-1 px-1 rounded bg-rose-500/20 text-rose-200 text-[10px]">{fa ? 'اولین برداشت' : 'first withdrawal'}</span>}
                 {w.blocked && <span className="ms-1 px-1 rounded bg-rose-600 text-white text-[10px]">{fa ? 'حساب بسته' : 'account closed'}</span>}
                 {w.kycVerified && <span className="ms-1 px-1 rounded bg-emerald-500/20 text-emerald-200 text-[10px]">{fa ? 'احراز شده' : 'KYC ok'}</span>}
-                {w.network === 'BSC' && <span className="ms-1 px-1 rounded bg-amber-500/20 text-amber-200 text-[10px]">BSC</span>}
+                {w.network && w.network !== 'TON' && <span className="ms-1 px-1 rounded bg-amber-500/20 text-amber-200 text-[10px]">{w.network === 'FUTURES' ? (fa ? 'به فیوچرز' : 'to Futures') : w.network}</span>}
               </td>
               <td className="py-2 font-mono-num" title={fa ? 'خالص پس از کارمزد' : 'net after fee'}>
                 {formatUnits(w.amount, w.decimals)}
@@ -104,7 +104,7 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
               </td>
               <td className="py-2 font-mono-num">
                 <a
-                  href={w.network === 'BSC' ? `https://bscscan.com/address/${w.toAddress}` : `https://tonviewer.com/${w.toAddress}`}
+                  href={w.network && w.network !== 'TON' ? `https://bscscan.com/address/${w.toAddress}` : `https://tonviewer.com/${w.toAddress}`}
                   target="_blank"
                   rel="noreferrer"
                   className="hover:text-sky-300"

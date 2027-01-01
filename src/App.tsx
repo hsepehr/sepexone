@@ -23,6 +23,7 @@ import { ReceivedTransfersNotice } from './components/ReceivedTransfersNotice';
 import { TelegramBrowserNotice } from './components/TelegramBrowserNotice';
 import { PATHS } from './components/futures/futuresPaths';
 import { pickFuturesMarket, setFuturesPath } from './lib/futuresMarket';
+import { onFuturesTransfer } from './lib/futuresTransfer';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { captureFuturesReferral } from './lib/futuresReferral';
 import { captureGiftCode } from './lib/gifts';
@@ -71,6 +72,16 @@ function ExchangeShell() {
     if (s !== 'futures') setFuturesPath(PATHS.trade); // Futures opens on its trading page again
     setActive(s);
   };
+
+  // "Futures to Sepex" is signed inside Futures, so asking for it anywhere opens that page
+  useEffect(
+    () =>
+      onFuturesTransfer(() => {
+        pickedRef.current = true;
+        setActive('futures');
+      }),
+    [],
+  );
 
   // phones and tablets have their own bars at the bottom
   const isDesktop = useMediaQuery('(min-width: 1024px)');

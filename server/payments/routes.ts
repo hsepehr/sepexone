@@ -13,6 +13,8 @@ import { expireGifts } from '../gifts/gifts.ts';
 import { deliverWebhooks, expireHeldTransfers } from '../partners/partners.ts';
 import { expireReturns } from '../partners/returns.ts';
 import { bscWalletBalances, registerBscRoutes } from './bscRoutes.ts';
+import { futuresScanDue } from './futures.ts';
+import { assertFuturesAccount, registerFuturesRoutes } from './futuresRoutes.ts';
 import { claimUnmatchedDeposits, isNativeTon, loadAssets, scanDeposits, tonWalletBalances } from './deposits.ts';
 import { CRON_HEARTBEAT_KEY, hotAssets, hotBalance, isPaused, PAYOUT_COST, readHeartbeat, setPaused } from './hotWallet.ts';
 import { buildJettonTransfer } from './tonPayloads.ts';
@@ -348,13 +350,15 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
       if (!needLedger(res)) return;
       const user = await requireUser(req, deps);
       const body = req.body as { asset?: unknown; amount?: unknown; toAddress?: unknown; network?: unknown };
+      const network = body.network === 'BSC' || body.network === 'FUTURES' ? body.network : 'TON';
+      if (network === 'FUTURES') await assertFuturesAccount(String(body.toAddress || ''));
       const w = await confirmable(user.uid, req.body, deps, (proof) =>
         requestWithdrawal({
           uid: user.uid,
           asset: String(body.asset || ''),
           amount: String(body.amount || ''),
           toAddress: String(body.toAddress || ''),
-          network: body.network === 'BSC' ? 'BSC' : 'TON',
+          network,
           proof,
         }),
       );
@@ -565,6 +569,7 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
   });
 
   registerBscRoutes(app, deps, needLedger);
+  registerFuturesRoutes(app, deps, needLedger);
 
   /* ---------- cron: deposits scan + delayed withdrawals (no keys here) ---------- */
   app.all('/api/cron/payments-tick', async (req, res) => {
@@ -591,9 +596,10 @@ export function registerPaymentRoutes(app: Express, deps: SecureRouteDeps): void
         return null;
       });
       let signer: SignerRun | 'not_needed' | 'still_running' = 'not_needed';
-      if (queued > 0) {
+      // or when someone sent money from Futures, which only the signer can see
+      if (queued > 0 || (await futuresScanDue(getPool()))) {
         // cron-job.org gives up after 30 s; the pass goes on in the background if it takes longer
-        signer = await Promise.race([runSigner('cron: payouts waiting'), new Promise<'still_running'>((r) => setTimeout(() => r('still_running'), 20_000))]);
+        signer = await Promise.race([runSigner('cron: payouts or Futures transfers waiting'), new Promise<'still_running'>((r) => setTimeout(() => r('still_running'), 20_000))]);
       }
       await getPool()
         .query(

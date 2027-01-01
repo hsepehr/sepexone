@@ -396,12 +396,13 @@ export function PortfolioView() {
       });
     }
     for (const m of funds.activity) {
-      const title = trPair(MOVE_LABEL[m.what] ?? { fa: m.what, en: m.what });
+      const fromFutures = m.what === 'deposit' && m.chain === 'FUTURES';
+      const title = fromFutures ? L('انتقال از فیوچرز', 'Transfer from Futures') : trPair(MOVE_LABEL[m.what] ?? { fa: m.what, en: m.what });
       const plus = m.direction === 'in';
       const amount = `${plus ? '+' : '-'}${formatUnits(m.amount, m.decimals, 6)} ${m.asset}`;
       const quote = m.quote && `${formatUnits(m.quote.amount, m.quote.decimals, 6)} ${m.quote.asset}`;
       const kind = MOVE_KIND[m.what];
-      const chain = m.chain ?? '';
+      const chain = fromFutures ? '' : m.chain ?? '';
       items.push({
         key: `move-${m.what}-${m.id}-${m.asset}`,
         icon: m.quote ? 'swap' : plus ? 'in' : 'out',
@@ -421,7 +422,7 @@ export function PortfolioView() {
       items.push({
         key: `wd-${w.id}`,
         icon: 'out',
-        title: L('برداشت', 'Withdrawal'),
+        title: w.network === 'FUTURES' ? L('انتقال به فیوچرز', 'Transfer to Futures') : L('برداشت', 'Withdrawal'),
         sub: `${L('به', 'To')} ${shortAddr(w.toAddress)}`,
         amount: `-${formatUnits(w.netAmount, funds.decimalsOf(w.asset), 6)} ${w.asset}`,
         positive: false,

@@ -39,7 +39,7 @@ export async function accountActivity(uid: string, limit = 50, pool: pg.Pool = g
   const r = await pool.query<Raw>(
     `SELECT x.*, a.decimals, q.decimals AS quote_decimals FROM (
        (SELECT 'deposit' AS what, 'D' || id AS id, 'in' AS direction, asset, amount::text, NULL::text AS quote_asset, NULL::text AS quote_amount,
-               status, chain, split_part(tx_hash, ':', 1) AS hash, created_at AS at
+               status, chain, CASE WHEN chain <> 'FUTURES' THEN split_part(tx_hash, ':', 1) END AS hash, created_at AS at
           FROM chain_deposits WHERE uid = $1 ORDER BY id DESC LIMIT $2)
        UNION ALL
        -- one line per order, however many fills it took; the fee is in what the user receives

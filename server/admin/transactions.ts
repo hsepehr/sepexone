@@ -109,7 +109,7 @@ const SOURCES: Record<SourceKind, Source> = {
     select: select(
       {
         row: 'd.id::text', id: `'D' || d.id`, status: 'd.status', asset: 'd.asset', amount: 'd.amount::text', to_uid: 'd.uid', chain: 'd.chain',
-        hash: `split_part(d.tx_hash, ':', 1)`, address: 'd.from_address', ledger_tx: 'd.ledger_tx_id::text', created_at: 'd.created_at',
+        hash: `CASE WHEN d.chain <> 'FUTURES' THEN split_part(d.tx_hash, ':', 1) END`, address: 'd.from_address', ledger_tx: 'd.ledger_tx_id::text', created_at: 'd.created_at',
       },
       'chain_deposits d',
     ),
@@ -119,7 +119,7 @@ const SOURCES: Record<SourceKind, Source> = {
     select: select(
       {
         row: 'w.id::text', id: 'w.public_id', status: 'w.status', asset: 'w.asset', amount: 'w.amount::text', fee: 'w.fee::text', from_uid: 'w.uid',
-        chain: 'w.network', hash: 'w.tx_hash', address: 'w.to_address', note: 'w.error', created_at: 'w.created_at',
+        chain: 'w.network', hash: `CASE WHEN w.network <> 'FUTURES' THEN w.tx_hash END`, address: 'w.to_address', note: 'w.error', created_at: 'w.created_at',
       },
       'withdrawals w',
     ),

@@ -41,13 +41,17 @@ export interface BscListing {
   daily_withdrawal_cap: string; // per user, shared with the asset's other networks
 }
 
-export async function loadBscListings(db: pg.Pool | pg.PoolClient, opts: { includeInactive?: boolean } = {}): Promise<BscListing[]> {
+export const loadBscListings = (db: pg.Pool | pg.PoolClient, opts: { includeInactive?: boolean } = {}): Promise<BscListing[]> => loadListings(db, BSC, opts);
+
+/** The listings of any network in asset_networks (BSC, or FUTURES, where the contract is the token's name). */
+export async function loadListings(db: pg.Pool | pg.PoolClient, network: string, opts: { includeInactive?: boolean } = {}): Promise<BscListing[]> {
   const r = await db.query<BscListing>(
     `SELECT n.asset, a.decimals, n.contract_address, n.onchain_decimals, n.deposits_enabled, n.withdrawals_enabled,
             n.min_deposit::text, n.min_withdrawal::text, n.withdrawal_fee::text, n.auto_approve_max::text,
             n.hot_daily_cap::text, n.hot_low_balance::text, a.daily_withdrawal_cap::text
        FROM asset_networks n JOIN assets a ON a.code = n.asset
-      WHERE n.network = 'BSC' ${opts.includeInactive ? '' : 'AND a.is_active'} ORDER BY n.asset`,
+      WHERE n.network = $1 ${opts.includeInactive ? '' : 'AND a.is_active'} ORDER BY n.asset`,
+    [network],
   );
   return r.rows;
 }

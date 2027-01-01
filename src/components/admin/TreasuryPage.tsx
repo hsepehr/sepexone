@@ -31,7 +31,7 @@ interface WalletAsset {
   low: boolean;
 }
 interface ExchangeWallet {
-  chain: 'TON' | 'BSC';
+  chain: 'TON' | 'BSC' | 'FUTURES';
   role: 'hot' | 'deposit';
   address: string | null;
   error: string | null;
@@ -49,10 +49,10 @@ function WalletCard({ w }: { w: ExchangeWallet }) {
       <div className="flex items-start justify-between gap-3 px-4 pt-4">
         <div className="min-w-0">
           <h3 className="text-sm font-bold">
-            {w.role === 'hot' ? L('{0} hot wallet', 'هات‌والت {0}').replace('{0}', w.chain) : L('{0} deposit and cold wallet', 'والت واریز و سرد {0}').replace('{0}', w.chain)}
+            {w.chain === 'FUTURES' ? L('Sepex account in Futures', 'حساب Sepex در فیوچرز') : w.role === 'hot' ? L('{0} hot wallet', 'هات‌والت {0}').replace('{0}', w.chain) : L('{0} deposit and cold wallet', 'والت واریز و سرد {0}').replace('{0}', w.chain)}
           </h3>
           <p className="text-[11px] text-slate-500">
-            {w.role === 'hot' ? L('Pays withdrawals automatically', 'برداشت‌ها را خودکار پرداخت می‌کند') : L('User deposits arrive here', 'واریز کاربران به اینجا می‌آید')}
+            {w.chain === 'FUTURES' ? L('Free transfers to and from Futures, as the signer last saw it', 'انتقال‌های رایگان فیوچرز؛ آخرین موجودی که سرویس امضا دیده') : w.role === 'hot' ? L('Pays withdrawals automatically', 'برداشت‌ها را خودکار پرداخت می‌کند') : L('User deposits arrive here', 'واریز کاربران به اینجا می‌آید')}
           </p>
         </div>
         <Num className={cx('flex-none text-lg font-extrabold', w.role === 'hot' ? 'text-amber-300' : 'text-white')}>{w.address && !w.error ? fmtUsd(total) : '—'}</Num>

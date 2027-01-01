@@ -15,6 +15,7 @@ import { chartTypePlugin } from './FuturesChartType';
 import { dayStatsPlugin } from './FuturesDayStats';
 import { FuturesLoading } from './FuturesLoading';
 import { FuturesTabs } from './FuturesTabs';
+import { FuturesTransferHost, futuresTransferPlugin } from './FuturesTransfer';
 import { parseFuturesPath, PATHS } from './futuresPaths';
 import { marketTabs } from './marketTabs';
 import { useHeaderSlot } from './useHeaderSlot';
@@ -144,7 +145,7 @@ const APP_ICONS = { main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-
 const widgetConfigs = () => ({ announcement: { excludeOfficial: true }, marketTabs: (...args: Parameters<typeof marketTabs>) => marketTabs(...args) });
 /** Prediction markets are still "coming soon" in the site menu. */
 const FEATURES = { prediction: false };
-const PLUGINS = [dayStatsPlugin, chartTypePlugin];
+const PLUGINS = [dayStatsPlugin, chartTypePlugin, futuresTransferPlugin];
 
 // Portfolio, Markets and referral load when one of them is opened first.
 const FuturesPages = lazy(() => import('./FuturesPages'));
@@ -229,6 +230,7 @@ export default function OrderlyFutures() {
               </div>
             )}
             <MobileAccountBar />
+            <FuturesTransferHost />
           </OrderlyAppProvider>
         </WagmiWalletConnector>
       </LocaleProvider>

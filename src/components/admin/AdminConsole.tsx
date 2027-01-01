@@ -7,6 +7,7 @@ import { t } from '../../i18n/translations';
 import { Badge, cx, Input, LangProvider, useL } from '../../p2p/ui';
 import { AdminCardsPanel } from '../AdminCardsPanel';
 import { AdminBscPanel } from '../AdminBscPanel';
+import { AdminFuturesPanel } from '../AdminFuturesPanel';
 import { AdminCharityPanel } from '../AdminCharityPanel';
 import { AdminGiftsPanel } from '../AdminGiftsPanel';
 import { AdminCrossChainPanel } from '../AdminCrossChainPanel';
@@ -270,6 +271,7 @@ function Console() {
             <>
               <AdminHotWalletPanel fa={fa} />
               <AdminBscPanel fa={fa} />
+              <AdminFuturesPanel fa={fa} />
             </>
           )}
           {section === 'markets' && <AdminSpotPanel fa={fa} />}
