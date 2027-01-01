@@ -160,7 +160,7 @@ export function ProfilePage({ me, onChanged }: { me: Me; onChanged: () => void }
               {me.kyc.status === 'verified' ? <Badge tone="green">{L('Verified', 'تأیید شده')}</Badge> : <Badge tone="yellow">{me.kyc.status}</Badge>}
             </div>
           </div>
-          <a href={`#/advertiser/${encodeURIComponent(p.nickname)}`} className="text-sm text-emerald-300 hover:underline">
+          <a href={`#/advertiser/${encodeURIComponent(p.nickname)}`} className="text-sm text-brand-300 hover:underline">
             {L('View public profile', 'نمایش پروفایل عمومی')}
           </a>
         </div>

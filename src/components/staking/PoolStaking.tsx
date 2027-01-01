@@ -72,7 +72,7 @@ export function PoolPicker({ pools, value, onChange }: { pools: StakingPoolView[
           aria-pressed={p.asset === value}
           onClick={() => onChange(p.asset)}
           className={`flex shrink-0 items-center gap-2.5 ps-2 pe-4 py-2 rounded-2xl border text-start cursor-pointer transition-colors ${
-            p.asset === value ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-slate-800 bg-white/[0.03] hover:border-slate-600'
+            p.asset === value ? 'border-brand-500/60 bg-brand-500/10' : 'border-slate-800 bg-white/[0.03] hover:border-slate-600'
           }`}
         >
           <TokenIcon symbol={p.asset} logoUrl={meta.logo(p.asset)} size={30} />
@@ -90,7 +90,7 @@ export function PoolFacts() {
   const chip = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full';
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className={`${chip} bg-emerald-500/10 text-emerald-300`}>
+      <span className={`${chip} bg-brand-500/10 text-brand-300`}>
         <CalendarClock className="w-3.5 h-3.5" />
         {L('واریز سود هر روز ساعت ۰۰:۰۵ UTC', 'Rewards paid daily at 00:05 UTC')}
       </span>
@@ -174,7 +174,7 @@ export function StakeForm({ pool, balance, onDone, onDeposit }: {
                   aria-pressed={p.id === plan.id}
                   onClick={() => change(() => setPlanId(p.id))}
                   className={`text-start p-3.5 rounded-2xl border transition-colors cursor-pointer ${
-                    p.id === plan.id ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-slate-800 bg-[#0B0F19] hover:border-slate-600'
+                    p.id === plan.id ? 'border-brand-500/60 bg-brand-500/10' : 'border-slate-800 bg-[#0B0F19] hover:border-slate-600'
                   }`}
                 >
                   <div className="text-sm font-semibold text-white truncate"><bdi>{p.label}</bdi></div>
@@ -275,7 +275,7 @@ export function StakeRow({ stake, decimals, onDone }: { stake: Stake; decimals: 
       </div>
       {!closed && stake.lockDays > 0 && (
         <div className="h-1.5 w-full bg-white/[0.06] rounded-full overflow-hidden">
-          <div className="h-full bg-gradient-to-r from-emerald-500 to-teal-400" style={{ width: `${progress}%` }} />
+          <div className="h-full bg-gradient-to-r from-brand-500 to-brand-400" style={{ width: `${progress}%` }} />
         </div>
       )}
       {free && (
@@ -299,7 +299,7 @@ export function RewardList({ rows }: { rows: RewardLine[] }) {
   return (
     <section className={card}>
       <h2 className="px-3 pt-3 pb-2 text-base font-bold text-white flex items-center gap-2">
-        <Sparkles className="w-4 h-4 text-emerald-400" />
+        <Sparkles className="w-4 h-4 text-brand-400" />
         {L('سودهای روزانه', 'Daily rewards')}
       </h2>
       <div className="px-1 pb-2">

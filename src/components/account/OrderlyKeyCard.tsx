@@ -165,7 +165,7 @@ export function OrderlyKeyCard() {
     <section className="p-4 bg-[#0B0F19] border border-slate-800 rounded-lg space-y-2.5">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-emerald-400" />
+          <KeyRound className="w-4 h-4 text-brand-400" />
           <span>{labels.layer4Title}</span>
         </h3>
         {orderlyAccountId && orderlyKeyPublic && (
@@ -191,8 +191,8 @@ export function OrderlyKeyCard() {
       )}
 
       {discoveredBrokers.length > 0 && (
-        <div className="p-2.5 bg-emerald-950/30 border border-emerald-800/50 rounded-lg space-y-1.5 text-xs">
-          <div className="text-emerald-300 font-medium">
+        <div className="p-2.5 bg-brand-950/30 border border-brand-800/50 rounded-lg space-y-1.5 text-xs">
+          <div className="text-brand-300 font-medium">
             {tr('حساب‌های فیوچرز ثبت‌شده برای کیف پول شما:', 'Registered futures accounts detected for your wallet:')}
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -203,8 +203,8 @@ export function OrderlyKeyCard() {
                 onClick={() => setBrokerIdInput(item.brokerId)}
                 className={`px-2.5 py-1 rounded border font-mono-num cursor-pointer ${
                   brokerIdInput === item.brokerId
-                    ? 'bg-emerald-600 text-white border-emerald-500'
-                    : 'bg-slate-900 text-emerald-300 border-emerald-700/60 hover:bg-slate-800'
+                    ? 'bg-brand-600 text-white border-brand-500'
+                    : 'bg-slate-900 text-brand-300 border-brand-700/60 hover:bg-slate-800'
                 }`}
               >
                 {item.accountId.slice(0, 10)}…
@@ -221,7 +221,7 @@ export function OrderlyKeyCard() {
           value={brokerIdInput}
           onChange={(e) => setBrokerIdInput(e.target.value)}
           placeholder="paisa"
-          className="w-36 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-mono-num focus:outline-none focus:border-emerald-500"
+          className="w-36 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-mono-num focus:outline-none focus:border-brand-500"
         />
         {(['paisa'] as const).map((preset) => (
           <button
@@ -230,7 +230,7 @@ export function OrderlyKeyCard() {
             onClick={() => setBrokerIdInput(preset)}
             className={`px-2 py-1 rounded border font-mono-num cursor-pointer ${
               brokerIdInput === preset
-                ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
+                ? 'bg-brand-600/20 border-brand-500 text-brand-300'
                 : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
             }`}
           >
@@ -244,7 +244,7 @@ export function OrderlyKeyCard() {
           type="button"
           disabled={busy || !evmAddress}
           onClick={handleActivateOrderly}
-          className="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg cursor-pointer"
+          className="px-4 py-2 text-xs font-semibold bg-brand-600 hover:bg-brand-500 disabled:opacity-40 text-white rounded-lg cursor-pointer"
         >
           {labels.activateOrderly}
         </button>

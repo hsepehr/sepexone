@@ -129,7 +129,7 @@ export function SecondFactorDialog({ language }: { language: Language }) {
       onClose={close}
       title={id ? L('تأیید در تلگرام', 'Confirm in Telegram') : setup ? L('پین خود را بسازید', 'Choose your PIN') : pin ? L('پین', 'PIN') : L('کد امنیتی', 'Security code')}
       subtitle={id ? undefined : setup ? L('برای برداشت، ترانسفر و فروش P2P', 'For withdrawals, transfers and P2P sales') : pin ? L('پین ۶ رقمی حساب شما', 'The 6-digit PIN of your account') : L('از برنامه Google Authenticator', 'From your authenticator app')}
-      icon={id ? <TelegramIcon className="h-6 w-6" /> : pin || setup ? <KeyRound className="h-5 w-5 text-emerald-400" /> : <ShieldCheck className="h-5 w-5 text-emerald-400" />}
+      icon={id ? <TelegramIcon className="h-6 w-6" /> : pin || setup ? <KeyRound className="h-5 w-5 text-brand-400" /> : <ShieldCheck className="h-5 w-5 text-brand-400" />}
     >
       {id ? (
         <div className="space-y-4">

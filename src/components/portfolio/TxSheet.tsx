@@ -82,7 +82,7 @@ export function CopyText({ value, short }: { value: string; short?: string }) {
         setTimeout(() => setDone(false), 1500);
       }}
       aria-label={tr('کپی', 'Copy')}
-      className="inline-flex max-w-full items-center gap-1.5 hover:text-emerald-300 cursor-pointer"
+      className="inline-flex max-w-full items-center gap-1.5 hover:text-brand-300 cursor-pointer"
     >
       <bdi className="min-w-0 break-all font-mono-num">{short ?? value}</bdi>
       {done ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 shrink-0 text-slate-500" />}

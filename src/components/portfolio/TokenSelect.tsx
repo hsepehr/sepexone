@@ -95,10 +95,10 @@ export function TokenSelect({ options, value, onChange, label }: { options: Toke
                 role="option"
                 aria-selected={o.code === value}
                 onClick={() => pick(o.code)}
-                className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2.5 text-sm outline-none focus-visible:bg-white/[0.08] ${o.code === value ? 'bg-emerald-500/10' : 'hover:bg-white/[0.05]'}`}
+                className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2.5 text-sm outline-none focus-visible:bg-white/[0.08] ${o.code === value ? 'bg-brand-500/10' : 'hover:bg-white/[0.05]'}`}
               >
                 <Row o={o} logo={meta.logo(o.code)} />
-                <Check className={`h-4 w-4 flex-none text-emerald-300 ${o.code === value ? '' : 'invisible'}`} />
+                <Check className={`h-4 w-4 flex-none text-brand-300 ${o.code === value ? '' : 'invisible'}`} />
               </button>
             ))}
             {!shown.length && <p className="px-3 py-4 text-center text-sm text-slate-400">{tr('توکنی پیدا نشد', 'No tokens found')}</p>}

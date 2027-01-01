@@ -28,7 +28,7 @@ export function OrderField({
   return (
     <label
       dir="ltr"
-      className={`block rounded px-2 py-1.5 ring-inset ring-emerald-500 ${BOX} ${onChange ? 'cursor-text focus-within:ring-1' : ''}`}
+      className={`block rounded px-2 py-1.5 ring-inset ring-brand-500 ${BOX} ${onChange ? 'cursor-text focus-within:ring-1' : ''}`}
     >
       <span className="block text-xs font-semibold leading-5 text-slate-500">
         {label}
@@ -64,7 +64,7 @@ export function OrderTypeSelect<T extends string>({
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
         aria-label={tr('نوع سفارش', 'Order type')}
-        className="h-8 w-full cursor-pointer appearance-none rounded-md border border-slate-700 bg-[#151c2c] pe-8 ps-2 text-xs font-semibold text-slate-200 outline-none focus:border-emerald-500"
+        className="h-8 w-full cursor-pointer appearance-none rounded-md border border-slate-700 bg-[#151c2c] pe-8 ps-2 text-xs font-semibold text-slate-200 outline-none focus:border-brand-500"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -86,19 +86,19 @@ export function PercentSlider({ value, onChange, disabled }: { value: number; on
   return (
     <div dir="ltr" className={`relative h-5 ${disabled ? 'opacity-60' : ''}`}>
       <div className="absolute inset-x-1 top-1/2 h-0.5 -translate-y-1/2 rounded bg-[#333d52]">
-        <div className="h-full rounded bg-emerald-500" style={{ width: `${value}%` }} />
+        <div className="h-full rounded bg-brand-500" style={{ width: `${value}%` }} />
         {MARKS.map((m) => (
           <span
             key={m}
             className={`absolute top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border ${
-              value >= m && value > 0 ? 'border-emerald-500 bg-emerald-500' : 'border-[#475569] bg-[#1b2334]'
+              value >= m && value > 0 ? 'border-brand-500 bg-brand-500' : 'border-[#475569] bg-[#1b2334]'
             }`}
             style={{ left: `${m}%` }}
           />
         ))}
         {value > 0 && (
           <span
-            className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-emerald-500 bg-white"
+            className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-brand-500 bg-white"
             style={{ left: `${value}%` }}
           />
         )}

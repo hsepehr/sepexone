@@ -152,7 +152,7 @@ export function Chat({ base, me, closed, header }: { base: string; me: 'buyer' |
               <div
                 className={cx(
                   'max-w-[80%] rounded-xl px-3 py-2 text-[13px] leading-6',
-                  isAdmin ? 'bg-rose-950/60 text-rose-100' : mine ? 'rounded-ee-sm bg-emerald-900/50' : 'rounded-es-sm bg-[#111a2e]',
+                  isAdmin ? 'bg-rose-950/60 text-rose-100' : mine ? 'rounded-ee-sm bg-brand-900/50' : 'rounded-es-sm bg-[#111a2e]',
                 )}
               >
                 {(isAdmin || me === 'admin') && <div className="mb-0.5 text-[11px] font-bold opacity-70">{isAdmin ? L('Support', 'پشتیبانی') : m.sender === 'buyer' ? L('Buyer', 'خریدار') : L('Seller', 'فروشنده')}</div>}
@@ -179,7 +179,7 @@ export function Chat({ base, me, closed, header }: { base: string; me: 'buyer' |
             onChange={(e) => setText(e.target.value)}
             maxLength={1000}
             placeholder={me === 'admin' ? L('Message both sides…', 'پیام به هر دو طرف…') : L('Write a message…', 'پیام بنویسید…')}
-            className="min-w-0 flex-1 rounded-xl border border-[#1c2742] bg-[#111a2e] px-3 py-2 text-sm outline-none focus:border-emerald-600"
+            className="min-w-0 flex-1 rounded-xl border border-[#1c2742] bg-[#111a2e] px-3 py-2 text-sm outline-none focus:border-brand-600"
           />
           <input ref={file} type="file" accept="image/*" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
           <Btn type="button" kind="ghost" className="px-3" onClick={() => file.current?.click()} disabled={busy} title={L('Send receipt', 'ارسال رسید')}>
@@ -305,7 +305,7 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
           <div className="grid gap-4 md:grid-cols-2">
             <Card className="p-5">
               <h3 className="mb-2 font-bold">{L('Order details', 'جزئیات سفارش')}</h3>
-              <KV k={buyer ? L('You pay', 'مبلغ پرداختی') : L('You receive (fiat)', 'دریافت می‌کنید')} v={<Num className="text-lg font-extrabold text-emerald-300">{fiat}</Num>} />
+              <KV k={buyer ? L('You pay', 'مبلغ پرداختی') : L('You receive (fiat)', 'دریافت می‌کنید')} v={<Num className="text-lg font-extrabold text-brand-300">{fiat}</Num>} />
               <KV k={L('Price', 'قیمت')} v={<Num>{fmtPrice(o.price)} {o.fiat}</Num>} />
               <KV k={buyer ? L('You receive', 'دریافت می‌کنید') : L('You sell', 'می‌فروشید')} v={<Num>{buyer ? fmtAsset(o.receive, o.decimals, 6) : fmtAsset(o.amount, o.decimals, 6)} {o.asset}</Num>} />
               {BigInt(o.fee) > 0n && <KV k={L('Advertiser fee', 'کارمزد آگهی‌دهنده')} v={<Num>{fmtAsset(o.fee, o.decimals, 6)} {o.asset}</Num>} />}
@@ -473,7 +473,7 @@ export function OrderPage({ id, onBack }: { id: string; onBack: () => void }) {
             {L('Release {0} to {1}? Check that {2} from {3} is in your own account. This cannot be undone.', '{0} به {1} آزاد شود؟ مطمئن شوید {2} از {3} در حساب خودتان است. برگشت‌ناپذیر است.', crypto, o.buyer, fiat, o.buyerVerifiedName || o.buyer)}
           </Notice>
           <label className="mt-3 flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 h-4 w-4 accent-emerald-500" />
+            <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 h-4 w-4 accent-brand-500" />
             {L('I checked my account and received the full payment.', 'حسابم را بررسی کردم و کل مبلغ را دریافت کرده‌ام.')}
           </label>
           <ErrorText>{error}</ErrorText>

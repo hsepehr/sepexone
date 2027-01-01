@@ -72,7 +72,7 @@ export function AdminPointsPanel({ fa }: { fa: boolean }) {
 
       <Card className="space-y-4 p-5">
         <h2 className="flex flex-wrap items-center gap-2 text-base font-bold">
-          <Sparkles className="h-5 w-5 text-emerald-400" />
+          <Sparkles className="h-5 w-5 text-brand-400" />
           {season ? L(`Season ${season.number}`, `فصل ${season.number}`) : L('Season 1', 'فصل ۱')}
           <Badge tone={season?.running ? 'green' : 'slate'}>{season?.running ? L('Running', 'در جریان') : season ? L('Ended', 'تمام شده') : L('Not started', 'شروع نشده')}</Badge>
         </h2>

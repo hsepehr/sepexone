@@ -581,7 +581,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
                   type="button"
                   onClick={() => pickChain(side, x.id)}
                   className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm cursor-pointer ${
-                    x.id === id ? 'bg-emerald-500/10 text-white' : 'text-slate-300 hover:bg-white/[0.05]'
+                    x.id === id ? 'bg-brand-500/10 text-white' : 'text-slate-300 hover:bg-white/[0.05]'
                   }`}
                 >
                   <TokenIcon symbol={x.short} logoUrl={chainLogo(x.id)} size={20} />
@@ -631,7 +631,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
               >
                 <Wallet className="w-3.5 h-3.5" />
                 <span className="font-mono-num text-slate-300">{formatAmount(sellBalance)}</span>
-                {sellBalance > 0 && <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-semibold">MAX</span>}
+                {sellBalance > 0 && <span className="px-1.5 py-0.5 rounded-md bg-brand-500/15 text-brand-300 font-semibold">MAX</span>}
               </button>
             )}
           </div>
@@ -659,7 +659,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
           <button
             type="button"
             onClick={flip}
-            className="absolute -top-5 w-11 h-11 flex items-center justify-center rounded-2xl bg-[#111a2e] border-4 border-[#0d1424] text-slate-300 hover:text-emerald-400 hover:rotate-180 transition-all duration-300 cursor-pointer"
+            className="absolute -top-5 w-11 h-11 flex items-center justify-center rounded-2xl bg-[#111a2e] border-4 border-[#0d1424] text-slate-300 hover:text-brand-400 hover:rotate-180 transition-all duration-300 cursor-pointer"
             aria-label={tr('جابه‌جا کردن', 'Swap sides')}
           >
             <ArrowDownUp className="w-[18px] h-[18px]" />
@@ -701,7 +701,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
                     key={s}
                     type="button"
                     onClick={() => setSortBy(s)}
-                    className={`px-2 py-1 rounded-md cursor-pointer ${sortBy === s ? 'bg-emerald-500/20 text-emerald-300' : 'hover:text-white'}`}
+                    className={`px-2 py-1 rounded-md cursor-pointer ${sortBy === s ? 'bg-brand-500/20 text-brand-300' : 'hover:text-white'}`}
                   >
                     {s === 'price' ? t.sortPrice : t.sortSpeed}
                   </button>
@@ -714,7 +714,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
                 type="button"
                 onClick={() => setSelected(i)}
                 className={`w-full p-3 rounded-2xl border text-start cursor-pointer transition-colors ${
-                  i === selected ? 'border-emerald-500/50 bg-emerald-500/[0.06]' : 'border-slate-800 bg-white/[0.02] hover:border-slate-700'
+                  i === selected ? 'border-brand-500/50 bg-brand-500/[0.06]' : 'border-slate-800 bg-white/[0.02] hover:border-slate-700'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -722,7 +722,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
                     {formatAmount(human(x.buyAmount, buyAsset.decimals))} {buyAsset.symbol}
                   </span>
                   <span className="flex items-center gap-1 shrink-0">
-                    {i === bestIdx && <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/15 text-emerald-300">{t.best}</span>}
+                    {i === bestIdx && <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-brand-500/15 text-brand-300">{t.best}</span>}
                     {i === fastestIdx && quotes.length > 1 && (
                       <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-sky-500/15 text-sky-300">{t.fastest}</span>
                     )}
@@ -768,7 +768,7 @@ export function CrossChainSwap({ slippage }: { slippage: string }) {
           className={`mt-2 w-full py-4 rounded-[22px] text-base font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
             disabled
               ? 'bg-white/[0.05] text-slate-500'
-              : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white hover:brightness-110 shadow-lg shadow-emerald-500/20'
+              : 'bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:brightness-110 shadow-lg shadow-brand-500/20'
           }`}
         >
           <span className="inline-flex items-center gap-2">

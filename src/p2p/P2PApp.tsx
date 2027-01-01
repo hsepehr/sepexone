@@ -122,7 +122,7 @@ function Shell({ lang, setLang }: { lang: Language; setLang: (l: Language) => vo
             <Btn className="mt-4 w-full" onClick={signIn}>
               {L('Sign in with Google', 'ورود با گوگل')}
             </Btn>
-            <a href="/" className="mt-3 block text-sm text-emerald-300 hover:underline">
+            <a href="/" className="mt-3 block text-sm text-brand-300 hover:underline">
               {L('Other sign-in options on Sepex', 'روش‌های دیگر ورود در سیپیکس')}
             </a>
           </Card>
@@ -143,7 +143,7 @@ function Shell({ lang, setLang }: { lang: Language; setLang: (l: Language) => vo
             {me?.kyc.status === 'submitted' ? (
               <Notice tone="blue" className="mt-4">{L('Your verification is being reviewed.', 'احراز هویت شما در حال بررسی است.')}</Notice>
             ) : (
-              <a href="/?section=profile" className="mt-4 inline-block rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white">
+              <a href="/?section=profile" className="mt-4 inline-block rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white">
                 {L('Verify in my Sepex profile', 'تأیید در پروفایل سیپیکس')}
               </a>
             )}
@@ -183,7 +183,7 @@ function Shell({ lang, setLang }: { lang: Language; setLang: (l: Language) => vo
               <button
                 key={t.id}
                 onClick={() => go(t.id)}
-                className={cx('relative rounded-lg px-3.5 py-2 text-[15px]', active === t.id ? 'bg-[#111a2e] text-emerald-300' : 'text-slate-400 hover:text-slate-100')}
+                className={cx('relative rounded-lg px-3.5 py-2 text-[15px]', active === t.id ? 'bg-[#111a2e] text-brand-300' : 'text-slate-400 hover:text-slate-100')}
               >
                 {t.label}
                 {Boolean(t.badge) && <span className="absolute -end-0.5 top-0.5 h-2 w-2 rounded-full bg-rose-500" />}
@@ -218,7 +218,7 @@ function Shell({ lang, setLang }: { lang: Language; setLang: (l: Language) => vo
 
       <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-[#1c2742] bg-[#0a0e18] pb-3 pt-2 md:hidden">
         {tabs.map((t) => (
-          <button key={t.id} onClick={() => go(t.id)} className={cx('relative flex flex-col items-center gap-0.5 text-[11px]', active === t.id ? 'text-emerald-300' : 'text-slate-400')}>
+          <button key={t.id} onClick={() => go(t.id)} className={cx('relative flex flex-col items-center gap-0.5 text-[11px]', active === t.id ? 'text-brand-300' : 'text-slate-400')}>
             <t.icon className="h-5 w-5" />
             {Boolean(t.badge) && (
               <span className="absolute -top-1 start-1/2 ms-2 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">{t.badge}</span>

@@ -90,7 +90,7 @@ function ReturnUsers({ projectId, L }: { projectId: string; L: (f: string, e: st
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <input className={`${input} !w-52`} dir="ltr" inputMode="numeric" maxLength={8} placeholder={L('شماره حساب Sepex کاربر', "User's Sepex account no.")} aria-label={L('شماره حساب Sepex کاربر', "User's Sepex account no.")} value={account} onChange={(e) => setAccount(e.target.value.replace(/\D/g, ''))} />
-        <button type="button" disabled={busy || account.length !== 8} onClick={() => set(account, true)} className={`${btn} bg-emerald-700 hover:bg-emerald-600`}>
+        <button type="button" disabled={busy || account.length !== 8} onClick={() => set(account, true)} className={`${btn} bg-brand-700 hover:bg-brand-600`}>
           {L('اجازه دادن', 'Allow')}
         </button>
       </div>
@@ -209,7 +209,7 @@ export function AdminPartnerApiPanel({ fa }: { fa: boolean }) {
           <input className={input} dir="ltr" placeholder="https://" value={form.webhookUrl} onChange={(e) => setForm({ ...form, webhookUrl: e.target.value })} />
         </label>
       </div>
-      <button type="button" disabled={busy || !form.name || !form.account || !form.asset || !form.dailyLimit} onClick={create} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
+      <button type="button" disabled={busy || !form.name || !form.account || !form.asset || !form.dailyLimit} onClick={create} className={`${btn} bg-brand-600 hover:bg-brand-500`}>
         {L('ساخت پروژه و کلید', 'Create project and key')}
       </button>
 

@@ -351,7 +351,7 @@ function LimitsForm({ fa, asset: a, cost, busy, onSave, onCancel }: {
         </p>
       )}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy || bad} className="rounded bg-emerald-600 px-4 py-1.5 font-semibold text-white disabled:opacity-50 cursor-pointer">
+        <button type="submit" disabled={busy || bad} className="rounded bg-brand-600 px-4 py-1.5 font-semibold text-white disabled:opacity-50 cursor-pointer">
           {L('ذخیره', 'Save')}
         </button>
         <button type="button" onClick={onCancel} className="rounded bg-slate-700 px-4 py-1.5 font-semibold text-white cursor-pointer">

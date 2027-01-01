@@ -26,7 +26,7 @@ function Filled({ text, fa }: { text: string; fa: boolean }) {
         }
         if (key !== 'telegram' && key !== 'email') return value;
         return (
-          <a key={i} dir="ltr" href={key === 'email' ? `mailto:${value}` : value} className="text-emerald-300 hover:underline">
+          <a key={i} dir="ltr" href={key === 'email' ? `mailto:${value}` : value} className="text-brand-300 hover:underline">
             {value.replace('https://t.me/', '@')}
           </a>
         );
@@ -89,7 +89,7 @@ export default function LegalPage({ page }: { page: LegalPageId }) {
               key={id}
               href={`/${id}`}
               aria-current={id === page ? 'page' : undefined}
-              className={`rounded-full border px-3 py-1.5 ${id === page ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : 'border-slate-800 text-slate-400 hover:text-white'}`}
+              className={`rounded-full border px-3 py-1.5 ${id === page ? 'border-brand-500/60 bg-brand-500/10 text-brand-300' : 'border-slate-800 text-slate-400 hover:text-white'}`}
             >
               {fa ? LEGAL[id].title.fa : LEGAL[id].title.en}
             </a>

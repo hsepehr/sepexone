@@ -120,7 +120,7 @@ export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) 
         </Select>
         <label className="flex items-center justify-between gap-3 rounded-xl border border-[#1c2742] bg-[#0d1424] px-3.5 py-2 text-sm md:w-auto">
           <span>{L('Verified merchants only', 'فقط تاجران تأییدشده')}</span>
-          <input type="checkbox" checked={merchant} onChange={(e) => setMerchant(e.target.checked)} className="h-4 w-4 accent-emerald-500" />
+          <input type="checkbox" checked={merchant} onChange={(e) => setMerchant(e.target.checked)} className="h-4 w-4 accent-brand-500" />
         </label>
         <button onClick={load} className="hidden items-center gap-1 px-2 text-sm text-slate-400 hover:text-white md:flex">
           <RefreshCw className="h-4 w-4" /> {L('Refresh', 'تازه‌سازی')}
@@ -169,7 +169,7 @@ export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) 
                   {ad.mine ? (
                     <Badge>{L('Your ad', 'آگهی شما')}</Badge>
                   ) : (
-                    <Btn kind={side === 'buy' ? 'primary' : 'danger'} onClick={() => act(ad)}>
+                    <Btn kind={side === 'buy' ? 'buy' : 'danger'} onClick={() => act(ad)}>
                       {actionLabel}
                     </Btn>
                   )}
@@ -208,7 +208,7 @@ export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) 
               {ad.mine ? (
                 <Badge>{L('Yours', 'شما')}</Badge>
               ) : (
-                <Btn kind={side === 'buy' ? 'primary' : 'danger'} onClick={() => act(ad)}>
+                <Btn kind={side === 'buy' ? 'buy' : 'danger'} onClick={() => act(ad)}>
                   {side === 'buy' ? L('Buy', 'خرید') : L('Sell', 'فروش')}
                 </Btn>
               )}
@@ -297,7 +297,7 @@ function TradeDialog({ ad, side, onClose, onDone }: { ad: MarketAd; side: 'buy' 
       <div className="mt-4 grid grid-cols-2 gap-2 text-[13px]">
         <div className="rounded-xl bg-[#111a2e] p-3">
           <div className="text-slate-400">{L('Price', 'قیمت')}</div>
-          <Num className="text-base font-bold text-emerald-300">
+          <Num className="text-base font-bold text-brand-300">
             {fmtPrice(ad.price)} {ad.fiat}
           </Num>
         </div>
@@ -359,7 +359,7 @@ function TradeDialog({ ad, side, onClose, onDone }: { ad: MarketAd; side: 'buy' 
         </Notice>
       )}
       <ErrorText>{error}</ErrorText>
-      <Btn kind={side === 'buy' ? 'primary' : 'danger'} className="mt-4 w-full py-3" disabled={!inRange} busy={busy} onClick={submit}>
+      <Btn kind={side === 'buy' ? 'buy' : 'danger'} className="mt-4 w-full py-3" disabled={!inRange} busy={busy} onClick={submit}>
         {side === 'buy' ? L('Buy {0}', 'خرید {0}', ad.asset) : L('Sell {0}', 'فروش {0}', ad.asset)}
       </Btn>
     </Modal>

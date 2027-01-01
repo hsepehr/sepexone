@@ -27,7 +27,7 @@ export function AssetChips({
             onClick={() => onChange(c)}
             className={`flex items-center gap-2 shrink-0 ps-1.5 pe-3.5 py-1.5 rounded-full border text-sm font-semibold cursor-pointer transition-colors ${
               active
-                ? 'border-emerald-500/60 bg-emerald-500/10 text-white'
+                ? 'border-brand-500/60 bg-brand-500/10 text-white'
                 : 'border-slate-800 bg-white/[0.03] text-slate-300 hover:border-slate-600'
             }`}
           >
@@ -73,7 +73,7 @@ export function AmountBox({
               <button
                 type="button"
                 onClick={onMax}
-                className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold hover:bg-emerald-500/25 cursor-pointer"
+                className="px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-300 font-semibold hover:bg-brand-500/25 cursor-pointer"
               >
                 MAX
               </button>

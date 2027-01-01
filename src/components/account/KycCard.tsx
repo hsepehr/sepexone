@@ -112,7 +112,7 @@ export function KycCard() {
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className={`min-h-10 rounded-xl px-4 text-xs font-semibold text-white cursor-pointer ${kyc.blocked ? 'bg-amber-600 hover:bg-amber-500' : 'bg-emerald-600 hover:bg-emerald-500'}`}
+            className={`min-h-10 rounded-xl px-4 text-xs font-semibold text-white cursor-pointer ${kyc.blocked ? 'bg-amber-600 hover:bg-amber-500' : 'bg-brand-600 hover:bg-brand-500'}`}
           >
             {again ? L('تمدید احراز هویت', 'Renew verification') : s === 'rejected' ? L('ارسال دوباره', 'Send again') : L('احراز هویت', 'Verify my identity')}
           </button>

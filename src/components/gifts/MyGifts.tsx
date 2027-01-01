@@ -179,7 +179,7 @@ function CopyButton({ value, label, wide }: { value: string; label: string; wide
           setTimeout(() => setDone(false), 1500);
         })
       }
-      className={`${btn} ${wide ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400' : 'bg-white/[0.07] text-white hover:bg-white/[0.12]'}`}
+      className={`${btn} ${wide ? 'bg-brand-500 text-slate-950 hover:bg-brand-400' : 'bg-white/[0.07] text-white hover:bg-white/[0.12]'}`}
     >
       {done ? <Check className="h-4 w-4 flex-none" /> : <Copy className="h-4 w-4 flex-none" />}
       {done ? tr('کپی شد', 'Copied') : label}

@@ -20,7 +20,7 @@ export function Card({ className, children }: { className?: string; children: Re
   return <div className={cx('rounded-2xl border border-[#1c2742] bg-[#0d1424]', className)}>{children}</div>;
 }
 
-type BtnKind = 'primary' | 'danger' | 'ghost' | 'subtle';
+type BtnKind = 'primary' | 'buy' | 'danger' | 'ghost' | 'subtle';
 export function Btn({
   kind = 'primary',
   className,
@@ -28,7 +28,8 @@ export function Btn({
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: BtnKind; busy?: boolean }) {
   const k = {
-    primary: 'bg-emerald-600 hover:bg-emerald-500 text-white',
+    primary: 'bg-brand-600 hover:bg-brand-500 text-white',
+    buy: 'bg-emerald-600 hover:bg-emerald-500 text-white',
     danger: 'bg-[#f6465d] hover:bg-[#ff5b70] text-white',
     ghost: 'bg-[#111a2e] hover:bg-[#16213a] text-slate-100 border border-[#1c2742]',
     subtle: 'text-slate-400 hover:text-slate-100',
@@ -55,7 +56,7 @@ export function Field({ label, hint, children, className }: { label?: React.Reac
 }
 
 export const inputCls =
-  'rounded-xl border border-[#1c2742] bg-[#111a2e] px-3.5 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-emerald-600';
+  'rounded-xl border border-[#1c2742] bg-[#111a2e] px-3.5 py-2.5 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-brand-600';
 
 /** Full width unless the caller sets its own width (w-…). */
 const width = (c?: string) => (c && /(^|\s)!?w-/.test(c) ? '' : 'w-full');

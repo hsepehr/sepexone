@@ -386,7 +386,7 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
       <div
         aria-hidden
         className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 w-[900px] h-[460px] rounded-full opacity-40 blur-3xl"
-        style={{ background: 'radial-gradient(closest-side, rgba(16,185,129,0.22), rgba(14,165,233,0.10), transparent)' }}
+        style={{ background: 'radial-gradient(closest-side, rgba(0,136,255,0.22), rgba(14,165,233,0.10), transparent)' }}
       />
       <div className="relative mx-auto w-full max-w-[1080px] space-y-5">
         {/* ---------- Hero ---------- */}
@@ -395,7 +395,7 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
             <div
               aria-hidden
               className="pointer-events-none absolute -top-24 end-[-60px] w-[320px] h-[320px] rounded-full opacity-50 blur-3xl"
-              style={{ background: 'radial-gradient(closest-side, rgba(16,185,129,0.25), transparent)' }}
+              style={{ background: 'radial-gradient(closest-side, rgba(0,136,255,0.25), transparent)' }}
             />
             <div className="relative flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -474,7 +474,7 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
                   {!user ? (
                     <div className="flex flex-col items-center text-center px-6 py-8">
                       <p className="text-sm text-slate-400">{L('برای دیدن سپرده‌ها وارد شوید.', 'Sign in to see your positions.')}</p>
-                      <button type="button" onClick={() => setAuthModalOpen(true)} className="mt-3 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-sm font-semibold cursor-pointer">
+                      <button type="button" onClick={() => setAuthModalOpen(true)} className="mt-3 px-5 py-2.5 rounded-full bg-gradient-to-r from-brand-600 to-brand-500 text-white text-sm font-semibold cursor-pointer">
                         {L('ورود', 'Sign in')}
                       </button>
                     </div>
@@ -521,7 +521,7 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
                             </div>
                           </div>
                           <div className="h-1.5 w-full bg-white/[0.06] rounded-full overflow-hidden">
-                            <div className="h-full bg-gradient-to-r from-emerald-500 to-teal-400" style={{ width: `${progress}%` }} />
+                            <div className="h-full bg-gradient-to-r from-brand-500 to-brand-400" style={{ width: `${progress}%` }} />
                           </div>
                           <div className="flex items-center justify-between gap-2 text-[11px]">
                             <a href={`https://tonviewer.com/transaction/${encodeURIComponent(pos.depositTxHash)}`} target="_blank" rel="noreferrer" className="text-slate-500 hover:text-sky-300 inline-flex items-center gap-1">
@@ -741,7 +741,7 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-2 text-xs">
-                        <button type="button" disabled={jvaultSubmitting} onClick={() => executeJvaultAction('claimRewards', pos.lockPeriodDays)} className="px-3 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold cursor-pointer">
+                        <button type="button" disabled={jvaultSubmitting} onClick={() => executeJvaultAction('claimRewards', pos.lockPeriodDays)} className="px-3 py-1.5 rounded-full bg-brand-500/15 text-brand-300 font-semibold cursor-pointer">
                           {L('دریافت پاداش', 'Claim rewards')}
                         </button>
                         {Number(pos.stakedHuman) > 0 && (

@@ -30,7 +30,7 @@ export class ErrorBoundary extends React.Component<
             </p>
             <button
               onClick={() => window.location.reload()}
-              className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg transition-colors"
+              className="w-full py-2.5 px-4 bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium rounded-lg transition-colors"
             >
               {tr('بارگذاری مجدد', 'Reload')}
             </button>

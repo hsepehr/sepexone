@@ -555,7 +555,7 @@ export function AdminPanelView({ part }: { part: 'staking' | 'swap' }) {
               setStatusMsg('');
             }}
             className={`flex-none px-4 py-2 text-xs font-semibold rounded-lg cursor-pointer ${
-              tab === id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+              tab === id ? 'bg-brand-600 text-white' : 'text-slate-400 hover:text-white'
             }`}
           >
             {label}
@@ -597,7 +597,7 @@ export function AdminPanelView({ part }: { part: 'staking' | 'swap' }) {
                     setDecimals('18');
                   }}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                    chain === 'EVM' ? 'bg-emerald-600 text-white' : 'bg-[#0B0F19] text-slate-400'
+                    chain === 'EVM' ? 'bg-brand-600 text-white' : 'bg-[#0B0F19] text-slate-400'
                   }`}
                 >
                   EVM ERC-20
@@ -643,7 +643,7 @@ export function AdminPanelView({ part }: { part: 'staking' | 'swap' }) {
                   <button
                     type="button"
                     onClick={handleFetchEvmTokenInfo}
-                    className="px-3 py-2 bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 text-xs rounded-lg hover:bg-emerald-600/30 cursor-pointer whitespace-nowrap"
+                    className="px-3 py-2 bg-brand-600/20 text-brand-300 border border-brand-500/40 text-xs rounded-lg hover:bg-brand-600/30 cursor-pointer whitespace-nowrap"
                   >
                     {language === 'fa' ? 'استعلام خودکار EVM' : 'Auto-Fetch ERC-20 Info'}
                   </button>
@@ -712,7 +712,7 @@ export function AdminPanelView({ part }: { part: 'staking' | 'swap' }) {
 
           <button
             type="submit"
-            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
+            className="w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
           >
             {labels.publishToken}
           </button>
@@ -842,7 +842,7 @@ export function AdminPanelView({ part }: { part: 'staking' | 'swap' }) {
 
           <button
             type="submit"
-            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
+            className="w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
           >
             {labels.createPoolBtn}
           </button>
@@ -894,7 +894,7 @@ export function AdminPanelView({ part }: { part: 'staking' | 'swap' }) {
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
+              className="w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
             >
               {language === 'fa' ? 'ذخیره' : 'Save'}
             </button>
@@ -1033,7 +1033,7 @@ export function AdminPanelView({ part }: { part: 'staking' | 'swap' }) {
                         type="button"
                         disabled={payoutBusyId === req.id}
                         onClick={() => handlePayWithdrawalWithWallet(req)}
-                        className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold rounded-lg cursor-pointer shrink-0"
+                        className="px-3 py-2 bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white text-xs font-semibold rounded-lg cursor-pointer shrink-0"
                       >
                         {payoutBusyId === req.id ? 'Processing...' : 'Pay via Cold Wallet (TON Connect)'}
                       </button>
