@@ -17,6 +17,7 @@ export interface SignerRun {
   ok: boolean;
   ton?: string;
   bsc?: string | null;
+  futures?: string | null;
   deposits?: Record<string, number> | null;
   error?: string;
 }

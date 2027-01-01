@@ -37,7 +37,7 @@ export interface LinkedWallet {
 export interface Withdrawal {
   id: string;
   asset: string;
-  network?: 'TON' | 'BSC';
+  network?: 'TON' | 'BSC' | 'FUTURES';
   amount: string;
   netAmount: string;
   toAddress: string;

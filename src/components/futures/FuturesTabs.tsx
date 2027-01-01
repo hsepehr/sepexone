@@ -1,14 +1,16 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BarChart3, Briefcase, CandlestickChart, Menu, UserRound, X } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, Briefcase, CandlestickChart, Menu, UserRound, X } from 'lucide-react';
 import { useAccount, useMediaQuery } from '@orderly.network/hooks';
 import { AccountStatusEnum } from '@orderly.network/types';
 import { SubAccountWidget } from '@orderly.network/ui-scaffold';
 import { useDismiss } from '../../hooks/useDismiss';
 import { tr } from '../../i18n';
+import { openFuturesTransfer } from '../../lib/futuresTransfer';
 import { HEADER_ACCOUNT_SLOT_ID, HEADER_MENU_SLOT_ID } from '../TopBar';
 import { PATHS, tabOf, type FuturesTab } from './futuresPaths';
 import { useHeaderSlot } from './useHeaderSlot';
+import { futuresTransferTitle, useFuturesTransferOn } from './FuturesTransfer';
 
 interface Tab {
   id: FuturesTab;
@@ -57,6 +59,7 @@ function AccountSwitch() {
 const ROW = 'flex min-h-[44px] w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold transition-colors';
 
 function PagesMenu({ tabs, active, accounts, onNavigate }: NavProps) {
+  const transferOn = useFuturesTransferOn();
   const slot = useHeaderSlot(HEADER_MENU_SLOT_ID, true);
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -95,6 +98,19 @@ function PagesMenu({ tabs, active, accounts, onNavigate }: NavProps) {
             {label}
           </button>
         ))}
+        {(transferOn.to || transferOn.from) && (
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              openFuturesTransfer(transferOn.to ? 'to' : 'from');
+            }}
+            className={`${ROW} text-slate-200 hover:bg-slate-800/70`}
+          >
+            <ArrowLeftRight className="h-5 w-5 shrink-0" />
+            {futuresTransferTitle()}
+          </button>
+        )}
         {accounts && (
           <div className="mt-1.5 border-t border-slate-800 pt-1.5" onClick={close}>
             <SubAccountWidget

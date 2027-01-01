@@ -27,6 +27,8 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { createBscClient, normalizeEvmAddress } from '../chain/bscClient.ts';
 import { bscSignerTick, checkBscLowBalances, type BscSignerDeps } from './bsc.ts';
 import { BSC_HEARTBEAT_KEY } from './hotWallet.ts';
+import { OrderlyAccount } from '../chain/orderlyClient.ts';
+import { futuresExpected, futuresPass, type FuturesSignerDeps } from './futures.ts';
 
 const VERSION = (process.env.SIGNER_VERSION || 'dev').slice(0, 40);
 const startedAt = new Date().toISOString();
@@ -75,15 +77,19 @@ async function ensureHot(): Promise<HotWallet | null> {
 // ---- BSC (BEP20) hot wallet: optional, its own key, limits and emergency stop ----
 let bsc: BscSignerDeps | null = null;
 let bscStartupError: string | null = null;
+// Sepex's Futures account belongs to the same wallet: free transfers to and from users' Futures accounts
+let futures: FuturesSignerDeps | null = null;
 {
   const key = (process.env.BSC_HOT_WALLET_KEY || '').trim();
   delete process.env.BSC_HOT_WALLET_KEY;
   if (key) {
     try {
-      const account = privateKeyToAccount((key.startsWith('0x') ? key : `0x${key}`) as `0x${string}`);
+      const hex = (key.startsWith('0x') ? key : `0x${key}`) as `0x${string}`;
+      const account = privateKeyToAccount(hex);
       const expected = normalizeEvmAddress(process.env.BSC_HOT_WALLET_ADDRESS || '');
       if (expected && expected !== account.address.toLowerCase()) throw new Error('BSC_HOT_WALLET_KEY does not match BSC_HOT_WALLET_ADDRESS');
       bsc = { pool, client: createBscClient(), account, notify: telegramNotifier() };
+      futures = { pool, account: new OrderlyAccount(account, OrderlyAccount.apiSeedOf(hex)), notify: telegramNotifier() };
       console.log(`[signer] BSC hot wallet ${account.address}`);
     } catch (err) {
       bscStartupError = errText(err);
@@ -125,12 +131,13 @@ let bscLastLowCheck = 0;
 interface PassResult {
   ton: string;
   bsc: string | null;
+  futures: string | null;
   deposits: Record<string, number> | null;
   inFlight: boolean;
 }
 
 async function pass(opts: { deposits: boolean }): Promise<PassResult> {
-  const out: PassResult = { ton: 'not_loaded', bsc: null, deposits: null, inFlight: false };
+  const out: PassResult = { ton: 'not_loaded', bsc: null, futures: null, deposits: null, inFlight: false };
   const w = await ensureHot();
   // Deposits first and on their own: a TON API hiccup must not hold up payouts (and the other way round).
   if (opts.deposits && depositAddress) {
@@ -188,7 +195,19 @@ async function pass(opts: { deposits: boolean }): Promise<PassResult> {
     }
     out.bsc = bscLastResult;
   }
-  out.inFlight = IN_FLIGHT.includes(lastResult) || IN_FLIGHT.includes(bscLastResult);
+  // Futures: reads the account's history on every pass, since a user may be waiting for money from there.
+  let futuresComing = false;
+  if (futures) {
+    try {
+      const r = await futuresPass(futures, () => stopping);
+      out.futures = r?.result ?? null;
+      for (const [k, n] of Object.entries(r?.deposits ?? {})) out.deposits = { ...out.deposits, [k]: (out.deposits?.[k] || 0) + n };
+      futuresComing = Boolean(r) && !r!.deposits.credited && (await futuresExpected(pool));
+    } catch (err) {
+      console.error('[signer:futures] pass failed:', errText(err));
+    }
+  }
+  out.inFlight = futuresComing || [lastResult, bscLastResult, out.futures ?? ''].some((r) => IN_FLIGHT.includes(r));
   return out;
 }
 

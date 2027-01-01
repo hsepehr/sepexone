@@ -18,6 +18,7 @@
     "start:signer": "node server/payments/signerMain.ts",
     "worker:mm": "tsx server/spot/mmMain.ts",
     "test:payments": "tsx --test server/payments/payments.test.ts",
+    "test:futurestransfer": "tsx --test server/payments/futures.test.ts",
     "test:spot": "tsx --test server/spot/spot.test.ts",
     "test:impact": "tsx --test server/spot/impactLimit.test.ts",
     "test:amm": "tsx --test server/spot/amm.test.ts",
@@ -47,7 +48,7 @@
     "test:charity": "tsx --test server/charity/charity.test.ts",
     "test:security": "tsx --test server/security/security.test.ts",
     "test:futures": "tsx --test src/components/futures/marketGroups.test.ts",
-    "test:server": "tsx --test --test-concurrency=1 server/ledger/ledger.test.ts server/payments/payments.test.ts server/payments/bsc.test.ts server/spot/spot.test.ts server/spot/amm.test.ts server/spot/projectPool.test.ts server/spot/routedPool.test.ts server/listings/secondPair.test.ts server/spot/impactLimit.test.ts server/spot/marketMaker.test.ts server/spot/listing.test.ts server/spot/oracle.test.ts server/transfers/transfers.test.ts server/staking/rewards.test.ts server/staking/treasury.test.ts server/listings/listings.test.ts server/listings/liquidity.test.ts server/transfers/payouts.test.ts server/kyc/kyc.test.ts server/security/security.test.ts server/cards/cards.test.ts server/messages/messages.test.ts server/profile/profile.test.ts server/partners/partners.test.ts server/spot/priceDecimals.test.ts server/spot/marketCache.test.ts server/spot/displayPrices.test.ts server/p2p/p2p.test.ts server/admin/console.test.ts server/points/points.test.ts server/points/swaps.test.ts server/gifts/gifts.test.ts server/charity/charity.test.ts server/auth/telegramAuth.test.ts server/auth/mail.test.ts src/components/futures/marketGroups.test.ts"
+    "test:server": "tsx --test --test-concurrency=1 server/ledger/ledger.test.ts server/payments/payments.test.ts server/payments/bsc.test.ts server/payments/futures.test.ts server/spot/spot.test.ts server/spot/amm.test.ts server/spot/projectPool.test.ts server/spot/routedPool.test.ts server/listings/secondPair.test.ts server/spot/impactLimit.test.ts server/spot/marketMaker.test.ts server/spot/listing.test.ts server/spot/oracle.test.ts server/transfers/transfers.test.ts server/staking/rewards.test.ts server/staking/treasury.test.ts server/listings/listings.test.ts server/listings/liquidity.test.ts server/transfers/payouts.test.ts server/kyc/kyc.test.ts server/security/security.test.ts server/cards/cards.test.ts server/messages/messages.test.ts server/profile/profile.test.ts server/partners/partners.test.ts server/spot/priceDecimals.test.ts server/spot/marketCache.test.ts server/spot/displayPrices.test.ts server/p2p/p2p.test.ts server/admin/console.test.ts server/points/points.test.ts server/points/swaps.test.ts server/gifts/gifts.test.ts server/charity/charity.test.ts server/auth/telegramAuth.test.ts server/auth/mail.test.ts src/components/futures/marketGroups.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

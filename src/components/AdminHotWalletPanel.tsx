@@ -106,7 +106,7 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
   const runNow = async () => {
     setBusy(true);
     setMsg(L('سرویس امضا بیدار می‌شود و یک دور کار می‌کند (تا ۲ دقیقه)...', 'Waking the signer for one pass (up to 2 minutes)...'));
-    const r = await authedPost<{ ton?: string; bsc?: string | null; deposits?: Record<string, number> | null; promoted?: number }>(
+    const r = await authedPost<{ ton?: string; bsc?: string | null; futures?: string | null; deposits?: Record<string, number> | null; promoted?: number }>(
       '/api/admin/signer/run',
       {},
     );
@@ -114,7 +114,7 @@ export function AdminHotWalletPanel({ fa }: { fa: boolean }) {
     if (r.ok) {
       const dep = r.data.deposits ? Object.entries(r.data.deposits).map(([k, v]) => `${k}: ${v}`).join(', ') : '';
       setMsg(
-        `${L('انجام شد', 'Done')} · TON: ${r.data.ton ?? '-'}${r.data.bsc ? ` · BSC: ${r.data.bsc}` : ''}${dep ? ` · ${L('واریزها', 'deposits')}: ${dep}` : ''}`,
+        `${L('انجام شد', 'Done')} · TON: ${r.data.ton ?? '-'}${r.data.bsc ? ` · BSC: ${r.data.bsc}` : ''}${r.data.futures ? ` · Futures: ${r.data.futures}` : ''}${dep ? ` · ${L('واریزها', 'deposits')}: ${dep}` : ''}`,
       );
     } else setMsg(r.data.error || 'Failed');
     void load();

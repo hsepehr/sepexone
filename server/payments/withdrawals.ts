@@ -14,15 +14,16 @@ import { LedgerError, postTransactionInClient, toLedgerError, userAccount, SYSTE
 import { getPool } from '../ledger/db.ts';
 import { loadAssets } from './deposits.ts';
 import { normalizeEvmAddress } from '../chain/bscClient.ts';
-import { loadBscListings, ownBscAddresses, toOnchain } from './bsc.ts';
+import { loadListings, ownBscAddresses, toOnchain } from './bsc.ts';
 import { assertCanSendOut } from '../kyc/kyc.ts';
 import { guardNewWallet, guardSend, type Proof } from '../security/guard.ts';
 import { SecurityError } from '../security/controls.ts';
 import { human } from './hotWallet.ts';
 import { kycCheck, KYC_WINDOW_DAYS, loadUsdPrices } from './withdrawalRules.ts';
 
-export type Network = 'TON' | 'BSC';
-export const NETWORKS: Network[] = ['TON', 'BSC'];
+/** FUTURES is the user's own Futures account, named by the linked EVM wallet it belongs to (futures.ts). */
+export type Network = 'TON' | 'BSC' | 'FUTURES';
+export const NETWORKS: Network[] = ['TON', 'BSC', 'FUTURES'];
 
 export const UNVERIFIED_DESTINATION_DELAY_HOURS = 24;
 /** A wallet pays out instantly only this long after it was linked: whoever gets into an account can link their own. */
@@ -144,14 +145,14 @@ interface NetLimits {
 
 async function limitsFor(c: pg.PoolClient, network: Network, code: string): Promise<NetLimits | undefined> {
   if (network === 'TON') return (await loadAssets(c)).find((a) => a.code === code);
-  const l = (await loadBscListings(c)).find((x) => x.asset === code);
+  const l = (await loadListings(c, network)).find((x) => x.asset === code);
   if (!l) return undefined;
   return { ...l, code: l.asset, check: (net) => void toOnchain(net, l) };
 }
 
 /** Validates the destination for the network and returns its stored form (TON raw / lowercase 0x). */
 function parseDestination(network: Network, input: string): { raw: string; ton?: Address } {
-  if (network === 'BSC') {
+  if (network !== 'TON') {
     const a = normalizeEvmAddress(input);
     if (!a || /^0x0{40}$/.test(a)) throw new WithdrawalError(400, 'Invalid BSC (BEP20) address');
     return { raw: a };
@@ -222,10 +223,11 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
       const sum = `${human(amount.toString(), asset.decimals)} ${asset.code}`;
       const link = await c.query<{ verified_at: Date }>('SELECT verified_at FROM wallet_links WHERE uid = $1 AND chain = $2 AND address = $3', [
         input.uid,
-        network,
+        network === 'FUTURES' ? 'BSC' : network,
         destRaw,
       ]);
       const toVerified = Boolean(link.rowCount);
+      if (network === 'FUTURES' && !toVerified) throw new WithdrawalError(400, 'Link the wallet of your Futures account first');
       const availableAt = toVerified
         ? walletReadyAt(link.rows[0].verified_at)
         : new Date(Date.now() + UNVERIFIED_DESTINATION_DELAY_HOURS * 3600_000);
@@ -237,7 +239,7 @@ export async function requestWithdrawal(input: RequestWithdrawalInput, pool: pg.
           asset: asset.code,
           amount,
           action: `withdrawal:${network}:${asset.code}:${amount}:${destRaw}`,
-          message: `Withdrawal of ${sum} to this address (${network}):\n\n${shownTo}`,
+          message: network === 'FUTURES' ? `Transfer of ${sum} to your Futures account of this wallet:\n\n${shownTo}` : `Withdrawal of ${sum} to this address (${network}):\n\n${shownTo}`,
           withdrawal: { newWallet: wait },
         },
         prices,
@@ -438,7 +440,8 @@ export function publicView(w: WithdrawalRow) {
     toVerified: w.to_verified,
     status: w.status,
     availableAt: w.available_at,
-    txHash: w.tx_hash,
+    // a Futures transfer has a number, not a hash an explorer knows
+    txHash: w.network === 'FUTURES' ? null : w.tx_hash,
     createdAt: w.created_at,
   };
 }

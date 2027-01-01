@@ -14,12 +14,14 @@ import {
   claimUnmatchedBscDeposits,
   evmVerifyMessage,
   loadBscListings,
+  loadListings,
   setBscDepositAddress,
   setBscPaused,
   toLedger,
   BSC_DEPOSIT_CONFIRMATIONS,
 } from './bsc.ts';
 import { BSC_HEARTBEAT_KEY, CRON_HEARTBEAT_KEY, readHeartbeat } from './hotWallet.ts';
+import { claimUnmatchedFuturesDeposits } from './futures.ts';
 import { fail, proofSecret, requireAdmin } from './routes.ts';
 import { wakeSigner } from './signerWake.ts';
 import { linkWallet, parseAmount, WithdrawalError } from './withdrawals.ts';
@@ -52,6 +54,45 @@ function units(value: unknown, decimals: number, field: string): bigint {
     return parseAmount(String(value), decimals);
   } catch (err) {
     throw new WithdrawalError(400, `${field}: ${(err as Error).message}`);
+  }
+}
+
+/** Switches and limits of one listing; amounts in whole tokens. daily_withdrawal_cap is per user, on the asset. */
+export async function patchListing(network: 'BSC' | 'FUTURES', code: string, patch: Record<string, unknown>, adminUid: string): Promise<void> {
+  const pool = getPool();
+  const l = (await loadListings(pool, network, { includeInactive: true })).find((x) => x.asset === code);
+  if (!l) throw new WithdrawalError(404, `${code} is not listed on ${network}`);
+  const sets: string[] = [];
+  const vals: unknown[] = [code];
+  const add = (col: string, v: unknown) => {
+    vals.push(v);
+    sets.push(`${col} = $${vals.length}`);
+  };
+  for (const f of FLAG_FIELDS) {
+    if (patch[f] === undefined) continue;
+    if (typeof patch[f] !== 'boolean') throw new WithdrawalError(400, `${f} must be true or false`);
+    add(f, patch[f]);
+  }
+  for (const f of AMOUNT_FIELDS) if (patch[f] !== undefined) add(f, units(patch[f], l.decimals, f).toString());
+  const cap = patch.daily_withdrawal_cap !== undefined ? units(patch.daily_withdrawal_cap, l.decimals, 'daily_withdrawal_cap') : null;
+  if (!sets.length && cap === null) throw new WithdrawalError(400, 'Nothing to change');
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    if (sets.length) {
+      add('updated_by', adminUid);
+      sets.push('updated_at = now()');
+      await c.query(`UPDATE asset_networks SET ${sets.join(', ')} WHERE asset = $1 AND network = '${network}'`, vals);
+    }
+    if (cap !== null) {
+      await c.query('UPDATE assets SET daily_withdrawal_cap = $2, updated_by = $3 WHERE code = $1', [code, cap.toString(), adminUid]);
+    }
+    await c.query('COMMIT');
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    c.release();
   }
 }
 
@@ -92,7 +133,7 @@ export function registerBscRoutes(app: Express, deps: SecureRouteDeps, needLedge
       } else {
         await alertUser(user.uid, newWalletAlert('BSC', address), deps);
       }
-      const claimed = await claimUnmatchedBscDeposits(pool, user.uid, address);
+      const claimed = (await claimUnmatchedBscDeposits(pool, user.uid, address)) + (await claimUnmatchedFuturesDeposits(pool, user.uid, address));
       res.json({ verified: true, address, claimedDeposits: claimed });
     } catch (err) {
       fail(res, err, 'Wallet verification failed');
@@ -318,48 +359,11 @@ export function registerBscRoutes(app: Express, deps: SecureRouteDeps, needLedge
     }
   });
 
-  /** Switches and limits of one BSC listing; amounts in whole tokens. daily_withdrawal_cap is per user, on the asset. */
   app.patch('/api/admin/bsc/networks/:asset', async (req, res) => {
     try {
       if (!needLedger(res)) return;
       const admin = await requireAdmin(req, deps);
-      const code = String(req.params.asset || '').toUpperCase();
-      const patch = (req.body || {}) as Record<string, unknown>;
-      const pool = getPool();
-      const l = (await loadBscListings(pool, { includeInactive: true })).find((x) => x.asset === code);
-      if (!l) throw new WithdrawalError(404, `${code} is not listed on BSC`);
-      const sets: string[] = [];
-      const vals: unknown[] = [code];
-      const add = (col: string, v: unknown) => {
-        vals.push(v);
-        sets.push(`${col} = $${vals.length}`);
-      };
-      for (const f of FLAG_FIELDS) {
-        if (patch[f] === undefined) continue;
-        if (typeof patch[f] !== 'boolean') throw new WithdrawalError(400, `${f} must be true or false`);
-        add(f, patch[f]);
-      }
-      for (const f of AMOUNT_FIELDS) if (patch[f] !== undefined) add(f, units(patch[f], l.decimals, f).toString());
-      const cap = patch.daily_withdrawal_cap !== undefined ? units(patch.daily_withdrawal_cap, l.decimals, 'daily_withdrawal_cap') : null;
-      if (!sets.length && cap === null) throw new WithdrawalError(400, 'Nothing to change');
-      const c = await pool.connect();
-      try {
-        await c.query('BEGIN');
-        if (sets.length) {
-          add('updated_by', admin.uid);
-          sets.push('updated_at = now()');
-          await c.query(`UPDATE asset_networks SET ${sets.join(', ')} WHERE asset = $1 AND network = 'BSC'`, vals);
-        }
-        if (cap !== null) {
-          await c.query('UPDATE assets SET daily_withdrawal_cap = $2, updated_by = $3 WHERE code = $1', [code, cap.toString(), admin.uid]);
-        }
-        await c.query('COMMIT');
-      } catch (err) {
-        await c.query('ROLLBACK').catch(() => {});
-        throw err;
-      } finally {
-        c.release();
-      }
+      await patchListing('BSC', String(req.params.asset || '').toUpperCase(), (req.body || {}) as Record<string, unknown>, admin.uid);
       res.json({ ok: true });
     } catch (err) {
       fail(res, err, 'Could not update the BSC token');

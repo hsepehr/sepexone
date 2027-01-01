@@ -8,6 +8,7 @@ import { createBscClient, normalizeEvmAddress, type BscClient } from '../chain/b
 import { TonClient } from '../chain/tonClient.ts';
 import { getPool } from '../ledger/db.ts';
 import { BNB_GAS_FLOOR, bscSettings, isNativeBnb, loadBscListings, toLedger } from '../payments/bsc.ts';
+import { futuresStatus, loadFuturesListings } from '../payments/futures.ts';
 import { isNativeTon, loadAssets, nativeAssetCode } from '../payments/deposits.ts';
 import { hotAssets, TON_FOR_JETTON_PAYOUT } from '../payments/hotWallet.ts';
 import { marketUsd, type UsdOf } from '../payments/withdrawalRules.ts';
@@ -24,7 +25,7 @@ export interface WalletAsset {
   low: boolean;
 }
 export interface ExchangeWallet {
-  chain: 'TON' | 'BSC';
+  chain: 'TON' | 'BSC' | 'FUTURES';
   /** hot pays withdrawals by itself; deposit is where users send to, and the reserve the hot wallet is refilled from */
   role: 'hot' | 'deposit';
   /** null: not set up */
@@ -108,6 +109,19 @@ export async function wallets(
       ),
     );
 
+  // Sepex's Futures account: only the signer can read it, so this is what it saw last
+  const futures = await futuresStatus(pool);
+  const futuresLists = futures ? await loadFuturesListings(pool, { includeInactive: true }) : [];
+  const futuresWallet = () =>
+    read({ chain: 'FUTURES', role: 'hot', address: futures!.address, lists: futuresLists.map((l) => l.asset) }, () =>
+      Promise.all(
+        futuresLists.map((l) => {
+          const balance = toLedger(BigInt(futures!.balances[l.contract_address!] ?? 0), l);
+          return line(l.asset, balance, false, l.withdrawals_enabled && balance < BigInt(l.hot_low_balance));
+        }),
+      ),
+    );
+
   const tonHot = tonAddress(process.env.HOT_WALLET_ADDRESS);
   const tonDeposit = tonAddress(process.env.DEPOSIT_TON_ADDRESS);
   const list = await Promise.all([
@@ -116,6 +130,7 @@ export async function wallets(
     ...(tonHot && tonDeposit?.equals(tonHot) ? [] : [ton('deposit', tonDeposit)]),
     bsc('hot', normalizeEvmAddress(process.env.BSC_HOT_WALLET_ADDRESS || '')),
     bsc('deposit', settings.depositAddress),
+    ...(futures ? [futuresWallet()] : []),
   ]);
   return { wallets: list, at: new Date().toISOString() };
 }

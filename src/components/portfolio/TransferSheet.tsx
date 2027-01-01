@@ -6,8 +6,12 @@ import { formatUnits, parseUnits, toInput } from '../../lib/units';
 import { Avatar } from '../account/AccountBits';
 import { Notice, PrimaryButton, Segmented, Sheet } from './Sheet';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
+import { openFuturesTransfer } from '../../lib/futuresTransfer';
+import { ToFuturesForm } from './ToFuturesForm';
+import { useFuturesInfo } from './useFuturesInfo';
 import { loadReturns, ReturnForm, type ReturnInfo } from './ReturnForm';
 import type { ExchangeFunds, RecipientType } from './useExchangeFunds';
+import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { tr, trPair } from '../../i18n';
 
 interface Preview {
@@ -60,6 +64,7 @@ const TYPES: Array<{
 /** Internal transfer to another Sepex user: instant, free, off-chain. */
 export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose: () => void; funds: ExchangeFunds }) {
   const L = tr;
+  const { evmAddress } = useAuthBridge();
   const me = funds.transferMe;
   const [asset, setAsset] = useState('');
   const [type, setType] = useState<RecipientType>('account');
@@ -74,6 +79,9 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
   // 'user' = another Sepex user, otherwise the id of a project that takes tokens back (e.g. Kabuli Paisa).
   const [target, setTarget] = useState('user');
   const [returns, setReturns] = useState<ReturnInfo | null>(null);
+  const futures = useFuturesInfo(open).info;
+  const toFutures = target === 'futures';
+  /** not a transfer to another person, so none of its fields */
   const project = returns?.projects.find((p) => p.id === target);
 
   useEffect(() => {
@@ -177,16 +185,37 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
       open={open}
       onClose={onClose}
       title={L('انتقال', 'Transfer')}
-      subtitle={project ? L('انتقال رایگان به حساب خودتان', 'Free transfer to your own account') : L('انتقال فوری و رایگان به کاربر دیگر', 'Instant, free transfer to another user')}
+      subtitle={project || toFutures ? L('انتقال رایگان به حساب خودتان', 'Free transfer to your own account') : L('انتقال فوری و رایگان به کاربر دیگر', 'Instant, free transfer to another user')}
       icon={<ArrowLeftRight className="w-5 h-5 text-violet-400" />}
     >
       <div className="space-y-4">
-        {returns && returns.projects.length > 0 && !preview && (
+        {((returns && returns.projects.length > 0) || (futures && futures.assets.length > 0)) && !preview && (
           <Segmented
             value={target}
             onChange={setTarget}
-            options={[{ id: 'user', label: L('کاربر Sepex', 'Sepex user') }, ...returns.projects.map((p) => ({ id: p.id, label: <bdi>{p.name}</bdi> }))]}
+            options={[
+              { id: 'user', label: L('کاربر Sepex', 'Sepex user') },
+              ...(futures?.assets.length ? [{ id: 'futures', label: L('فیوچرز من', 'My Futures') }] : []),
+              ...(returns?.projects ?? []).map((p) => ({ id: p.id, label: <bdi>{p.name}</bdi> })),
+            ]}
           />
+        )}
+        {toFutures && futures && (
+          <>
+            <ToFuturesForm funds={funds} info={futures} connected={evmAddress} />
+            {futures.assets.some((a) => a.fromFutures) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  openFuturesTransfer('from');
+                }}
+                className="w-full min-h-[44px] text-sm font-semibold text-sky-300 hover:text-sky-200 cursor-pointer"
+              >
+                {L('برعکس: از فیوچرز به Sepex', 'The other way: from Futures to Sepex')}
+              </button>
+            )}
+          </>
         )}
         {project && (
           <ReturnForm
@@ -197,7 +226,7 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
             onSent={() => void loadReturns().then((r) => r && setReturns(r))}
           />
         )}
-        {!project && me && (
+        {!project && !toFutures && me && (
           <button
             type="button"
             onClick={copyAccount}
@@ -213,13 +242,13 @@ export function TransferSheet({ open, onClose, funds }: { open: boolean; onClose
           </button>
         )}
 
-        {!project && funds.transferUnavailable && <Notice kind="warn">{funds.transferUnavailable}</Notice>}
-        {!project && msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
-        {!project && me && (!me.enabled || me.assets.length === 0) && (
+        {!project && !toFutures && funds.transferUnavailable && <Notice kind="warn">{funds.transferUnavailable}</Notice>}
+        {!project && !toFutures && msg && <Notice kind={msg.kind}>{msg.text}</Notice>}
+        {!project && !toFutures && me && (!me.enabled || me.assets.length === 0) && (
           <Notice kind="warn">{L('انتقال داخلی هنوز فعال نشده است.', 'Internal transfers are not enabled yet.')}</Notice>
         )}
 
-        {!project && me && me.enabled && me.assets.length > 0 && !preview && (
+        {!project && !toFutures && me && me.enabled && me.assets.length > 0 && !preview && (
           <form onSubmit={review} className="space-y-4">
             <Segmented
               value={type}
