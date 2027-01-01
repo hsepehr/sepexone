@@ -63,10 +63,12 @@ const OrderlyFutures = lazy(() => import('./components/futures/OrderlyFutures'))
 function ExchangeShell() {
   const { authReady, accountKind, language } = useAuthBridge();
   const member = accountKind === 'member';
-  const [activeSection, setActive] = useState<NavSection>(() => LINKED_SECTION || homeFor(memberHint()));
+  // read again here: main.tsx turns a Mini App link into an address after this file has loaded
+  const [linked] = useState(() => LINKED_SECTION || sectionFromUrl());
+  const [activeSection, setActive] = useState<NavSection>(() => linked || homeFor(memberHint()));
   // Until the person picks a page, the start page follows sign-in: signing in opens Wallet,
   // signing out (or a stale hint) goes back to Swap.
-  const pickedRef = useRef(Boolean(LINKED_SECTION));
+  const pickedRef = useRef(Boolean(linked));
   const setActiveSection = (s: NavSection) => {
     pickedRef.current = true;
     if (s !== 'futures') setFuturesPath(PATHS.trade); // Futures opens on its trading page again

@@ -12,6 +12,7 @@ import { countryInfo, matchCountry } from '../p2p/p2p.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
 import { answerFromSupport, supportChat, toSupport } from '../messages/support.ts';
 import { userLinkButtons, withUserLinks } from '../site.ts';
+import type { InlineQuery } from '../telegram/inline.ts';
 import { TelegramFileTooBig, type Tg } from '../telegram/api.ts';
 import { isKycReady, KycError, limitUploads, saveDraftFile, withUploadSlot, type FileKind } from './files.ts';
 import { check, getKyc, ID_TYPES, myKyc, neededFiles, resendFiles, submitKyc, userView, type IdType } from './kyc.ts';
@@ -45,6 +46,7 @@ export interface TgMessage {
 export interface TgUpdate {
   update_id: number;
   message?: TgMessage;
+  inline_query?: InlineQuery;
   callback_query?: { id: string; from: { id: number; language_code?: string }; data?: string; message?: { message_id: number; chat: { id: number; type: string } } };
 }
 

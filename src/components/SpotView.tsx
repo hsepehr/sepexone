@@ -130,12 +130,18 @@ export function stepDecimals(step: string, decimals: number): number {
   return Math.max(0, decimals - zeros);
 }
 
+/** ?market=BNB/USDT: the pair of the link that opened this page (a price card in Telegram). */
+function linkedMarket(): string {
+  const s = new URLSearchParams(window.location.search).get('market') || '';
+  return /^[A-Z0-9]{2,16}\/[A-Z0-9]{2,16}$/.test(s) ? s : '';
+}
+
 export function SpotView() {
   const { user, setAuthModalOpen } = useAuthBridge();
   const L = tr;
 
   const [markets, setMarkets] = useState<Market[]>([]);
-  const [symbol, setSymbol] = useState('');
+  const [symbol, setSymbol] = useState(linkedMarket);
   const [book, setBook] = useState<{ bids: Level[]; asks: Level[] }>({ bids: [], asks: [] });
   const [trades, setTrades] = useState<PublicTrade[]>([]);
   const [balances, setBalances] = useState<Record<string, bigint>>({});

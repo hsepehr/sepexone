@@ -80,13 +80,25 @@ export function registerP2PRoutes(app: Express, deps: SecureRouteDeps): void {
       fail(res, err, 'Could not load P2P status');
     }
   });
+  /** Who is looking at a public page; null for visitors. */
+  const viewerOf = async (req: Request) => (req.headers.authorization ? ((await requireUser(req, deps).catch(() => null))?.uid ?? null) : null);
+  // one ad by its link, for ads shared outside the site
+  app.get('/api/p2p/ads/:id', async (req, res) => {
+    try {
+      if (!needLedger(res)) return;
+      const viewer = await viewerOf(req);
+      res.setHeader('Cache-Control', viewer ? 'private, no-store' : 'public, max-age=10');
+      res.json({ ad: await p2p.publicAd(String(req.params.id), viewer) });
+    } catch (err) {
+      fail(res, err, 'Could not load the ad');
+    }
+  });
   app.get('/api/p2p/market', async (req, res) => {
     try {
       if (!needLedger(res)) return;
       const settings = await p2p.loadSettings();
       if (!settings.global.enabled) return void res.json({ enabled: false, total: 0, ads: [] });
-      let viewer: string | null = null;
-      if (req.headers.authorization) viewer = (await requireUser(req, deps).catch(() => null))?.uid ?? null;
+      const viewer = await viewerOf(req);
       const out = await p2p.listMarket(
         {
           side: req.query.side === 'sell' ? 'sell' : 'buy',

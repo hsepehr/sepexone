@@ -16,7 +16,7 @@ import { formatUnits, parseUnits } from '../../src/lib/units.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
 import { assertNotBlocked, loadControls, SecurityError } from '../security/controls.ts';
 import { canConfirmByCode, guardSale, guardSend, guardSmallRelease, loadSendPrices, type CanConfirm, type Proof } from '../security/guard.ts';
-import { withLink, withUserLinks, type TextLink } from '../site.ts';
+import { miniAppUrl, siteUrl, withLink, withUserLinks, type TextLink } from '../site.ts';
 
 export class P2PError extends Error {
   status: number;
@@ -847,15 +847,65 @@ function adPublic(ad: AdRow, decimals: number) {
   };
 }
 
+type OpenAd = { ad: AdRow & { nickname: string; merchant: boolean; last_seen_at: Date }; methods: Array<{ id: string; name: string; color: string }>; decimals: number };
+
+/** Ads anyone may see and trade with right now. Everything public (market list, ad links, Telegram cards) goes through here. */
+async function openAds(pool: pg.Pool, where: string[], vals: unknown[], order: string): Promise<OpenAd[]> {
+  const r = await pool.query<OpenAd['ad'] & { asset_decimals: number }>(
+    `SELECT ${adCols('a.')}, p.nickname, p.merchant, p.last_seen_at, s.decimals AS asset_decimals
+       FROM p2p_ads a JOIN p2p_profiles p ON p.uid = a.uid JOIN p2p_countries c ON c.code = a.country
+       JOIN p2p_assets pa ON pa.asset = a.asset JOIN assets s ON s.code = a.asset
+      WHERE ${[...where, `a.status = 'online'`, 'a.remaining > 0', `p.status = 'active'`, 'c.enabled', 'pa.enabled', 's.is_active'].join(' AND ')}
+      ORDER BY ${order} LIMIT 200`,
+    vals,
+  );
+  const methodsOf = await methodsById(pool, r.rows);
+  return r.rows
+    .map((ad) => ({ ad, methods: methodsOf(ad), decimals: ad.asset_decimals }))
+    .filter((x) => x.methods.length && BigInt(adPublic(x.ad, x.decimals).maxFiat) > 0n);
+}
+
+async function marketAds(rows: OpenAd[], viewerUid: string | null, pool: pg.Pool) {
+  const stats = await statsFor([...new Set(rows.map((x) => x.ad.uid))], pool);
+  return rows.map(({ ad, methods, decimals }) => ({
+    ...adPublic(ad, decimals),
+    mine: ad.uid === viewerUid,
+    methods,
+    advertiser: {
+      nickname: ad.nickname,
+      merchant: ad.merchant,
+      online: Date.now() - new Date(ad.last_seen_at).getTime() < ONLINE_MS,
+      lastSeen: ad.last_seen_at,
+      ...stats.get(ad.uid)!,
+    },
+  }));
+}
+export type MarketAd = Awaited<ReturnType<typeof marketAds>>[number];
+
+/** One ad by its link, as the market list shows it; null when it is not open to everyone. */
+export async function publicAd(id: string, viewerUid: string | null, pool: pg.Pool = getPool()): Promise<MarketAd | null> {
+  if (!/^\d{1,18}$/.test(id) || !(await loadSettings(pool)).global.enabled) return null;
+  return (await marketAds(await openAds(pool, ['a.id = $1'], [id], 'a.id'), viewerUid, pool))[0] ?? null;
+}
+
+/** A user's own ads that are open to everyone, newest first: the ones they can share. */
+export async function shareableAds(uid: string, pool: pg.Pool = getPool()): Promise<MarketAd[]> {
+  if (!(await loadSettings(pool)).global.enabled) return [];
+  return marketAds((await openAds(pool, ['a.uid = $1'], [uid], 'a.id DESC')).slice(0, 20), uid, pool);
+}
+
+/** The link of an ad: the Mini App where the bot has one, else the website. */
+export const adLink = (id: string) => miniAppUrl(`ad_${id}`) || `${siteUrl()}/p2p#/ad/${id}`;
+
 export async function listMarket(q: MarketQuery, viewerUid: string | null, pool: pg.Pool = getPool()) {
   const adSide = q.side === 'buy' ? 'sell' : 'buy';
   const asset = q.asset.toUpperCase();
   const fiat = q.fiat.toUpperCase();
-  const decimals = (await assetInfo(pool, asset)).decimals;
+  await assetInfo(pool, asset); // refuses a token P2P does not have
   void refreshRates(pool).catch((e) => console.error('[p2p] rates', e));
   const page = Math.max(0, Math.min(50, q.page || 0));
   const vals: unknown[] = [asset, fiat, adSide];
-  const where = [`a.asset = $1`, `a.fiat = $2`, `a.side = $3`, `a.status = 'online'`, `a.remaining > 0`, `p.status = 'active'`, `c.enabled`];
+  const where = ['a.asset = $1', 'a.fiat = $2', 'a.side = $3'];
   if (q.fiatAmount) {
     const f = parseUnits(q.fiatAmount, fiatDecimals(fiat));
     if (f && f > 0n) {
@@ -865,33 +915,9 @@ export async function listMarket(q: MarketQuery, viewerUid: string | null, pool:
   }
   if (q.merchantOnly) where.push('p.merchant');
   const order = adSide === 'sell' ? 'a.price_e8 ASC' : 'a.price_e8 DESC';
-  const r = await pool.query<AdRow & { nickname: string; merchant: boolean; last_seen_at: Date }>(
-    `SELECT ${adCols('a.')}, p.nickname, p.merchant, p.last_seen_at
-       FROM p2p_ads a JOIN p2p_profiles p ON p.uid = a.uid JOIN p2p_countries c ON c.code = a.country
-      WHERE ${where.join(' AND ')} ORDER BY ${order}, a.updated_at DESC LIMIT 200`,
-    vals,
-  );
-  const methodsOf = await methodsById(pool, r.rows);
-  let rows = r.rows.map((ad) => ({ ad, methods: methodsOf(ad) })).filter((x) => x.methods.length);
+  let rows = await openAds(pool, where, vals, `${order}, a.updated_at DESC`);
   if (q.methodId) rows = rows.filter((x) => x.methods.some((m) => m.id === q.methodId));
-  rows = rows.filter((x) => BigInt(adPublic(x.ad, decimals).maxFiat) > 0n);
-  const slice = rows.slice(page * 20, page * 20 + 20);
-  const stats = await statsFor([...new Set(slice.map((x) => x.ad.uid))], pool);
-  return {
-    total: rows.length,
-    ads: slice.map(({ ad, methods }) => ({
-      ...adPublic(ad, decimals),
-      mine: ad.uid === viewerUid,
-      methods,
-      advertiser: {
-        nickname: (ad as unknown as { nickname: string }).nickname,
-        merchant: (ad as unknown as { merchant: boolean }).merchant,
-        online: Date.now() - new Date((ad as unknown as { last_seen_at: Date }).last_seen_at).getTime() < ONLINE_MS,
-        lastSeen: (ad as unknown as { last_seen_at: Date }).last_seen_at,
-        ...stats.get(ad.uid)!,
-      },
-    })),
-  };
+  return { total: rows.length, ads: await marketAds(rows.slice(page * 20, page * 20 + 20), viewerUid, pool) };
 }
 
 export async function myAds(uid: string, pool: pg.Pool = getPool()) {
@@ -907,6 +933,7 @@ export async function myAds(uid: string, pool: pg.Pool = getPool()) {
   const openOf = new Map(open.rows.map((o) => [o.ad_id, Number(o.n)]));
   return r.rows.map((ad) => ({
     ...adPublic(ad, decOf.get(ad.asset) ?? 6),
+    link: adLink(ad.id),
     remaining: ad.remaining,
     totalAmount: ad.total_amount,
     maxFiatSet: ad.max_fiat,

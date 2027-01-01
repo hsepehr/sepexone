@@ -4,6 +4,7 @@ import { fail, requireAdmin } from '../payments/routes.ts';
 import { requireUser, type SecureRouteDeps } from '../secureRoutes.ts';
 import { uidFromAccount } from '../transfers/payouts.ts';
 import { alertAdminChat } from '../p2p/p2p.ts';
+import { answerInline } from '../telegram/inline.ts';
 import { botStatus, connectBot, isFromTelegram, telegram } from '../telegram/api.ts';
 import { handleConfirmTap } from '../security/routes.ts';
 import { handleUpdate, tellResult, type TgUpdate } from './bot.ts';
@@ -150,7 +151,14 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
   app.post('/api/telegram/webhook', async (req, res) => {
     if (!isFromTelegram(req.headers['x-telegram-bot-api-secret-token'])) return void res.status(401).end();
     try {
-      if (isLedgerConfigured() && !(await handleConfirmTap(req.body as TgUpdate))) await handleUpdate(req.body as TgUpdate, { tg: telegram, uidFor, onSubmitted });
+      const update = req.body as TgUpdate;
+      if (!isLedgerConfigured()) {
+        // nothing to answer from
+      } else if (update.inline_query) await answerInline(update.inline_query, { tg: telegram, uidFor });
+      else if (!(await handleConfirmTap(update))) {
+        await handleUpdate(update, { tg: telegram, uidFor, onSubmitted });
+        await quickBotStatus(); // at most every 10 minutes: keeps the bot's settings at Telegram up to date
+      }
     } catch (err) {
       console.error('[kyc bot]', err);
     }

@@ -1456,5 +1456,7 @@
  "Max {0}": "الأقصى {0}",
  "Qty ({0})": "الكمية ({0})",
  "Move": "نقل",
- "The order was not placed": "لم يتم تنفيذ الأمر"
+ "The order was not placed": "لم يتم تنفيذ الأمر",
+ "See all ads": "عرض كل الإعلانات",
+ "This ad is not open any more.": "هذا الإعلان لم يعد مفتوحًا."
 }

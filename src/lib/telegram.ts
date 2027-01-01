@@ -7,6 +7,8 @@
 type TelegramWebApp = {
   initData?: string;
   platform?: string;
+  openTelegramLink?: (url: string) => void;
+  switchInlineQuery?: (query: string, chatTypes?: string[]) => void;
   openLink?: (url: string, options?: { try_browser?: string; try_instant_view?: boolean }) => void;
 };
 
@@ -31,10 +33,33 @@ export function telegramStartParam(): string | null {
   return new URLSearchParams(telegramInitData()).get('start_param');
 }
 
-/** The page a start parameter stands for: p2p_<order> is a P2P order. The server writes these (server/p2p/p2p.ts). */
+/**
+ * The page a start parameter stands for: p2p_<order> is a P2P order, ad_<id> a P2P ad, spot_<BASE>_<QUOTE> a Spot
+ * market. The server writes these (server/p2p/p2p.ts, server/telegram/inline.ts).
+ */
 export function startPath(start: string | null): string | null {
   const order = /^p2p_(\d{6,20})$/.exec(start ?? '');
-  return order ? `/p2p#/order/${order[1]}` : null;
+  if (order) return `/p2p#/order/${order[1]}`;
+  const ad = /^ad_(\d{1,18})$/.exec(start ?? '');
+  if (ad) return `/p2p#/ad/${ad[1]}`;
+  const market = /^spot_([A-Z0-9]{2,16})_([A-Z0-9]{2,16})$/.exec(start ?? '');
+  return market ? `/?section=spot&market=${market[1]}/${market[2]}` : null;
+}
+
+/**
+ * Lets the person pick a Telegram chat for their P2P ad. In the Mini App the bot writes the card itself (inline mode);
+ * where that is not possible, the link is shared as an ordinary message.
+ */
+export function shareAd(id: string, link: string, text: string) {
+  const tg = webApp();
+  try {
+    if (tg?.initData && tg.switchInlineQuery) return tg.switchInlineQuery(`ad ${id}`, ['users', 'groups', 'channels']);
+  } catch {
+    /* inline mode is off, or this Telegram is too old */
+  }
+  const url = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
+  if (tg?.initData && tg.openTelegramLink) tg.openTelegramLink(url);
+  else window.open(url, '_blank', 'noopener');
 }
 
 /**
