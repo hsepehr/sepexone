@@ -1401,5 +1401,13 @@
  "The world’s big companies": "Dünyanın büyük şirketleri",
  "Gold, oil and indices": "Altın, petrol ve endeksler",
  "Prices of all futures markets": "Tüm vadeli piyasaların fiyatları",
- "Futures commission for invites": "Davet için vadeli komisyonu"
+ "Futures commission for invites": "Davet için vadeli komisyonu",
+ "Disconnected": "Bağlantı yok",
+ "Slow": "Yavaş",
+ "Stable": "Stabil",
+ "Hide": "Gizle",
+ "Favorites": "Favoriler",
+ "Volume": "Hacim",
+ "Markets to show": "Gösterilecek piyasalar",
+ "Star markets in Futures to see them here.": "Burada görmek için Vadeli'de piyasalara yıldız ekleyin."
 }

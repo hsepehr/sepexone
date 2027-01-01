@@ -3,6 +3,7 @@ import { AdminConsole } from './components/admin/AdminConsole';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PoolsView } from './components/PoolsView';
 import { PortfolioView } from './components/PortfolioView';
+import { StatusBar } from './components/StatusBar';
 import { StakingView } from './components/StakingView';
 import { CharityView } from './components/charity/CharityView';
 import { GiftsView } from './components/gifts/GiftsView';
@@ -21,7 +22,8 @@ import { KycNotice } from './components/kyc/KycNotice';
 import { ReceivedTransfersNotice } from './components/ReceivedTransfersNotice';
 import { TelegramBrowserNotice } from './components/TelegramBrowserNotice';
 import { PATHS } from './components/futures/futuresPaths';
-import { setFuturesPath } from './lib/futuresMarket';
+import { pickFuturesMarket, setFuturesPath } from './lib/futuresMarket';
+import { useMediaQuery } from './hooks/useMediaQuery';
 import { captureFuturesReferral } from './lib/futuresReferral';
 import { captureGiftCode } from './lib/gifts';
 import { isTelegramMiniApp } from './lib/telegram';
@@ -70,6 +72,10 @@ function ExchangeShell() {
     setActive(s);
   };
 
+  // phones and tablets have their own bars at the bottom
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
+  const statusPage = isDesktop && (activeSection === 'spot' || activeSection === 'futures') ? activeSection : null;
+
   useEffect(() => {
     if (!authReady) return;
     try {
@@ -90,7 +96,7 @@ function ExchangeShell() {
     <div className="min-h-screen overflow-x-clip bg-[#0B0F19] text-slate-100 flex flex-col">
       <TopBar activeSection={activeSection} onSelectSection={setActiveSection} />
 
-      <main className="flex-1">
+      <main className={`flex-1 ${statusPage ? 'pb-8' : ''}`}>
         <ReceivedTransfersNotice onOpenWallet={() => setActiveSection('portfolio')} />
         {activeSection !== 'profile' && <KycNotice onOpen={() => setActiveSection('profile')} />}
         {activeSection === 'swap' && <SwapView />}
@@ -115,6 +121,15 @@ function ExchangeShell() {
           </div>
         )}
       </main>
+      {statusPage && (
+        <StatusBar
+          page={statusPage}
+          onPickMarket={(symbol) => {
+            pickFuturesMarket(symbol);
+            setActiveSection('futures');
+          }}
+        />
+      )}
 
       <SecondFactorDialog language={language} />
       <AccountSheet onOpenProfile={() => setActiveSection('profile')} />

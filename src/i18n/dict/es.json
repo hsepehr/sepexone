@@ -1401,5 +1401,13 @@
  "The world’s big companies": "Las grandes empresas del mundo",
  "Gold, oil and indices": "Oro, petróleo e índices",
  "Prices of all futures markets": "Precios de todos los mercados de futuros",
- "Futures commission for invites": "Comisión de futuros por invitar"
+ "Futures commission for invites": "Comisión de futuros por invitar",
+ "Disconnected": "Desconectado",
+ "Slow": "Lento",
+ "Stable": "Estable",
+ "Hide": "Ocultar",
+ "Favorites": "Favoritos",
+ "Volume": "Volumen",
+ "Markets to show": "Mercados que se muestran",
+ "Star markets in Futures to see them here.": "Marca mercados con una estrella en Futuros para verlos aquí."
 }

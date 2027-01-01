@@ -1401,5 +1401,13 @@
  "The world’s big companies": "دنیا کی بڑی کمپنیاں",
  "Gold, oil and indices": "سونا، تیل اور انڈیکس",
  "Prices of all futures markets": "تمام فیوچرز مارکیٹس کی قیمتیں",
- "Futures commission for invites": "دعوت پر فیوچرز کمیشن"
+ "Futures commission for invites": "دعوت پر فیوچرز کمیشن",
+ "Disconnected": "منقطع",
+ "Slow": "سست",
+ "Stable": "مستحکم",
+ "Hide": "چھپائیں",
+ "Favorites": "پسندیدہ",
+ "Volume": "حجم",
+ "Markets to show": "کون سی مارکیٹس دکھائی جائیں",
+ "Star markets in Futures to see them here.": "یہاں دیکھنے کے لیے فیوچرز میں مارکیٹس پر ستارہ لگائیں۔"
 }

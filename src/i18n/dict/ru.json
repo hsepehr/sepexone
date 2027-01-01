@@ -1401,5 +1401,13 @@
  "The world’s big companies": "Крупнейшие компании мира",
  "Gold, oil and indices": "Золото, нефть и индексы",
  "Prices of all futures markets": "Цены всех рынков фьючерсов",
- "Futures commission for invites": "Комиссия с фьючерсов за приглашения"
+ "Futures commission for invites": "Комиссия с фьючерсов за приглашения",
+ "Disconnected": "Нет связи",
+ "Slow": "Медленно",
+ "Stable": "Стабильно",
+ "Hide": "Скрыть",
+ "Favorites": "Избранное",
+ "Volume": "Объём",
+ "Markets to show": "Какие рынки показывать",
+ "Star markets in Futures to see them here.": "Отметьте рынки звёздочкой во фьючерсах, и они появятся здесь."
 }

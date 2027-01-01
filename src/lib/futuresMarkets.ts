@@ -69,3 +69,19 @@ export async function futuresMarkets(): Promise<FuturesMarket[]> {
     })
     .sort((a, b) => b.volume - a.volume);
 }
+
+/** Markets up in 24 hours, the biggest rise first. */
+export const gainers = (list: FuturesMarket[]) => list.filter((m) => m.change > 0).sort((a, b) => b.change - a.change);
+/** Markets down in 24 hours, the biggest fall first. */
+export const losers = (list: FuturesMarket[]) => list.filter((m) => m.change < 0).sort((a, b) => a.change - b.change);
+
+/** Markets starred in Futures. The futures SDK keeps them in this browser and starts with ETH and BTC. */
+export function favoriteSymbols(): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem('orderly_markets') || 'null') as { favorites?: { name: string }[] } | null;
+    if (saved?.favorites) return saved.favorites.map((f) => f.name);
+  } catch {
+    /* storage unavailable */
+  }
+  return ['PERP_ETH_USDC', 'PERP_BTC_USDC'];
+}

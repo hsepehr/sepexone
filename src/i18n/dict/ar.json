@@ -1401,5 +1401,13 @@
  "The world’s big companies": "كبرى شركات العالم",
  "Gold, oil and indices": "الذهب والنفط والمؤشرات",
  "Prices of all futures markets": "أسعار جميع أسواق العقود الآجلة",
- "Futures commission for invites": "عمولة العقود الآجلة عند دعوة الأصدقاء"
+ "Futures commission for invites": "عمولة العقود الآجلة عند دعوة الأصدقاء",
+ "Disconnected": "غير متصل",
+ "Slow": "بطيء",
+ "Stable": "مستقر",
+ "Hide": "إخفاء",
+ "Favorites": "المفضلة",
+ "Volume": "الحجم",
+ "Markets to show": "الأسواق المعروضة",
+ "Star markets in Futures to see them here.": "ضع نجمة على الأسواق في العقود الآجلة لتظهر هنا."
 }
