@@ -329,8 +329,13 @@ export function registerBscRoutes(app: Express, deps: SecureRouteDeps, needLedge
       const c = await pool.connect();
       try {
         await c.query('BEGIN');
-        const existing = await c.query<{ decimals: number; delisted_at: Date | null }>('SELECT decimals, delisted_at FROM assets WHERE code = $1', [code]);
+        const existing = await c.query<{ chain: string; decimals: number; contract_address: string | null; delisted_at: Date | null }>(
+          'SELECT chain, decimals, contract_address, delisted_at FROM assets WHERE code = $1 FOR UPDATE',
+          [code],
+        );
+        const old = existing.rows[0];
         let created = false;
+        let restored = false;
         if (!existing.rowCount) {
           const name = String(body.name || '').trim().slice(0, 64) || symbol.slice(0, 64);
           await c.query(
@@ -338,13 +343,27 @@ export function registerBscRoutes(app: Express, deps: SecureRouteDeps, needLedge
             [code, name, Math.min(onchainDecimals, 18), contract, admin.uid],
           );
           created = true;
-        } else if (existing.rows[0].delisted_at) {
-          throw new WithdrawalError(409, `${code} is delisted; restore it first or pick another code`);
+        } else if (old.delisted_at) {
+          // Re-adding a deleted token with the same contract and decimals restores it, switched off like a new one.
+          const same =
+            old.chain === 'BSC' &&
+            old.decimals === Math.min(onchainDecimals, 18) &&
+            (old.contract_address?.trim().toLowerCase() || null) === contract;
+          if (!same) throw new WithdrawalError(409, `${code} was used before with another contract or network; pick another code`);
+          await c.query('UPDATE assets SET delisted_at = NULL, is_active = true, updated_by = $2 WHERE code = $1', [code, admin.uid]);
+          const net = await c.query(
+            `UPDATE asset_networks SET deposits_enabled = false, withdrawals_enabled = false, updated_by = $3
+              WHERE asset = $1 AND network = 'BSC' AND contract_address IS NOT DISTINCT FROM $2 AND onchain_decimals = $4`,
+            [code, contract, admin.uid, onchainDecimals],
+          );
+          restored = Boolean(net.rowCount);
         }
-        await c.query(
-          `INSERT INTO asset_networks (asset, network, contract_address, onchain_decimals, updated_by) VALUES ($1, 'BSC', $2, $3, $4)`,
-          [code, contract, onchainDecimals, admin.uid],
-        );
+        if (!restored) {
+          await c.query(
+            `INSERT INTO asset_networks (asset, network, contract_address, onchain_decimals, updated_by) VALUES ($1, 'BSC', $2, $3, $4)`,
+            [code, contract, onchainDecimals, admin.uid],
+          );
+        }
         await c.query('COMMIT');
         res.json({ asset: code, contract, onchainDecimals, symbol, createdAsset: created });
       } catch (err) {
