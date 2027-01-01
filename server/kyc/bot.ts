@@ -11,7 +11,7 @@ import { getPool } from '../ledger/db.ts';
 import { countryInfo, matchCountry } from '../p2p/p2p.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
 import { answerFromSupport, supportChat, toSupport } from '../messages/support.ts';
-import { siteUrl } from '../site.ts';
+import { userLinkButtons, withUserLinks } from '../site.ts';
 import { TelegramFileTooBig, type Tg } from '../telegram/api.ts';
 import { isKycReady, KycError, limitUploads, saveDraftFile, withUploadSlot, type FileKind } from './files.ts';
 import { check, getKyc, ID_TYPES, myKyc, neededFiles, resendFiles, submitKyc, userView, type IdType } from './kyc.ts';
@@ -362,7 +362,8 @@ async function handle(u: TgUpdate, tgId: string, chatId: number, deps: BotDeps) 
       [{ text: 'Verify my identity', callback_data: 'start' }],
       [{ text: 'Contact support', callback_data: 'support' }],
     ];
-    if (siteUrl().startsWith('https://')) buttons.unshift([{ text: 'Open Sepex', url: siteUrl() }]);
+    const links = userLinkButtons();
+    if (links.length) buttons.unshift(links);
     return void (await say('Welcome to Sepex. If you have a question, just write it here and it goes to our support team.', buttons));
   }
   if (command) return void (await ask());
@@ -425,5 +426,5 @@ export async function tellResult(tg: Tg, tgId: string, status: 'verified' | 'rej
       : status !== 'rejected'
         ? `⚠️ Your verification on Sepex was withdrawn.\nReason: ${note}\n\nTo verify again: /kyc`
         : `❌ Your verification was not accepted.\nReason: ${note}\n\nTo send it again: /kyc`;
-  await tg.call('sendMessage', { chat_id: tgId, text });
+  await tg.call('sendMessage', { chat_id: tgId, ...withUserLinks(text), link_preview_options: { is_disabled: true } });
 }

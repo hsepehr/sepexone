@@ -33,6 +33,10 @@ env:
   - variable: APP_URL
     value: https://app.sepex.fi
     availability: [RUNTIME]
+  # The bot's Mini App: the "dApp" link in Telegram messages to users.
+  - variable: TELEGRAM_MINI_APP
+    value: https://t.me/Sepex_bot/Sepex
+    availability: [RUNTIME]
   # Addresses from before app.sepex.fi. Keep both: the bot moves over from sepex.fi, which becomes the landing site,
   # and partners (ANTS) call the API on the hosted.app one.
   - variable: TON_PROOF_DOMAINS

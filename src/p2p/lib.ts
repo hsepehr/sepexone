@@ -1,6 +1,8 @@
 /** Shared helpers for the standalone P2P app (/p2p) and its admin console (/p2p/admin). */
 import { useEffect, useState } from 'react';
+import { signInWithCustomToken } from 'firebase/auth';
 import { auth } from '../firebase';
+import { telegramInitData } from '../lib/telegram';
 import { securePost } from '../components/security/securePost';
 import { formatUnits, parseUnits } from '../lib/units';
 import world from './countries.json';
@@ -52,6 +54,26 @@ export function useLang(): [Lang, (l: Lang) => void] {
 }
 
 /* ---------------- auth + API ---------------- */
+/** A message of the bot can open an order here directly, so this page signs in by itself in the Mini App, like the home page. */
+let telegramTried = false;
+async function telegramSignIn() {
+  const initData = telegramInitData();
+  if (telegramTried || !initData) return;
+  telegramTried = true;
+  try {
+    const res = await fetch('/api/auth/telegram', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const { customToken } = (await res.json()) as { customToken?: string };
+    if (res.ok && customToken) await signInWithCustomToken(auth, customToken);
+  } catch {
+    /* the page shows its sign-in button */
+  }
+}
+
 export function useUser() {
   const [user, setUser] = useState(auth.currentUser);
   const [ready, setReady] = useState(false);
@@ -59,6 +81,8 @@ export function useUser() {
     () =>
       auth.onAuthStateChanged((u) => {
         setUser(u);
+        if (u) telegramTried = true; // signing out later stays signed out
+        else if (!telegramTried) return void telegramSignIn().finally(() => setReady(true));
         setReady(true);
       }),
     [],

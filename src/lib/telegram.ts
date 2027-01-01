@@ -23,9 +23,27 @@ export function isTelegramMiniApp(): boolean {
   return Boolean(webApp());
 }
 
+/** Telegram's signed proof of who opened the Mini App; empty anywhere else. */
+export const telegramInitData = (): string => webApp()?.initData || '';
+
 /** What came after ?startapp= in the t.me link that opened the Mini App. */
 export function telegramStartParam(): string | null {
-  return new URLSearchParams(webApp()?.initData || '').get('start_param');
+  return new URLSearchParams(telegramInitData()).get('start_param');
+}
+
+/** The page a start parameter stands for: p2p_<order> is a P2P order. The server writes these (server/p2p/p2p.ts). */
+export function startPath(start: string | null): string | null {
+  const order = /^p2p_(\d{6,20})$/.exec(start ?? '');
+  return order ? `/p2p#/order/${order[1]}` : null;
+}
+
+/**
+ * Moves to the page the Mini App was opened for. Telegram's data is in the address only on that first load, but the
+ * start parameter stays for the whole visit, so going back to the home page later does not jump here again.
+ */
+export function openStartPage() {
+  const to = window.location.hash.includes('tgWebAppData=') ? startPath(telegramStartParam()) : null;
+  if (to) window.history.replaceState(null, '', to);
 }
 
 /** Opens this site (on the given page) in the phone's own browser. */

@@ -5,7 +5,8 @@ import net from 'node:net';
 import { beforeEach, describe, test } from 'node:test';
 import type { SecureRouteDeps } from '../secureRoutes.ts';
 import { alertHtml, emailAlert, sendMail } from './mail.ts';
-import { siteHosts } from '../site.ts';
+import { siteHosts, withUserLinks } from '../site.ts';
+import { startPath } from '../../src/lib/telegram.ts';
 import { botStatus, connectBot, type Tg } from '../telegram/api.ts';
 import { alertUser, newWalletText } from './securityAlerts.ts';
 
@@ -61,6 +62,29 @@ describe('email alerts', () => {
     assert.match(newWalletText('TON', 'UQabc'), /^🔐 A new TON wallet/);
   });
 
+  test('a Telegram message to a user ends with the Mini App and the website', () => {
+    const before = { APP_URL: process.env.APP_URL, TELEGRAM_MINI_APP: process.env.TELEGRAM_MINI_APP };
+    try {
+      process.env.APP_URL = 'https://sepex.test';
+      process.env.TELEGRAM_MINI_APP = 'https://t.me/Sepex_bot/Sepex';
+      const m = withUserLinks('👋 سلام <b>', '/p2p#/order/000123456789', 'p2p_000123456789');
+      assert.equal(m.text, '👋 سلام <b>\n\ndApp | Sepex');
+      assert.deepEqual(m.entities.map((e) => [m.text.slice(e.offset, e.offset + e.length), e.url]), [
+        ['dApp', 'https://t.me/Sepex_bot/Sepex?startapp=p2p_000123456789'],
+        ['Sepex', 'https://sepex.test/p2p#/order/000123456789'],
+      ]);
+      // the site understands what the server puts in the link, and nothing else
+      assert.equal(startPath('p2p_000123456789'), '/p2p#/order/000123456789');
+      for (const s of [null, 'gift_K7MP4QXR', 'p2p_', 'p2p_12/../admin']) assert.equal(startPath(s), null);
+      delete process.env.TELEGRAM_MINI_APP;
+      assert.equal(withUserLinks('x').text, 'x\n\nSepex');
+      delete process.env.APP_URL;
+      assert.deepEqual(withUserLinks('x'), { text: 'x', entities: [] });
+    } finally {
+      for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+
   test('messages link to whatever domain the site has', async () => {
     const none = { getAdminFirestoreDb: () => ({ collection: () => ({ where: () => ({ get: async () => ({ docs: [] }) }) }) }) } as never;
     const nothing = async () => {};
@@ -70,9 +94,9 @@ describe('email alerts', () => {
       process.env.TON_PROOF_DOMAINS = 'old.example.org';
       for (const url of ['https://old.example.org', 'https://new.example.org/']) {
         process.env.APP_URL = url;
-        await alertUser('tg_44', { id: 'pin_on', text: 'x' }, none, async (_id, text) => Boolean(said.push(text)), nothing, nothing);
+        await alertUser('tg_44', { id: 'pin_on', text: 'x' }, none, async (_id, _text, entities) => Boolean(said.push(entities!.at(-1)!.url)), nothing, nothing);
       }
-      assert.deepEqual(said, ['x\nhttps://old.example.org', 'x\nhttps://new.example.org']);
+      assert.deepEqual(said, ['https://old.example.org', 'https://new.example.org']);
       assert.deepEqual(siteHosts(), ['new.example.org', 'old.example.org']);
 
       // the bot still calls the old domain: that is this server, so it stays connected and can be moved

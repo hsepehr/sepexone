@@ -16,7 +16,7 @@ import { formatUnits, parseUnits } from '../../src/lib/units.ts';
 import world from '../../src/p2p/countries.json' with { type: 'json' };
 import { assertNotBlocked, loadControls, SecurityError } from '../security/controls.ts';
 import { canConfirmByCode, guardSale, guardSend, guardSmallRelease, loadSendPrices, type CanConfirm, type Proof } from '../security/guard.ts';
-import { withLink } from '../site.ts';
+import { withLink, withUserLinks, type TextLink } from '../site.ts';
 
 export class P2PError extends Error {
   status: number;
@@ -1857,7 +1857,7 @@ let lastFlush = 0;
  * Chat messages go only to people who are offline, at most one per order every 5 minutes.
  * Called after every P2P action and every alert check; runs at most every 5 s per instance.
  */
-export async function flushTelegram(pool: pg.Pool = getPool(), send: (chatId: string, text: string) => Promise<boolean> = sendTelegram, force = false) {
+export async function flushTelegram(pool: pg.Pool = getPool(), send: typeof sendTelegram = sendTelegram, force = false) {
   if (!force && Date.now() - lastFlush < 5000) return 0;
   lastFlush = Date.now();
   const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -1891,7 +1891,8 @@ export async function flushTelegram(pool: pg.Pool = getPool(), send: (chatId: st
       const chat = await tgLookup(n.uid).catch(() => null);
       if (!chat) state = 'skipped';
       else {
-        state = (await send(chat, withLink(alertText(n.kind, n.data), `/p2p#/order/${n.data.order}`)).catch(() => false)) ? 'sent' : 'failed';
+        const m = withUserLinks(alertText(n.kind, n.data), `/p2p#/order/${n.data.order}`, `p2p_${n.data.order}`);
+        state = (await send(chat, m.text, m.entities).catch(() => false)) ? 'sent' : 'failed';
         if (state === 'sent') sent++;
       }
     }
@@ -1900,7 +1901,7 @@ export async function flushTelegram(pool: pg.Pool = getPool(), send: (chatId: st
   return sent;
 }
 
-export async function sendTelegram(chatId: string, text: string): Promise<boolean> {
+export async function sendTelegram(chatId: string, text: string, entities?: TextLink[]): Promise<boolean> {
   const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
   if (!token) return false;
   const ctrl = new AbortController();
@@ -1909,7 +1910,7 @@ export async function sendTelegram(chatId: string, text: string): Promise<boolea
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      body: JSON.stringify({ chat_id: chatId, text, entities, disable_web_page_preview: true }),
       signal: ctrl.signal,
     });
     return res.ok;
