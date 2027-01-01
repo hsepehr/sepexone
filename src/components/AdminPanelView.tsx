@@ -162,12 +162,13 @@ export function AdminPanelView({ part }: { part: 'staking' | 'swap' }) {
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || 'EVM token lookup failed');
-      if (data.tokenAddress) setContractAddress(data.tokenAddress);
+      if (data.wasPairAddress && data.tokenAddress) setContractAddress(data.tokenAddress);
       if (data.chainId) setEvmChainId(data.chainId);
-      if (data.name) setName(data.name);
-      if (data.symbol) setSymbol(data.symbol);
+      // Overwrite all of them, so nothing from an earlier lookup stays in the form.
+      setName(data.name || '');
+      setSymbol(data.symbol || '');
       if (data.decimals !== undefined) setDecimals(String(data.decimals));
-      if (data.logoUrl) setLogoUrl(data.logoUrl);
+      setLogoUrl(data.logoUrl || '');
       setStatusMsg(
         data.wasPairAddress
           ? `Pair address detected and converted automatically to token contract ${data.tokenAddress}.`
