@@ -1796,5 +1796,13 @@
  "The world’s big companies": "د نړۍ لوی شرکتونه",
  "Gold, oil and indices": "سره زر، تېل او شاخصونه",
  "Prices of all futures markets": "د ټولو فیوچرز مارکېټونو بیې",
- "Futures commission for invites": "د بلنې لپاره د فیوچرز کمېشن"
+ "Futures commission for invites": "د بلنې لپاره د فیوچرز کمېشن",
+ "Disconnected": "پرې شوی",
+ "Slow": "ورو",
+ "Stable": "ثابت",
+ "Hide": "پټول",
+ "Favorites": "خوښ شوي",
+ "Volume": "حجم",
+ "Markets to show": "کوم مارکېټونه وښودل شي",
+ "Star markets in Futures to see them here.": "په فیوچرز کې مارکېټونو ته ستوری ورکړئ چې دلته ښکاره شي."
 }

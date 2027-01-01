@@ -1401,5 +1401,13 @@
  "The world’s big companies": "Les grandes entreprises mondiales",
  "Gold, oil and indices": "Or, pétrole et indices",
  "Prices of all futures markets": "Prix de tous les marchés à terme",
- "Futures commission for invites": "Commission futures par invitation"
+ "Futures commission for invites": "Commission futures par invitation",
+ "Disconnected": "Déconnecté",
+ "Slow": "Lent",
+ "Stable": "Stable",
+ "Hide": "Masquer",
+ "Favorites": "Favoris",
+ "Volume": "Volume",
+ "Markets to show": "Marchés à afficher",
+ "Star markets in Futures to see them here.": "Ajoutez une étoile aux marchés dans Futures pour les voir ici."
 }

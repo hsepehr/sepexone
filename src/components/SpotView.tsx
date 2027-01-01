@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, ChevronUp, Columns3, RefreshCw, X } from 'lucide-react';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useAutoRefresh, useIdle } from '../lib/autoRefresh';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
 import type { ChartFeed } from './spot/chartData';
@@ -101,19 +102,6 @@ const MARKETS_POLL_MS = 10_000;
 /** Desktop layout choice (order form on the right or the left), kept for the next visit. */
 const LAYOUT_KEY = 'sepex_spot_layout';
 
-/** true at Tailwind's lg breakpoint (1024 px) and up; the phone layout is a different page arrangement. */
-function useIsDesktop() {
-  const q = '(min-width: 1024px)';
-  const [ok, setOk] = useState(() => (typeof window !== 'undefined' ? window.matchMedia(q).matches : true));
-  useEffect(() => {
-    const mq = window.matchMedia(q);
-    const on = () => setOk(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-  return ok;
-}
-
 /** 24 h change: the outside market's when the pair follows one, else this exchange's own trades. */
 export const pdOf = (x: Market) => x.priceDecimals ?? x.quoteDecimals;
 /** decimals that turn price x base units into quote units */
@@ -159,7 +147,8 @@ export function SpotView() {
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
-  const isDesktop = useIsDesktop();
+  // the phone layout is a different page arrangement
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   const meta = useAssetMeta();
   const [sideTab, setSideTab] = useState<'book' | 'trades'>('book');
   /** phones: what the card above the order book shows, and whether it is folded */

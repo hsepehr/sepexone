@@ -1401,5 +1401,13 @@
  "The world’s big companies": "Perusahaan besar dunia",
  "Gold, oil and indices": "Emas, minyak, dan indeks",
  "Prices of all futures markets": "Harga semua pasar futures",
- "Futures commission for invites": "Komisi futures dari undangan"
+ "Futures commission for invites": "Komisi futures dari undangan",
+ "Disconnected": "Terputus",
+ "Slow": "Lambat",
+ "Stable": "Stabil",
+ "Hide": "Sembunyikan",
+ "Favorites": "Favorit",
+ "Volume": "Volume",
+ "Markets to show": "Pasar yang ditampilkan",
+ "Star markets in Futures to see them here.": "Beri bintang pada pasar di Futures untuk melihatnya di sini."
 }

@@ -1,42 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { tr } from '../../i18n';
-import { futuresMarkets, type FuturesMarket } from '../../lib/futuresMarkets';
+import { useFuturesMarkets } from '../../hooks/useFuturesMarkets';
+import { gainers, losers, type FuturesMarket } from '../../lib/futuresMarkets';
 
 /** Which markets the menu lists: crypto, stocks, or everything of TradFi. */
 export type MarketView = 'futures' | 'stocks' | 'tradfi';
 
-const REFRESH_MS = 10_000;
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 const price = (n: number) => (n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 1 }) : n.toLocaleString('en-US', { maximumSignificantDigits: 5 }));
-
-// kept between openings, so the list is there at once and then refreshed
-let lastMarkets: FuturesMarket[] | null = null;
-
-function useMarkets() {
-  const [markets, setMarkets] = useState(lastMarkets);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let gone = false;
-    const load = () =>
-      futuresMarkets().then(
-        (list) => {
-          lastMarkets = list;
-          if (gone) return;
-          setMarkets(list);
-          setFailed(false);
-        },
-        () => !gone && setFailed(true),
-      );
-    load();
-    const timer = setInterval(load, REFRESH_MS);
-    return () => {
-      gone = true;
-      clearInterval(timer);
-    };
-  }, []);
-  return { markets, failed };
-}
 
 interface Tab {
   id: string;
@@ -49,8 +21,8 @@ function tabsOf(view: MarketView): Tab[] {
   if (view !== 'tradfi') {
     return [
       all,
-      { id: 'up', label: tr('بیشترین رشد', 'Gainers'), pick: (l) => l.filter((m) => m.change > 0).sort((a, b) => b.change - a.change) },
-      { id: 'down', label: tr('بیشترین افت', 'Losers'), pick: (l) => l.filter((m) => m.change < 0).sort((a, b) => a.change - b.change) },
+      { id: 'up', label: tr('بیشترین رشد', 'Gainers'), pick: gainers },
+      { id: 'down', label: tr('بیشترین افت', 'Losers'), pick: losers },
     ];
   }
   const group = (id: FuturesMarket['group'], label: string): Tab => ({ id: id!, label, pick: (l) => l.filter((m) => m.group === id) });
@@ -69,7 +41,7 @@ const inView = (view: MarketView) => (m: FuturesMarket) => (view === 'futures' ?
 
 /** Futures markets of one kind with category tabs, search and live prices. Mount with key={view}: each kind starts at "All". */
 export function MarketMenu({ view, onPick, className = '' }: { view: MarketView; onPick: (symbol: string) => void; className?: string }) {
-  const { markets, failed } = useMarkets();
+  const { markets, failed } = useFuturesMarkets();
   const [tabId, setTabId] = useState('all');
   const [query, setQuery] = useState('');
   const list = useMemo(() => markets?.filter(inView(view)), [markets, view]);
