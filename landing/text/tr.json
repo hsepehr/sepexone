@@ -114,5 +114,12 @@
   "futures": "Vadeli",
   "p2p": "P2P",
   "points": "Puanlar",
-  "risk": "Kripto ve vadeli işlemler risklidir. Kaldıraçla, koyduğunuz her şeyi kısa sürede kaybedebilirsiniz. Yalnızca kaybetmeyi göze alabileceğiniz parayla işlem yapın. Sepex yatırım tavsiyesi vermez."
+  "risk": "Kripto ve vadeli işlemler risklidir. Kaldıraçla, koyduğunuz her şeyi kısa sürede kaybedebilirsiniz. Yalnızca kaybetmeyi göze alabileceğiniz parayla işlem yapın. Sepex yatırım tavsiyesi vermez.",
+  "beginT": "Üç adımda başlayın",
+  "b1T": "Giriş yapın",
+  "b1P": "Google veya Telegram ile. Yalnızca swap veya vadeli istiyorsanız cüzdanınızı bağlamanız yeterli.",
+  "b2T": "Paranızı getirin",
+  "b2P": "Spot ve P2P için Cüzdan bölümünde para yatırma düğmesine basın. Swap ve Vadeli'de bağladığınız cüzdanı kullanırsınız.",
+  "b3T": "Miktarı girin ve işlem yapın",
+  "b3P": "Ne alacağınızı ve ücreti onaylamadan önce görürsünüz."
 }
