@@ -1891,7 +1891,7 @@ export async function flushTelegram(pool: pg.Pool = getPool(), send: typeof send
       const chat = await tgLookup(n.uid).catch(() => null);
       if (!chat) state = 'skipped';
       else {
-        const m = withUserLinks(alertText(n.kind, n.data), `/p2p#/order/${n.data.order}`, `p2p_${n.data.order}`);
+        const m = withUserLinks(alertText(n.kind, n.data), `p2p_${n.data.order}`);
         state = (await send(chat, m.text, m.entities).catch(() => false)) ? 'sent' : 'failed';
         if (state === 'sent') sent++;
       }

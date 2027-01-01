@@ -33,21 +33,24 @@ export interface TextLink {
   url: string;
 }
 
-/** Both ways in, for messages to users: the Mini App and the website. */
-const userLinks = (page: string, start: string) =>
+/** The main website (LANDING_URL), which presents Sepex. Without it, the exchange itself. */
+const landingUrl = (): string => (process.env.LANDING_URL || '').trim().replace(/\/+$/, '') || siteUrl();
+
+/** For messages to users: the Mini App, where they act on the message, and the main website. */
+const userLinks = (start: string) =>
   [
     { text: 'dApp', url: miniAppUrl(start) },
-    { text: 'Sepex', url: siteUrl() && `${siteUrl()}${page}` },
+    { text: 'Sepex', url: landingUrl() },
   ].filter((l) => l.url);
 
 /**
  * `text` with "dApp | Sepex" under it, for a Telegram message to a user. The words are linked with `entities`, not
  * HTML, so names and chat text inside the message need no escaping.
  */
-export function withUserLinks(text: string, page = '', start = ''): { text: string; entities: TextLink[] } {
+export function withUserLinks(text: string, start = ''): { text: string; entities: TextLink[] } {
   const entities: TextLink[] = [];
   let out = text;
-  for (const l of userLinks(page, start)) {
+  for (const l of userLinks(start)) {
     out += entities.length ? ' | ' : '\n\n';
     entities.push({ type: 'text_link', offset: out.length, length: l.text.length, url: l.url });
     out += l.text;
@@ -56,4 +59,4 @@ export function withUserLinks(text: string, page = '', start = ''): { text: stri
 }
 
 /** The same two links as one row of buttons; Telegram takes only https ones. Empty when nothing is set. */
-export const userLinkButtons = () => userLinks('', '').filter((l) => l.url.startsWith('https://'));
+export const userLinkButtons = () => userLinks('').filter((l) => l.url.startsWith('https://'));

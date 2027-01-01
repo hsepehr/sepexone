@@ -63,21 +63,24 @@ describe('email alerts', () => {
   });
 
   test('a Telegram message to a user ends with the Mini App and the website', () => {
-    const before = { APP_URL: process.env.APP_URL, TELEGRAM_MINI_APP: process.env.TELEGRAM_MINI_APP };
+    const before = { APP_URL: process.env.APP_URL, LANDING_URL: process.env.LANDING_URL, TELEGRAM_MINI_APP: process.env.TELEGRAM_MINI_APP };
     try {
-      process.env.APP_URL = 'https://sepex.test';
+      process.env.APP_URL = 'https://app.sepex.test';
+      process.env.LANDING_URL = 'https://sepex.test/';
       process.env.TELEGRAM_MINI_APP = 'https://t.me/Sepex_bot/Sepex';
-      const m = withUserLinks('👋 سلام <b>', '/p2p#/order/000123456789', 'p2p_000123456789');
+      const m = withUserLinks('👋 سلام <b>', 'p2p_000123456789');
       assert.equal(m.text, '👋 سلام <b>\n\ndApp | Sepex');
       assert.deepEqual(m.entities.map((e) => [m.text.slice(e.offset, e.offset + e.length), e.url]), [
         ['dApp', 'https://t.me/Sepex_bot/Sepex?startapp=p2p_000123456789'],
-        ['Sepex', 'https://sepex.test/p2p#/order/000123456789'],
+        ['Sepex', 'https://sepex.test'],
       ]);
       // the site understands what the server puts in the link, and nothing else
       assert.equal(startPath('p2p_000123456789'), '/p2p#/order/000123456789');
       for (const s of [null, 'gift_K7MP4QXR', 'p2p_', 'p2p_12/../admin']) assert.equal(startPath(s), null);
       delete process.env.TELEGRAM_MINI_APP;
       assert.equal(withUserLinks('x').text, 'x\n\nSepex');
+      delete process.env.LANDING_URL;
+      assert.equal(withUserLinks('x').entities[0].url, 'https://app.sepex.test');
       delete process.env.APP_URL;
       assert.deepEqual(withUserLinks('x'), { text: 'x', entities: [] });
     } finally {
