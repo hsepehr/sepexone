@@ -7,5 +7,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY server ./server
 COPY db ./db
+# server code shares a few files with the website (e.g. src/p2p/countries.json), so the image needs them too
+COPY src ./src
 # Plain node runs the TypeScript sources directly (Node 22 type stripping); no tsx needed.
 CMD ["node", "server/payments/signerMain.ts"]
