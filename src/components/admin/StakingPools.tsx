@@ -117,7 +117,7 @@ function PoolChip({ pool, on, onClick }: { pool: AdminPool; on: boolean; onClick
     <button
       type="button"
       onClick={onClick}
-      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-bold cursor-pointer ${on ? 'border-emerald-500/60 bg-emerald-500/10 text-white' : 'border-[#1c2742] text-slate-300 hover:text-white'}`}
+      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-bold cursor-pointer ${on ? 'border-brand-500/60 bg-brand-500/10 text-white' : 'border-[#1c2742] text-slate-300 hover:text-white'}`}
     >
       <TokenIcon symbol={pool.asset} logoUrl={meta.logo(pool.asset)} size={22} />
       <span dir="ltr">{pool.asset}</span>

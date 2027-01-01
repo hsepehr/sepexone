@@ -18,7 +18,7 @@ export function CodeInput({ value, onChange, backup = false, pin = false, focus 
       placeholder={backup ? 'ABCDE-FGHIJ' : pin ? '••••••' : '000000'}
       // not type="password": browsers would offer to save it as the site's password
       style={pin ? ({ WebkitTextSecurity: 'disc' } as React.CSSProperties) : undefined}
-      className={`w-full rounded-2xl border border-slate-700 bg-[#0B0F19] px-4 py-4 text-center font-mono-num text-white placeholder:text-slate-700 focus:border-emerald-500 focus:outline-none ${backup ? 'text-xl tracking-widest' : 'text-3xl tracking-[0.35em]'}`}
+      className={`w-full rounded-2xl border border-slate-700 bg-[#0B0F19] px-4 py-4 text-center font-mono-num text-white placeholder:text-slate-700 focus:border-brand-500 focus:outline-none ${backup ? 'text-xl tracking-widest' : 'text-3xl tracking-[0.35em]'}`}
     />
   );
 }

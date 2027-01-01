@@ -79,7 +79,7 @@ function taskInfo(code: string): { title: string; text: string; icon: Icon; go?:
 }
 
 const Points = ({ n }: { n: string | number }) => (
-  <span dir="ltr" className="font-mono-num font-semibold text-emerald-300 whitespace-nowrap">
+  <span dir="ltr" className="font-mono-num font-semibold text-brand-300 whitespace-nowrap">
     {Number(n) >= 0 ? '+' : ''}
     {fmt(n)}
   </span>
@@ -165,10 +165,10 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
   return (
     <div className="mx-auto max-w-5xl space-y-5 px-3 py-6 pb-28 sm:px-6 md:pb-10">
       <section className={card}>
-        <div className={`${inner} space-y-5 bg-[radial-gradient(circle_at_15%_0%,rgba(16,185,129,0.16),transparent_50%)]`}>
+        <div className={`${inner} space-y-5 bg-[radial-gradient(circle_at_15%_0%,rgba(0,136,255,0.16),transparent_50%)]`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-emerald-500/15 text-emerald-300">
+              <span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-brand-500/15 text-brand-300">
                 <Sparkles className="h-6 w-6" />
               </span>
               <div>
@@ -220,7 +220,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
           {season && (
             <div>
               <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-                <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 rtl:bg-gradient-to-l" style={{ width: `${passed}%` }} />
+                <div className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-400 rtl:bg-gradient-to-l" style={{ width: `${passed}%` }} />
               </div>
               <div className="mt-1.5 flex justify-between text-xs text-slate-500">
                 {[season.startsAt, season.endsAt].map((d) => (
@@ -230,7 +230,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
             </div>
           )}
 
-          <p className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] p-3.5 text-sm leading-7 text-slate-200">
+          <p className="rounded-2xl border border-brand-500/20 bg-brand-500/[0.06] p-3.5 text-sm leading-7 text-slate-200">
             {tr(
               'پوینت‌ها برای رتبه‌بندی فصل {0} ({1} روزه) جمع می‌شوند. در پایان فصل ممکن است بر اساس بخشی از کارمزدهای واقعی جمع‌شده، به تخفیف کارمزد (Fee Voucher) یا توکن PAISA تبدیل شوند. پوینت با تتر یا پول نقد عوض نمی‌شود.',
               'Points count for the ranking of season {0} ({1} days). When the season ends they may be turned into fee discounts (Fee Voucher) or PAISA tokens, based on a part of the fees really collected. Points are not exchanged for USDT or cash.',
@@ -257,7 +257,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
       <div className="grid items-start gap-5 lg:grid-cols-[1.25fr_1fr]">
         <section className={card}>
           <h2 className="flex items-center gap-2 px-3 pb-2 pt-2 text-base font-semibold text-white">
-            <ListChecks className="h-5 w-5 text-emerald-400" />
+            <ListChecks className="h-5 w-5 text-brand-400" />
             {tr('تسک‌ها', 'Tasks')}
           </h2>
           {waiting.length > 0 && (
@@ -325,7 +325,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
                   {t.progress && uid && running && (
                     <div className="mt-3 flex items-center gap-3">
                       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-                        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${(t.progress.done / t.progress.of) * 100}%` }} />
+                        <div className="h-full rounded-full bg-brand-500" style={{ width: `${(t.progress.done / t.progress.of) * 100}%` }} />
                       </div>
                       <span className="text-xs text-slate-400">
                         {tr('{0} از {1} روز', '{0} of {1} days', t.progress.done, t.progress.of)}
@@ -344,7 +344,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
         <div className="space-y-5">
           <section className={card}>
             <h2 className="flex items-center gap-2 px-3 pb-2 pt-2 text-base font-semibold text-white">
-              <Zap className="h-5 w-5 text-emerald-400" />
+              <Zap className="h-5 w-5 text-brand-400" />
               {tr('پوینت برای هر ۱۰۰ دالر معامله', 'Points for every $100 traded')}
             </h2>
             <div className={`${inner} divide-y divide-slate-800/80 !py-1`}>
@@ -354,7 +354,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
                     <div className="text-sm font-medium text-white">{r.name}</div>
                     {r.text && <div className="text-xs leading-5 text-slate-400">{r.text}</div>}
                   </div>
-                  <span className="whitespace-nowrap font-mono-num text-lg font-semibold text-emerald-300">{r.value}</span>
+                  <span className="whitespace-nowrap font-mono-num text-lg font-semibold text-brand-300">{r.value}</span>
                 </div>
               ))}
               {all && (
@@ -381,11 +381,11 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
                 {(all?.top ?? []).slice(0, showAll ? undefined : FIRST_ROWS).map((t) => {
                   const self = Boolean(mine?.place) && mine!.place === t.number;
                   return (
-                    <li key={t.number} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${self ? 'bg-emerald-500/10' : ''}`}>
+                    <li key={t.number} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm ${self ? 'bg-brand-500/10' : ''}`}>
                       <span className={`w-7 flex-none font-mono-num font-semibold ${t.rank <= 3 ? 'text-amber-300' : 'text-slate-500'}`}>{t.rank}</span>
                       <span className="min-w-0 flex-1 truncate text-start text-slate-100">
                         <bdi>{traderName(t)}</bdi>
-                        {self && <span className="ms-2 text-xs text-emerald-300">{tr('شما', 'You')}</span>}
+                        {self && <span className="ms-2 text-xs text-brand-300">{tr('شما', 'You')}</span>}
                       </span>
                       <span className="font-mono-num font-semibold text-white">{fmt(t.points)}</span>
                     </li>
@@ -429,7 +429,7 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
 }
 
 const collectBtn =
-  'inline-flex min-h-[34px] cursor-pointer items-center rounded-full bg-emerald-500 px-4 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50';
+  'inline-flex min-h-[34px] cursor-pointer items-center rounded-full bg-brand-500 px-4 text-xs font-bold text-slate-950 hover:bg-brand-400 disabled:opacity-50';
 const smallBtn =
   'inline-flex min-h-[32px] cursor-pointer items-center rounded-full bg-white/[0.07] px-3.5 text-xs font-semibold text-white hover:bg-white/[0.12] disabled:opacity-50';
 
@@ -437,7 +437,7 @@ function Stat({ label, value, big }: { label: string; value: string; big?: boole
   return (
     <div className="rounded-2xl border border-slate-800 bg-[#0d1424]/80 p-3.5">
       <div className="text-xs text-slate-400">{label}</div>
-      <div dir="ltr" className={`mt-1 font-mono-num text-xl font-bold rtl:text-right ${big ? 'text-emerald-300' : 'text-white'}`}>
+      <div dir="ltr" className={`mt-1 font-mono-num text-xl font-bold rtl:text-right ${big ? 'text-brand-300' : 'text-white'}`}>
         {value}
       </div>
     </div>

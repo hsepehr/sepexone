@@ -91,20 +91,20 @@ export function PrimaryButton({
   disabled,
   type = 'submit',
   onClick,
-  tone = 'emerald',
+  tone = 'brand',
 }: {
   children: React.ReactNode;
   disabled?: boolean;
   type?: 'submit' | 'button';
   onClick?: () => void;
-  tone?: 'emerald' | 'sky' | 'violet';
+  tone?: 'brand' | 'sky' | 'violet';
 }) {
   const grad =
     tone === 'sky'
       ? 'from-sky-500 to-blue-500 shadow-sky-500/20'
       : tone === 'violet'
       ? 'from-violet-500 to-fuchsia-500 shadow-violet-500/20'
-      : 'from-emerald-500 to-teal-500 shadow-emerald-500/20';
+      : 'from-brand-600 to-brand-500 shadow-brand-500/20';
   return (
     <button
       type={type}

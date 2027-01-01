@@ -49,7 +49,7 @@ export function TxSearch({ statusOf, onOpen }: { statusOf: StatusOf; onOpen: (t:
           enterKeyHint="search"
           aria-label={L('جستجوی تراکنش', 'Search transactions')}
           placeholder={L('شماره، هش یا لینک تراکنش', 'Transaction number, hash or link')}
-          className="w-full rounded-2xl border border-slate-800 bg-white/[0.03] ps-9 pe-9 py-2.5 text-xs text-white outline-none placeholder:text-slate-500 focus:border-emerald-600"
+          className="w-full rounded-2xl border border-slate-800 bg-white/[0.03] ps-9 pe-9 py-2.5 text-xs text-white outline-none placeholder:text-slate-500 focus:border-brand-600"
         />
         {text && (
           <button type="button" onClick={clear} aria-label={L('پاک کردن', 'Clear')} className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white cursor-pointer">
@@ -67,7 +67,7 @@ export function TxSearch({ statusOf, onOpen }: { statusOf: StatusOf; onOpen: (t:
           key={`${t.kind}${t.id}${t.createdAt}`}
           type="button"
           onClick={() => open(t)}
-          className="block w-full space-y-1 rounded-2xl border border-emerald-900/60 bg-emerald-950/20 p-3 text-start text-xs hover:border-emerald-700 cursor-pointer"
+          className="block w-full space-y-1 rounded-2xl border border-brand-900/60 bg-brand-950/20 p-3 text-start text-xs hover:border-brand-700 cursor-pointer"
         >
           <span className="flex items-center justify-between gap-3">
             <span className="text-sm font-semibold text-white">{txTitle(t)}</span>
@@ -82,7 +82,7 @@ export function TxSearch({ statusOf, onOpen }: { statusOf: StatusOf; onOpen: (t:
           </span>
           <span className="flex items-center justify-between gap-3">
             <bdi className="min-w-0 break-all font-mono-num text-slate-500">{t.id}</bdi>
-            <span className="shrink-0 font-semibold text-emerald-300">{L('مشخصات', 'Details')}</span>
+            <span className="shrink-0 font-semibold text-brand-300">{L('مشخصات', 'Details')}</span>
           </span>
         </button>
       ))}

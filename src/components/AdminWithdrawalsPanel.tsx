@@ -117,7 +117,7 @@ export function AdminWithdrawalsPanel({ fa }: { fa: boolean }) {
               <td className="py-2 text-rose-300">{w.error || ''}</td>
               <td className="py-2 text-end space-x-2 whitespace-nowrap">
                 {['review', 'failed', 'pending_delay'].includes(w.status) && (
-                  <button type="button" onClick={() => decide(w.id, 'approve')} className="text-emerald-300 cursor-pointer">{fa ? 'تأیید' : 'Approve'}</button>
+                  <button type="button" onClick={() => decide(w.id, 'approve')} className="text-brand-300 cursor-pointer">{fa ? 'تأیید' : 'Approve'}</button>
                 )}
                 {w.status !== 'signing' && (
                   <button type="button" onClick={() => decide(w.id, 'reject')} className="text-rose-300 cursor-pointer">{fa ? 'رد و بازگشت' : 'Reject & refund'}</button>

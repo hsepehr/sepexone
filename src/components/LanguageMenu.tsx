@@ -38,7 +38,7 @@ export function LanguageMenu({ language, onChange, compact }: { language: Langua
                 if (l.code !== language) onChange(l.code);
               }}
               className={`flex min-h-[40px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-start text-sm transition-colors ${
-                l.code === language ? 'bg-emerald-500/10 text-emerald-300' : 'text-slate-200 hover:bg-slate-800/70'
+                l.code === language ? 'bg-brand-500/10 text-brand-300' : 'text-slate-200 hover:bg-slate-800/70'
               }`}
             >
               {l.name}

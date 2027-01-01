@@ -145,7 +145,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
         <button
           type="button"
           onClick={openApply}
-          className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+          className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-brand-600 hover:bg-brand-500 text-white cursor-pointer"
         >
           <Rocket className="w-4 h-4" />
           {tr('ثبت پروژه / لیست توکن', 'Register your project')}
@@ -185,7 +185,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
             <button
               type="button"
               onClick={openApply}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-brand-600 hover:bg-brand-500 text-white cursor-pointer"
             >
               <Rocket className="w-4 h-4" />
               {tr('ثبت پروژه / لیست توکن', 'Register your project')}
@@ -204,7 +204,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
                     <span className="text-base font-semibold text-white">
                       {pool.token0Symbol} / {pool.token1Symbol}
                     </span>
-                    <span className="text-xs text-emerald-400 font-mono-num">{pool.dexProtocol}</span>
+                    <span className="text-xs text-brand-400 font-mono-num">{pool.dexProtocol}</span>
                   </div>
                   <p className="text-xs text-slate-400 font-mono-num truncate">{pool.poolAddress}</p>
                 </div>
@@ -235,7 +235,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
                       label: `${pool.token0Symbol}/${pool.token1Symbol}`,
                     });
                   }}
-                  className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                  className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{labels.addLiquidity}</span>
@@ -291,7 +291,7 @@ export function PoolsView({ onNavigate }: { onNavigate?: (section: 'spot') => vo
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
+              className="w-full py-2.5 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
             >
               {labels.addLiquidity}
             </button>
@@ -450,7 +450,7 @@ function ProjectCard({
         <button
           type="button"
           onClick={onTrade}
-          className="mt-auto w-full flex items-center justify-center gap-1.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
+          className="mt-auto w-full flex items-center justify-center gap-1.5 py-2.5 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
         >
           <ArrowRightLeft className="w-4 h-4" />
           {tr('معامله {0}', 'Trade {0}', p.symbol)}
@@ -501,7 +501,7 @@ function MyApplications({
               <button
                 type="button"
                 onClick={() => onManage(a.id)}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 font-semibold text-white cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-brand-600 hover:bg-brand-500 px-2.5 py-1 font-semibold text-white cursor-pointer"
               >
                 <Wallet className="w-3.5 h-3.5" />
                 {tr('مدیریت نقدینگی', 'Manage liquidity')}

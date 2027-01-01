@@ -141,7 +141,7 @@ function OpenGift({ signedIn, onSignIn, onVerify, onWallet, onOpened }: { signed
             <div className="mt-2 break-words text-sm text-white"><bdi>{got.title}</bdi></div>
             <div className="text-xs text-slate-400">{tr('از', 'From')} <bdi>{got.from}</bdi></div>
             <div className="mt-4 flex justify-center gap-2">
-              <button type="button" onClick={onWallet} className="min-h-[42px] cursor-pointer rounded-full bg-emerald-500 px-5 text-sm font-bold text-slate-950 hover:bg-emerald-400">{tr('کیف پول', 'Wallet')}</button>
+              <button type="button" onClick={onWallet} className="min-h-[42px] cursor-pointer rounded-full bg-brand-500 px-5 text-sm font-bold text-slate-950 hover:bg-brand-400">{tr('کیف پول', 'Wallet')}</button>
               <button type="button" onClick={() => setGot(null)} className="min-h-[42px] cursor-pointer rounded-full bg-white/[0.07] px-5 text-sm font-bold text-white hover:bg-white/[0.12]">{tr('کد دیگر', 'Another code')}</button>
             </div>
           </div>

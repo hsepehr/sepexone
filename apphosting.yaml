@@ -31,11 +31,12 @@ env:
     availability: [RUNTIME]
   # The site's address. Links in Telegram messages and emails come from it. A new domain: docs/DEPLOY_VERCEL_APPHOSTING.md
   - variable: APP_URL
-    value: https://sepex.fi
+    value: https://app.sepex.fi
     availability: [RUNTIME]
-  # Addresses from before sepex.fi. Keep this one: the bot moves over from it, and partners (ANTS) call the API there.
+  # Addresses from before app.sepex.fi. Keep both: the bot moves over from sepex.fi, which becomes the landing site,
+  # and partners (ANTS) call the API on the hosted.app one.
   - variable: TON_PROOF_DOMAINS
-    value: sepexone--sepex-one.us-central1.hosted.app
+    value: sepex.fi,sepexone--sepex-one.us-central1.hosted.app
     availability: [RUNTIME]
   # App Hosting's runtime service account (the setup script grants it Firestore and token signing).
   - variable: FIREBASE_SERVICE_ACCOUNT_EMAIL

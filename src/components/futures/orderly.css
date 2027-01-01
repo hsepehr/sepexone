@@ -9,12 +9,12 @@
 /* Sepex colors for the Orderly UI (also applies to its dialogs, which render under <body>). */
 :root {
   --oui-font-family: 'Plus Jakarta Sans', 'Vazirmatn', system-ui, -apple-system, sans-serif;
-  --oui-color-primary: 16 185 129;
-  --oui-color-primary-light: 52 211 153;
-  --oui-color-primary-darken: 5 150 105;
+  --oui-color-primary: 0 136 255;
+  --oui-color-primary-light: 64 166 255;
+  --oui-color-primary-darken: 0 98 224;
   --oui-color-primary-contrast: 255 255 255;
-  --oui-color-link: 52 211 153;
-  --oui-color-link-light: 110 231 183;
+  --oui-color-link: 64 166 255;
+  --oui-color-link-light: 125 191 255;
   --oui-color-success: 16 185 129;
   --oui-color-success-light: 52 211 153;
   --oui-color-success-darken: 5 150 105;
@@ -35,12 +35,12 @@
   --oui-color-base-8: 17 24 39;
   --oui-color-base-9: 15 20 32;
   --oui-color-base-10: 11 15 25;
-  --oui-gradient-primary-start: 16 185 129;
-  --oui-gradient-primary-end: 20 184 166;
-  --oui-gradient-secondary-start: 16 185 129;
-  --oui-gradient-secondary-end: 20 184 166;
-  --oui-gradient-brand-start: 16 185 129;
-  --oui-gradient-brand-end: 20 184 166;
+  --oui-gradient-primary-start: 0 98 224;
+  --oui-gradient-primary-end: 0 136 255;
+  --oui-gradient-secondary-start: 0 98 224;
+  --oui-gradient-secondary-end: 0 136 255;
+  --oui-gradient-brand-start: 0 98 224;
+  --oui-gradient-brand-end: 0 136 255;
   --oui-gradient-success-start: 16 185 129;
   --oui-gradient-success-end: 16 185 129;
   --oui-gradient-danger-start: 244 63 94;

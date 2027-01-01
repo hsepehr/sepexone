@@ -21,7 +21,7 @@ export function TelegramBrowserNotice({ section }: { section: string }) {
       <button
         type="button"
         onClick={open}
-        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 font-semibold text-slate-950"
+        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-500 px-2.5 py-1.5 font-semibold text-slate-950"
       >
         <ExternalLink className="h-3.5 w-3.5" />
         {tr('مرورگر', 'Browser')}

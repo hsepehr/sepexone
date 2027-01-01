@@ -143,7 +143,7 @@ export function WithdrawSheet({
   };
 
   const addressBox = useRef<HTMLInputElement>(null);
-  const chip = (on: boolean) => (on ? 'border-emerald-500/60 bg-emerald-500/10 text-white' : 'border-slate-800 text-slate-300 hover:border-slate-600');
+  const chip = (on: boolean) => (on ? 'border-brand-500/60 bg-brand-500/10 text-white' : 'border-slate-800 text-slate-300 hover:border-slate-600');
   const usd = units ? meta.price(asset) * Number(formatUnits(units, dec).replace(/,/g, '')) : 0;
 
   return (

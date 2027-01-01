@@ -34,6 +34,8 @@ Every link in a Telegram message or an email comes from `APP_URL` (`server/site.
    Telegram calls the new address.
 5. In @BotFather, set the bot's website login domain and its Mini App address to the new domain.
 
+The next move, `sepex.fi` for the landing site and `app.sepex.fi` for the exchange, is in `landing/README.md`.
+
 The site's own domain is `sepex.fi`. The hosted.app address keeps serving the same site and must not redirect:
 partners (ANTS) call the Partner API there and refuse redirects.
 

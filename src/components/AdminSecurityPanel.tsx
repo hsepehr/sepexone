@@ -188,7 +188,7 @@ export function AdminSecurityPanel({ fa, user = '' }: { fa: boolean; user?: stri
               </button>
             )}
             {closed && (
-              <button type="button" disabled={busy || reason.trim().length < 3} onClick={() => void block(false)} className={`${button} bg-emerald-600 hover:bg-emerald-500`}>
+              <button type="button" disabled={busy || reason.trim().length < 3} onClick={() => void block(false)} className={`${button} bg-brand-600 hover:bg-brand-500`}>
                 {L('باز کردن برداشت و ارسال', 'Open withdrawals and sends')}
               </button>
             )}

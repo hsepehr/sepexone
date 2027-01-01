@@ -341,7 +341,7 @@ function ListingItem({ l, fa, onChanged }: { l: AdminListing; fa: boolean; onCha
             <input className={input} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
           </label>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy || !code} onClick={approve} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
+            <button type="button" disabled={busy || !code} onClick={approve} className={`${btn} bg-brand-600 hover:bg-brand-500`}>
               {Number(l.fee) > 0
                 ? fa
                   ? `تأیید و دریافت ${l.fee} ${l.feeAsset}`
@@ -634,7 +634,7 @@ function PoolsVisibility({ l, fa, onChanged }: { l: AdminListing; fa: boolean; o
           ? fa ? 'در صفحهٔ استخرها پنهان است.' : 'Hidden from the Pools page.'
           : fa ? 'در صفحهٔ استخرها نمایش داده می‌شود.' : 'Shown on the Pools page.'}
       </span>
-      <button type="button" disabled={busy} onClick={toggle} className={`${btn} ${hidden ? 'bg-emerald-700 hover:bg-emerald-600' : 'bg-slate-700 hover:bg-slate-600'}`}>
+      <button type="button" disabled={busy} onClick={toggle} className={`${btn} ${hidden ? 'bg-brand-700 hover:bg-brand-600' : 'bg-slate-700 hover:bg-slate-600'}`}>
         {hidden ? (fa ? 'نمایش در صفحهٔ استخرها' : 'Show on Pools page') : fa ? 'پنهان از صفحهٔ استخرها' : 'Hide from Pools page'}
       </button>
       <span className="text-slate-500">{fa ? 'بازارها تغییر نمی‌کنند؛ برای بستن بازار آن را halt کنید.' : 'Markets are not changed; halt them to stop trading.'}</span>
@@ -860,7 +860,7 @@ function LiquiditySetup({ l, fa, onChanged }: { l: AdminListing; fa: boolean; on
               key={x.market}
               type="button"
               onClick={() => setMkt(x.market)}
-              className={`${btn} ${x.market === cur.market ? 'bg-emerald-700' : 'bg-slate-700 hover:bg-slate-600'}`}
+              className={`${btn} ${x.market === cur.market ? 'bg-brand-700' : 'bg-slate-700 hover:bg-slate-600'}`}
             >
               {x.market}
               {x.primary ? (fa ? ' (اصلی)' : ' (main)') : ''}
@@ -877,7 +877,7 @@ function LiquiditySetup({ l, fa, onChanged }: { l: AdminListing; fa: boolean; on
               ))}
           </select>
           {addQuote && (
-            <button type="button" disabled={busy} onClick={addMarket} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
+            <button type="button" disabled={busy} onClick={addMarket} className={`${btn} bg-brand-600 hover:bg-brand-500`}>
               {fa ? 'افزودن' : 'Add'}
             </button>
           )}
@@ -902,7 +902,7 @@ function LiquiditySetup({ l, fa, onChanged }: { l: AdminListing; fa: boolean; on
         </label>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={() => save(false)} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>
+        <button type="button" disabled={busy} onClick={() => save(false)} className={`${btn} bg-brand-600 hover:bg-brand-500`}>
           {cur ? (fa ? 'ذخیره قوانین' : 'Save rules') : fa ? 'ساخت حساب نقدینگی' : 'Create liquidity account'}
         </button>
         {cur?.phase === 'exited' && (

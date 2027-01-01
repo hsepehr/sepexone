@@ -3,6 +3,24 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * Sepex blue (the logo's #0088FF): buttons, menus, tabs, links, focus and anything selected.
+ * Green (emerald) is only for meaning: buy, price up, money in, earnings, done and switched on.
+ */
+@theme {
+  --color-brand-50: #ebf5ff;
+  --color-brand-100: #d6ebff;
+  --color-brand-200: #b0d9ff;
+  --color-brand-300: #7dbfff;
+  --color-brand-400: #40a6ff;
+  --color-brand-500: #0088ff;
+  --color-brand-600: #0062e0;
+  --color-brand-700: #0050b8;
+  --color-brand-800: #0a418f;
+  --color-brand-900: #0c3670;
+  --color-brand-950: #0a2247;
+}
+
 @layer base {
   :root {
     /* 'Twemoji Country Flags' holds flag glyphs only: it is loaded (self-hosted) just where the system has no flag emoji, e.g. Windows */

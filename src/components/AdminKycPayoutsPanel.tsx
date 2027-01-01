@@ -501,7 +501,7 @@ export function AdminKycPayoutsPanel({ fa, part }: { fa: boolean; part: 'kyc' | 
               L('ذخیره شد.', 'Saved.'),
             )
           }
-          className={`${btn} bg-emerald-600 hover:bg-emerald-500`}
+          className={`${btn} bg-brand-600 hover:bg-brand-500`}
         >
           {L('ذخیره ارسال‌کننده', 'Save sender')}
         </button>

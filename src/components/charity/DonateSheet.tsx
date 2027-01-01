@@ -69,7 +69,7 @@ export function DonateSheet({ fund, assets, signedIn, onSignIn, onDeposit, onGiv
   };
 
   return (
-    <Sheet open onClose={onClose} title={given ? tr('تشکر از شما', 'Thank you') : tr('کمک به صندوق', 'Donate to the fund')} subtitle={words(fund.title)} icon={<HandHeart className="h-5 w-5 text-emerald-300" />}>
+    <Sheet open onClose={onClose} title={given ? tr('تشکر از شما', 'Thank you') : tr('کمک به صندوق', 'Donate to the fund')} subtitle={words(fund.title)} icon={<HandHeart className="h-5 w-5 text-brand-300" />}>
       {given ? (
         <div role="status" className="space-y-4 text-center">
           <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-300" />
@@ -117,7 +117,7 @@ export function DonateSheet({ fund, assets, signedIn, onSignIn, onDeposit, onGiv
           {quick.length > 0 && (
             <div className="flex gap-2">
               {quick.map((q) => (
-                <button key={q} type="button" onClick={() => { setTyped(q); setError(null); }} className="min-h-[42px] flex-1 cursor-pointer rounded-xl border border-slate-800/80 bg-[#0B0F19] font-mono-num text-sm font-semibold text-slate-200 hover:border-emerald-500/60">{usdText(Number(q))}</button>
+                <button key={q} type="button" onClick={() => { setTyped(q); setError(null); }} className="min-h-[42px] flex-1 cursor-pointer rounded-xl border border-slate-800/80 bg-[#0B0F19] font-mono-num text-sm font-semibold text-slate-200 hover:border-brand-500/60">{usdText(Number(q))}</button>
               ))}
             </div>
           )}

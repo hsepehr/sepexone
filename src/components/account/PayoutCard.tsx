@@ -49,7 +49,7 @@ const whole = (units: string, decimals: number) => {
 };
 
 const input =
-  'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500 placeholder:text-slate-500';
+  'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-brand-500 placeholder:text-slate-500';
 
 /**
  * Fee-free sending from a project owner's exchange balance to many users at once (single or CSV).
@@ -131,12 +131,12 @@ export function PayoutCard() {
   };
 
   return (
-    <section className="rounded-2xl bg-[#111827] border border-emerald-500/20 p-4 sm:p-5 space-y-3">
+    <section className="rounded-2xl bg-[#111827] border border-brand-500/20 p-4 sm:p-5 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Send className="w-4 h-4 text-emerald-400" />
-            {L('ارسال پروژه به کاربران', 'Project payouts')} · <span className="text-emerald-300">{info.label}</span>
+            <Send className="w-4 h-4 text-brand-400" />
+            {L('ارسال پروژه به کاربران', 'Project payouts')} · <span className="text-brand-300">{info.label}</span>
           </h3>
           <p className="text-xs text-slate-400 mt-1 leading-5">
             {L('از موجودی صرافی خودتان به کاربران Sepex، فوری و بدون کارمزد. گیرنده: شماره حساب ۸ رقمی، ایمیل، آیدی تلگرام یا آدرس کیف پول تأییدشده.', 'From your own exchange balance to Sepex users, instant and fee-free. Recipient: 8-digit account number, email, Telegram id or verified wallet.')}
@@ -168,7 +168,7 @@ export function PayoutCard() {
             key={m}
             type="button"
             onClick={() => { setMode(m); setPreview(null); }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${mode === m ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'}`}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${mode === m ? 'bg-brand-600 text-white' : 'bg-slate-800 text-slate-300'}`}
           >
             {m === 'one' ? L('یک نفر', 'One person') : L('گروهی (CSV)', 'Many (CSV)')}
           </button>
@@ -239,7 +239,7 @@ export function PayoutCard() {
             type="button"
             disabled={busy || !preview.confirmToken}
             onClick={send}
-            className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 py-2.5 text-xs font-semibold text-white cursor-pointer"
+            className="w-full rounded-lg bg-brand-600 hover:bg-brand-500 disabled:opacity-50 py-2.5 text-xs font-semibold text-white cursor-pointer"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : L('ارسال به {0} نفر', 'Send to {0}', preview.count)}
           </button>

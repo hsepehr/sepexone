@@ -183,7 +183,7 @@ export function AdminMessagesPanel({ fa }: { fa: boolean }) {
               {ready.uid !== null && <bdi className="font-semibold">{ready.name || ready.uid}</bdi>} ({ways})
             </p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={() => void send()} className={`${button} flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500`}>
+              <button type="button" disabled={busy} onClick={() => void send()} className={`${button} flex items-center gap-1.5 bg-brand-600 hover:bg-brand-500`}>
                 <Send className="h-3.5 w-3.5" />
                 {ready.uid === null ? L('ارسال به همه', 'Send to everyone') : L('ارسال', 'Send')}
               </button>
@@ -310,7 +310,7 @@ function SupportSettings({ fa }: { fa: boolean }) {
       {saved === null && <p className="text-[11px] text-amber-300">{L('هنوز آیدی تعیین نشده و پیام‌های پشتیبانی به کسی نمی‌رسد.', 'No ID is set yet, so support messages reach nobody.')}</p>}
       <div className="flex gap-2">
         <input value={chatId} onChange={(e) => setChatId(e.target.value)} inputMode="numeric" dir="ltr" aria-label={L('آیدی عددی تلگرام', 'Numeric Telegram ID')} placeholder={L('آیدی عددی تلگرام', 'Numeric Telegram ID')} className={input} />
-        <button type="submit" disabled={busy || !/^\d{5,20}$/.test(chatId.trim()) || (chatId.trim() === saved)} className={`${button} shrink-0 bg-emerald-600 hover:bg-emerald-500`}>
+        <button type="submit" disabled={busy || !/^\d{5,20}$/.test(chatId.trim()) || (chatId.trim() === saved)} className={`${button} shrink-0 bg-brand-600 hover:bg-brand-500`}>
           {L('ذخیره', 'Save')}
         </button>
       </div>

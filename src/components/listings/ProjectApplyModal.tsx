@@ -5,10 +5,10 @@ import { checkText, fmtUsd, shortAddr, type CheckResult } from './labels';
 import { textDir, trTable } from '../../i18n';
 
 const input =
-  'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500 placeholder:text-slate-500';
+  'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-brand-500 placeholder:text-slate-500';
 const label = 'block text-xs text-slate-400 mb-1';
 const choice = (on: boolean) =>
-  `flex-1 rounded-lg border px-3 py-2 text-sm font-semibold cursor-pointer ${on ? 'border-emerald-500 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`;
+  `flex-1 rounded-lg border px-3 py-2 text-sm font-semibold cursor-pointer ${on ? 'border-brand-500 bg-brand-500/10 text-brand-300' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`;
 
 type Chain = 'TON' | 'BSC';
 type Mode = 'dex' | 'sepex';
@@ -299,7 +299,7 @@ export function ProjectApplyModal({
               type="button"
               onClick={runCheck}
               disabled={!canCheck}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border border-brand-500/40 bg-brand-500/10 text-brand-300 text-xs font-semibold disabled:opacity-50 cursor-pointer"
             >
               {busy === 'check' && <Loader2 className="w-4 h-4 animate-spin" />}
               {T.check}
@@ -418,7 +418,7 @@ export function ProjectApplyModal({
               <button
                 type="submit"
                 disabled={!!busy}
-                className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 py-3 bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold rounded-lg disabled:opacity-50 cursor-pointer"
               >
                 {busy === 'submit' && <Loader2 className="w-4 h-4 animate-spin" />}
                 {T.submit}

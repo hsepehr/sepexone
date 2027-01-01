@@ -188,7 +188,7 @@ export function AdminCardsPanel({ fa }: { fa: boolean }) {
               <div className="grid grid-cols-2 gap-2 text-sm">
                 <div className="rounded-xl bg-[#111a2e] p-2.5">
                   <div className="text-xs text-slate-400">{L('Card amount', 'مبلغ کارت')}</div>
-                  <Num className="font-bold text-emerald-300">{usd(o.cardCents)}</Num>
+                  <Num className="font-bold text-brand-300">{usd(o.cardCents)}</Num>
                 </div>
                 <div className="rounded-xl bg-[#111a2e] p-2.5">
                   <div className="text-xs text-slate-400">{L('Reserved from the user', 'قفل‌شده از کاربر')}</div>

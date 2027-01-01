@@ -164,7 +164,7 @@ export function ProfileEditor({ onClose }: { onClose: () => void }) {
                 onChange={(e) => setName(e.target.value)}
                 dir="auto"
                 autoComplete="nickname"
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-600 outline-none text-base sm:text-sm text-white"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-brand-600 outline-none text-base sm:text-sm text-white"
               />
               <span className="block text-[11px] text-slate-500 leading-relaxed">
                 {L('این نام در برنامه نمایش داده می‌شود. نام قانونی شما در احراز هویت جدا می‌ماند و تغییر نمی‌کند.', 'Shown in the app. Your legal name for identity verification is separate and does not change.')}
@@ -176,7 +176,7 @@ export function ProfileEditor({ onClose }: { onClose: () => void }) {
             <button
               type="submit"
               disabled={busy || !changed}
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-semibold text-white cursor-pointer disabled:cursor-default"
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-sm font-semibold text-white cursor-pointer disabled:cursor-default"
             >
               {busy && <Loader2 className="w-4 h-4 animate-spin" />}
               {L('ذخیره', 'Save')}

@@ -149,7 +149,7 @@ export function DepositSheet({
           ? L('واریز به حساب صرافی از شبکه BNB Smart Chain (BEP20)', 'Fund your exchange account on BNB Smart Chain (BEP20)')
           : L('واریز به حساب صرافی از شبکه TON', 'Fund your exchange account on TON')
       }
-      icon={<ArrowDownToLine className="w-5 h-5 text-emerald-400" />}
+      icon={<ArrowDownToLine className="w-5 h-5 text-brand-400" />}
     >
       {funds.bscInfo && (
         <div className="mb-4">

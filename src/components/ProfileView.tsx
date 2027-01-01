@@ -159,7 +159,7 @@ function WalletLinksCard() {
 
   if (!wallets.length && !saved.length) return null;
   return (
-    <Card title={L('والت‌های ثبت‌شده در حساب', 'Wallets linked to this account')} icon={<Link2 className="w-4 h-4 text-emerald-400" />}>
+    <Card title={L('والت‌های ثبت‌شده در حساب', 'Wallets linked to this account')} icon={<Link2 className="w-4 h-4 text-brand-400" />}>
       <p className="text-[11px] text-slate-500 mb-3 leading-relaxed">
         {L('والت تأییدشده برای واریز و برداشت سریع (۲۴ ساعت بعد از وصل شدن) استفاده می‌شود و هر والت فقط به یک حساب وصل می‌شود. اگر نمی‌خواهید، حذفش کنید؛ هر وقت خواستید دوباره (در همین یا حساب دیگر) تأیید کنید.', 'A verified wallet is used for deposits and, 24 hours after linking, for fast withdrawals, and belongs to one account only. Unlink it if you no longer want it here; you can verify it again later, on this or another account.')}
       </p>
@@ -250,7 +250,7 @@ function SignInMethodsCard() {
           type="button"
           disabled={Boolean(busy)}
           onClick={() => void run(kind)}
-          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-60"
+          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white cursor-pointer disabled:opacity-60"
         >
           {busy === kind ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
           {L('وصل کردن', 'Link')}
@@ -260,7 +260,7 @@ function SignInMethodsCard() {
   );
 
   return (
-    <Card title={L('روش‌های ورود', 'Sign-in methods')} icon={<ShieldCheck className="w-4 h-4 text-emerald-400" />}>
+    <Card title={L('روش‌های ورود', 'Sign-in methods')} icon={<ShieldCheck className="w-4 h-4 text-brand-400" />}>
       <div className="space-y-2">
         {row('google', Boolean(google), google?.email || '', isTg)}
         {row('telegram', Boolean(tgId), tgLabel, !isTg)}
@@ -318,7 +318,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
       {editing && accountKind === 'member' && <ProfileEditor onClose={() => setEditing(false)} />}
       {/* Hero */}
       <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#111827]">
-        <div className="h-24 sm:h-32 bg-[radial-gradient(circle_at_20%_20%,rgba(16,185,129,0.45),transparent_55%),radial-gradient(circle_at_85%_30%,rgba(14,165,233,0.4),transparent_50%),linear-gradient(135deg,#0f172a,#111827)]" />
+        <div className="h-24 sm:h-32 bg-[radial-gradient(circle_at_20%_20%,rgba(0,136,255,0.45),transparent_55%),radial-gradient(circle_at_85%_30%,rgba(14,165,233,0.4),transparent_50%),linear-gradient(135deg,#0f172a,#111827)]" />
         <div className="px-4 sm:px-6 pb-5 -mt-10 sm:-mt-12 flex flex-col sm:flex-row sm:items-end gap-4">
           <div className="rounded-full p-1 bg-[#111827] w-fit">
             {accountKind === 'member' ? (
@@ -370,7 +370,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
               <button
                 type="button"
                 onClick={() => setEditing(true)}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white cursor-pointer"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-xs font-medium text-white cursor-pointer"
               >
                 <Pencil className="w-4 h-4" />
                 {L('ویرایش پروفایل', 'Edit profile')}
@@ -399,7 +399,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
         <div className="lg:col-span-3 space-y-5">
           <Card
             title={L('کیف پول‌های من', 'My wallets')}
-            icon={<KeyRound className="w-4 h-4 text-emerald-400" />}
+            icon={<KeyRound className="w-4 h-4 text-brand-400" />}
             action={
               <button type="button" onClick={() => void refreshBalances()} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer" title={L('تازه‌سازی', 'Refresh')}>
                 <RefreshCw className={`w-4 h-4 ${balancesLoading ? 'animate-spin' : ''}`} />
@@ -489,7 +489,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
 
         {/* Rewards */}
         <div className="lg:col-span-2 space-y-5">
-          <Card title={L('جوایز و برنامه‌ها', 'Rewards & programs')} icon={<Gift className="w-4 h-4 text-emerald-400" />}>
+          <Card title={L('جوایز و برنامه‌ها', 'Rewards & programs')} icon={<Gift className="w-4 h-4 text-brand-400" />}>
             {accountKind !== 'member' && (
               <p className="mb-3 text-xs text-amber-200/90 bg-amber-950/40 border border-amber-900/60 rounded-xl p-2.5">
                 {L('این بخش فقط برای کاربران ثبت‌شده است.', 'These are for registered members only.')}
@@ -506,10 +506,10 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
                     disabled={!clickable}
                     onClick={() => onNavigate(r.id)}
                     className={`relative text-start p-3 rounded-xl border ${
-                      clickable ? 'bg-emerald-950/30 border-emerald-800/50 hover:border-emerald-500/60 cursor-pointer' : 'bg-slate-900/60 border-slate-800 cursor-default'
+                      clickable ? 'bg-brand-950/30 border-brand-800/50 hover:border-brand-500/60 cursor-pointer' : 'bg-slate-900/60 border-slate-800 cursor-default'
                     }`}
                   >
-                    <Icon className={`w-5 h-5 mb-2 ${clickable ? 'text-emerald-400' : 'text-slate-500'}`} />
+                    <Icon className={`w-5 h-5 mb-2 ${clickable ? 'text-brand-400' : 'text-slate-500'}`} />
                     <div className="text-sm font-medium text-white">{r.title}</div>
                     <div className="text-[11px] text-slate-400 leading-snug mt-0.5">{r.text}</div>
                     {r.soon && <span className="absolute top-2 end-2 px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-400">{L('به‌زودی', 'Soon')}</span>}

@@ -164,7 +164,7 @@ const RewardTask: React.FC<{ t: CustomTask; s?: ClaimState; signedIn: boolean; r
         {t.token ? (
           <TokenIcon symbol={t.token.asset} logoUrl={meta.logo(t.token.asset)} size={40} />
         ) : (
-          <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-slate-800 text-emerald-300">
+          <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-slate-800 text-brand-300">
             <Gift className="h-5 w-5" />
           </span>
         )}
@@ -172,7 +172,7 @@ const RewardTask: React.FC<{ t: CustomTask; s?: ClaimState; signedIn: boolean; r
           {t.token ? (
             <div dir="ltr" className="font-mono-num text-lg font-bold leading-6 text-amber-300 rtl:text-right">+{amount(t.token.amount)} {t.token.asset}</div>
           ) : (
-            <div className="text-lg font-bold leading-6 text-emerald-300">{tr('{0} پوینت', '{0} points', t.points)}</div>
+            <div className="text-lg font-bold leading-6 text-brand-300">{tr('{0} پوینت', '{0} points', t.points)}</div>
           )}
           <div dir="auto" className="mt-0.5 break-words text-start text-sm font-semibold text-white">{written(t.title, t.titleEn)}</div>
           {t.text && <p dir="auto" className="mt-0.5 break-words text-start text-xs leading-5 text-slate-400">{written(t.text, t.textEn)}</p>}
@@ -233,11 +233,11 @@ const proofInput = (value: string, set: (v: string) => void) => (
     value={value}
     onChange={(e) => set(e.target.value)}
     placeholder={tr('نام کاربری یا لینک شما', 'Your username or link')}
-    className="w-full rounded-xl border border-slate-700 bg-[#0d1424] px-3 py-2.5 text-base text-white outline-none placeholder:text-slate-500 focus:border-emerald-500 sm:text-sm"
+    className="w-full rounded-xl border border-slate-700 bg-[#0d1424] px-3 py-2.5 text-base text-white outline-none placeholder:text-slate-500 focus:border-brand-500 sm:text-sm"
   />
 );
 const chip = 'inline-flex items-center gap-1 rounded-full bg-white/[0.05] px-2.5 py-1';
 const status = 'inline-flex min-h-[42px] items-center gap-1.5 text-sm text-slate-400';
 const btn = 'inline-flex min-h-[42px] flex-1 cursor-pointer items-center justify-center rounded-full px-4 text-center text-sm font-bold disabled:opacity-50';
-const first = `${btn} bg-emerald-500 text-slate-950 hover:bg-emerald-400`;
+const first = `${btn} bg-brand-500 text-slate-950 hover:bg-brand-400`;
 const second = `${btn} bg-white/[0.07] text-white hover:bg-white/[0.12]`;

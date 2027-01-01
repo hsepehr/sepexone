@@ -141,7 +141,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
         type="button"
         onClick={() => onSelect(a)}
         className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-start transition-colors cursor-pointer ${
-          selected ? 'bg-emerald-500/10' : 'hover:bg-white/[0.04]'
+          selected ? 'bg-brand-500/10' : 'hover:bg-white/[0.04]'
         }`}
       >
         <TokenIcon
@@ -181,7 +181,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
               {r.usdValue ? <div className="text-xs text-slate-400 font-mono-num">{formatUsd(r.usdValue)}</div> : null}
             </>
           ) : selected ? (
-            <Check className="w-4 h-4 text-emerald-400" />
+            <Check className="w-4 h-4 text-brand-400" />
           ) : null}
         </div>
       </button>
@@ -206,7 +206,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
         </div>
 
         <div className="px-5">
-          <div className="flex items-center gap-2 px-3.5 py-3 bg-[#0B0F19] border border-slate-800 focus-within:border-emerald-500/60 rounded-2xl">
+          <div className="flex items-center gap-2 px-3.5 py-3 bg-[#0B0F19] border border-slate-800 focus-within:border-brand-500/60 rounded-2xl">
             <Search className="w-4 h-4 text-slate-500 shrink-0" />
             <input
               ref={inputRef}
@@ -225,7 +225,7 @@ export function TokenPickerModal({ open, onClose, chain, chainId, rows, selected
                   onClick={() => onSelect(r.asset)}
                   className={`flex items-center gap-1.5 ps-1.5 pe-3 py-1.5 rounded-full border text-sm font-medium cursor-pointer transition-colors ${
                     sameAddress(r.asset.address, selectedAddress)
-                      ? 'border-emerald-500/60 bg-emerald-500/10 text-white'
+                      ? 'border-brand-500/60 bg-brand-500/10 text-white'
                       : 'border-slate-800 bg-white/[0.03] text-slate-200 hover:border-slate-600'
                   }`}
                 >

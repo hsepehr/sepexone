@@ -189,7 +189,7 @@ function Console() {
       </div>
     ));
   const p2pLink = (
-    <a href="/p2p/admin" className="flex items-center gap-2.5 rounded-xl border border-emerald-800 bg-emerald-950/40 px-3 py-2.5 text-sm font-bold text-emerald-300 hover:bg-emerald-950">
+    <a href="/p2p/admin" className="flex items-center gap-2.5 rounded-xl border border-brand-800 bg-brand-950/40 px-3 py-2.5 text-sm font-bold text-brand-300 hover:bg-brand-950">
       <Handshake className="h-4 w-4" />
       <span className="flex-1">{L('P2P admin panel', 'پنل ادمین P2P')}</span>
       {o.p2p_appeals ? <Badge tone="red">{o.p2p_appeals}</Badge> : null}
