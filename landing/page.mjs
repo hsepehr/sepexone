@@ -23,10 +23,12 @@ const NETWORKS = ['TON', 'BNB Chain', 'Ethereum', 'Base', 'Arbitrum', 'Optimism'
 /** An hour-by-hour example, drawn until the live candles arrive: [open, high, low, close]. */
 const SAMPLE = [[50835,51097,50631,50968],[50968,51120,50728,51076],[51076,51393,51044,51300],[51300,51408,51085,51371],[51371,51377,50931,50940],[50940,51300,50808,51222],[51222,51257,50945,50945],[50945,51078,50623,50830],[50830,50986,50682,50830],[50830,51104,50804,51013],[51013,51019,50798,50952],[50952,51008,50770,50906],[50906,51155,50435,50701],[50701,50749,49580,49581],[49581,49712,48707,49097],[49097,49238,48962,49104],[49104,49173,48993,49068],[49068,49346,49054,49274],[49274,49275,49100,49218],[49218,49416,49119,49352],[49352,49654,49334,49530],[49530,49530,49152,49318],[49318,49411,49128,49186],[49186,49258,49023,49113],[49113,49283,49087,49264],[49264,49347,49145,49158],[49158,49203,49046,49085],[49085,49166,49055,49105],[49105,49385,49105,49332],[49332,49399,49248,49346],[49346,49386,49313,49332],[49332,49546,49332,49485]];
 
+/** Plus Jakarta Sans has no Russian letters. */
+export const fontOf = (lang) => (lang.rtl ? 'Vazirmatn' : lang.code === 'ru' ? 'Manrope' : 'Plus Jakarta Sans');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const FACETS = '<path d="M222 74h68l38 38-72 72-72-72zM222 438h68l38-38-72-72-72 72zM354 136l51 44-1 38h-96zM150 378l-44-38 2-46 100 4zM108 178l50-46 56 86 190 46v76l-50 40-46-82-200-50z"/>';
-const logo = (cls) => `<svg class="logo ${cls}" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112"/>${FACETS}</svg>`;
-const mark = (cls) => `<svg class="${cls}" viewBox="90 60 330 390" aria-hidden="true">${FACETS}</svg>`;
+export const logo = (cls) => `<svg class="logo ${cls}" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112"/>${FACETS}</svg>`;
+export const mark = (cls) => `<svg class="${cls}" viewBox="90 60 330 390" aria-hidden="true">${FACETS}</svg>`;
 const SUN = 'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4';
 const MOON = 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z';
 const icon = (d, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -49,7 +51,7 @@ ${visual}
   const qa = (i, open) => `<details${open ? ' open' : ''}><summary>${t[`q${i}`]}</summary><p>${t[`a${i}`]}</p></details>`;
   const col = (title, links) => `<div><b>${title}</b>${links.map(([label, href]) => `<a href="${href}">${label}</a>`).join('')}</div>`;
   const alternates = siteUrl
-    ? `<link rel="canonical" href="${siteUrl}/${lang.code}/">\n${LANGS.map((l) => `<link rel="alternate" hreflang="${l.code}" href="${siteUrl}/${l.code}/">`).join('\n')}\n<link rel="alternate" hreflang="x-default" href="${siteUrl}/">\n<meta property="og:url" content="${siteUrl}/${lang.code}/">`
+    ? `<link rel="canonical" href="${siteUrl}/${lang.code}/">\n${LANGS.map((l) => `<link rel="alternate" hreflang="${l.code}" href="${siteUrl}/${l.code}/">`).join('\n')}\n<link rel="alternate" hreflang="x-default" href="${siteUrl}/">\n<meta property="og:url" content="${siteUrl}/${lang.code}/">\n<meta property="og:image" content="${siteUrl}/share/${lang.code}.png">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta property="og:image:alt" content="Sepex · ${t.title}">\n<meta name="twitter:card" content="summary_large_image">`
     : '';
 
   return `<!doctype html>
@@ -70,7 +72,7 @@ ${alternates}
 <script>if(/tgWebApp/.test(location.hash))location.replace(${JSON.stringify(appUrl)}+"/"+location.search+location.hash);try{if(localStorage.getItem('theme')==='light')document.documentElement.dataset.theme='light'}catch{}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${lang.rtl ? 'Vazirmatn:wght@400;500;600;700;800;900' : 'Plus+Jakarta+Sans:wght@400;500;600;700;800'}&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${fontOf(lang).replaceAll(' ', '+')}:wght@400;500;600;700;800${lang.rtl ? ';900' : ''}&display=swap">
 <link rel="stylesheet" href="${files.css}">
 <script src="${files.js}" defer></script>
 </head>
@@ -125,6 +127,11 @@ ${way('p2p', `<ol class="panel pale steps">${[1, 2, 3].map((i) => `<li><b>${t[`p
 <section id="security" class="deep"><div class="wrap split">
 <div class="text"><h2>${t.securityT}</h2>${mark('big')}</div>
 <ul class="table">${[1, 2, 3, 4, 5].map((i) => `<li><b>${t[`sec${i}T`]}</b><span>${t[`sec${i}P`]}</span></li>`).join('')}</ul>
+</div></section>
+
+<section id="start"><div class="wrap stack">
+<h2>${t.beginT}</h2>
+<ol class="grid begin">${[1, 2, 3].map((i) => `<li><img src="/steps/${lang.code}-${i}.jpg" width="390" height="430" loading="lazy" alt="${t[`b${i}T`]}"><h3>${num(i)}. ${t[`b${i}T`]}</h3><p>${t[`b${i}P`]}</p></li>`).join('')}</ol>
 </div></section>
 
 <section id="projects" class="pale"><div class="wrap stack">

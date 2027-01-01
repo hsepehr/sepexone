@@ -5,6 +5,9 @@ The public page that presents Sepex. It is separate from the exchange: own folde
 - `text/<language>.json`: every text, one file per language. `en.json` is the reference; the build stops if a language lacks a text.
 - `page.mjs`: the page. `style.css`: its look, dark and light. `client.js`: theme, market tabs and live prices (public Orderly API).
 - `build.mjs` writes `dist/` (`/fa/`, `/ps/`, …; English at `/en/`). `server.mjs` serves it; `/` opens the visitor's language.
+- `pictures.mjs` makes the pictures in `public/`: `share/` (shown with a link to the site in Telegram or X) and `steps/`
+  (the "Start in three steps" screenshots, taken from the live exchange, signed out). Run it by hand when the title or
+  those screens change; it needs Playwright: `node pictures.mjs`.
 
 ```
 npm run build && npm start   # http://localhost:8080

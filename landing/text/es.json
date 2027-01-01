@@ -114,5 +114,12 @@
   "futures": "Futuros",
   "p2p": "P2P",
   "points": "Puntos",
-  "risk": "Operar con cripto y futuros es arriesgado. Con apalancamiento puedes perder todo lo que pusiste en poco tiempo. Opera solo con dinero que puedas permitirte perder. Sepex no da consejos de inversión."
+  "risk": "Operar con cripto y futuros es arriesgado. Con apalancamiento puedes perder todo lo que pusiste en poco tiempo. Opera solo con dinero que puedas permitirte perder. Sepex no da consejos de inversión.",
+  "beginT": "Empieza en tres pasos",
+  "b1T": "Entra",
+  "b1P": "Con Google o Telegram. Si solo quieres Swap o Futuros, basta con conectar tu billetera.",
+  "b2T": "Trae tu dinero",
+  "b2P": "Para Spot y P2P, pulsa el botón de depósito en la sección de billetera. Para Swap y Futuros usas la billetera que conectaste.",
+  "b3T": "Escribe la cantidad y opera",
+  "b3P": "Ves lo que recibirás y la comisión antes de confirmar."
 }

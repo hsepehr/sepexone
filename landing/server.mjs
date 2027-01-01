@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { LANGS } from './page.mjs';
 
 const dist = path.join(import.meta.dirname, 'dist');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' };
 const appUrl = (process.env.APP_URL || 'https://app.sepex.fi').replace(/\/+$/, '');
 const codes = LANGS.map((l) => l.code);
 

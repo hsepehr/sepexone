@@ -114,5 +114,12 @@
   "futures": "Futures",
   "p2p": "P2P",
   "points": "Poin",
-  "risk": "Trading kripto dan futures berisiko. Dengan leverage, Anda bisa kehilangan seluruh modal dalam waktu singkat. Trading hanya dengan uang yang siap Anda relakan. Sepex tidak memberi nasihat investasi."
+  "risk": "Trading kripto dan futures berisiko. Dengan leverage, Anda bisa kehilangan seluruh modal dalam waktu singkat. Trading hanya dengan uang yang siap Anda relakan. Sepex tidak memberi nasihat investasi.",
+  "beginT": "Mulai dalam tiga langkah",
+  "b1T": "Masuk",
+  "b1P": "Dengan Google atau Telegram. Jika hanya ingin swap atau futures, cukup hubungkan dompet Anda.",
+  "b2T": "Bawa uang Anda",
+  "b2P": "Untuk Spot dan P2P, tekan tombol deposit di bagian dompet. Untuk Swap dan Futures, Anda memakai dompet yang sudah dihubungkan.",
+  "b3T": "Masukkan jumlah dan mulai trading",
+  "b3P": "Anda melihat yang akan diterima dan biayanya sebelum konfirmasi."
 }

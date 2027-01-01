@@ -30,4 +30,10 @@ for (const lang of LANGS) {
   fs.mkdirSync(path.join(dist, lang.code));
   fs.writeFileSync(path.join(dist, lang.code, 'index.html'), page({ lang, t: text, appUrl, siteUrl, files }));
 }
+if (siteUrl) {
+  const alternates = LANGS.map((l) => `<xhtml:link rel="alternate" hreflang="${l.code}" href="${siteUrl}/${l.code}/"/>`).join('');
+  const urls = LANGS.map((l) => `<url><loc>${siteUrl}/${l.code}/</loc>${alternates}</url>`).join('\n');
+  fs.writeFileSync(path.join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n</urlset>\n`);
+  fs.writeFileSync(path.join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`);
+}
 console.log(`landing: ${LANGS.length} languages, links to ${appUrl}`);

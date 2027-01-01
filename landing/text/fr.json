@@ -114,5 +114,12 @@
   "futures": "Futures",
   "p2p": "P2P",
   "points": "Points",
-  "risk": "Trader des cryptos et des contrats à terme est risqué. Avec un levier, vous pouvez perdre toute votre mise en peu de temps. Ne tradez qu'avec l'argent que vous pouvez vous permettre de perdre. Sepex ne donne pas de conseils en investissement."
+  "risk": "Trader des cryptos et des contrats à terme est risqué. Avec un levier, vous pouvez perdre toute votre mise en peu de temps. Ne tradez qu'avec l'argent que vous pouvez vous permettre de perdre. Sepex ne donne pas de conseils en investissement.",
+  "beginT": "Commencez en trois étapes",
+  "b1T": "Connectez-vous",
+  "b1P": "Avec Google ou Telegram. Pour seulement échanger ou trader des Futures, connecter votre portefeuille suffit.",
+  "b2T": "Apportez votre argent",
+  "b2P": "Pour Spot et P2P, appuyez sur le bouton de dépôt dans le portefeuille du site. Pour Swap et Futures, vous utilisez le portefeuille que vous avez connecté.",
+  "b3T": "Saisissez le montant et tradez",
+  "b3P": "Vous voyez ce que vous recevrez et les frais avant de confirmer."
 }

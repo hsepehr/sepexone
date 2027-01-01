@@ -46,5 +46,12 @@
   "q5": "Do I have to verify my identity?", "a5": "Not to look around or connect a wallet. It may be asked for before you withdraw or transfer from the exchange account.",
   "endT": "Make your first trade from here",
   "swap": "Swap", "spot": "Spot", "futures": "Futures", "p2p": "P2P", "points": "Points",
-  "risk": "Trading crypto and futures is risky. With leverage you can lose everything you put in within a short time. Trade only with money you can afford to lose. Sepex does not give investment advice."
+  "risk": "Trading crypto and futures is risky. With leverage you can lose everything you put in within a short time. Trade only with money you can afford to lose. Sepex does not give investment advice.",
+  "beginT": "Start in three steps",
+  "b1T": "Sign in",
+  "b1P": "Use Google or Telegram. To only swap or trade futures, connecting your own wallet is enough.",
+  "b2T": "Bring your money",
+  "b2P": "For Spot and P2P, press Deposit in Wallet. For Swap and Futures, you use the wallet you connected.",
+  "b3T": "Enter the amount and trade",
+  "b3P": "You see what you will receive and the fee before you confirm."
 }
