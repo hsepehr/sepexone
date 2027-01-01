@@ -1449,5 +1449,12 @@
  "Not needed": "Pas nécessaire",
  "Less than a minute": "Moins d’une minute",
  "My Futures": "Mon compte Futures",
- "The other way: from Futures to Sepex": "Dans l’autre sens : de Futures vers Sepex"
+ "The other way: from Futures to Sepex": "Dans l’autre sens : de Futures vers Sepex",
+ "Fast order": "Ordre rapide",
+ "Long": "Long",
+ "Short": "Short",
+ "Max {0}": "Max {0}",
+ "Qty ({0})": "Qté ({0})",
+ "Move": "Déplacer",
+ "The order was not placed": "L’ordre n’a pas été passé"
 }

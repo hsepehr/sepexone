@@ -1449,5 +1449,12 @@
  "Not needed": "ضرورت نہیں",
  "Less than a minute": "ایک منٹ سے کم",
  "My Futures": "میرا فیوچرز",
- "The other way: from Futures to Sepex": "الٹ: فیوچرز سے Sepex میں"
+ "The other way: from Futures to Sepex": "الٹ: فیوچرز سے Sepex میں",
+ "Fast order": "فوری آرڈر",
+ "Long": "لانگ",
+ "Short": "شارٹ",
+ "Max {0}": "زیادہ سے زیادہ {0}",
+ "Qty ({0})": "مقدار ({0})",
+ "Move": "منتقل کریں",
+ "The order was not placed": "آرڈر نہیں لگا"
 }
