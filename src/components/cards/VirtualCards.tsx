@@ -4,6 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Check, CheckCircle2, Copy, CreditCard, Eye
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../../firebase';
 import { dateLocale, tr as L } from '../../i18n';
+import { useAutoRefresh } from '../../lib/autoRefresh';
 import { cardFeeCents, type CardFees } from '../../lib/cardFees';
 import { Notice, PrimaryButton, Segmented, Sheet } from '../portfolio/Sheet';
 import type { ExchangeFunds } from '../portfolio/useExchangeFunds';
@@ -388,11 +389,7 @@ export function useVirtualCards(funds: ExchangeFunds) {
   }, [loaded, balances, load]);
   const data = mine && mine.uid === uid ? mine.data : null;
   const waiting = data?.orders.some(isOpen) ?? false;
-  useEffect(() => {
-    if (!waiting) return;
-    const t = setInterval(() => void load(), 20_000);
-    return () => clearInterval(t);
-  }, [waiting, load]);
+  useAutoRefresh(load, 20_000, { enabled: waiting });
 
   const last = data?.orders[0];
   const refused = last?.status === 'refunded' && Date.now() - new Date(last.createdAt).getTime() < 7 * 86_400_000 ? last : null;
