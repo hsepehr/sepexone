@@ -14,6 +14,7 @@ import { fail, registerPaymentRoutes } from './server/payments/routes.ts';
 import { marketsChanged } from './server/spot/marketCache.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { registerCrossChainRoutes } from './server/swap/crossChain.ts';
+import { pickTokenPair, tokenSide, type DexScreenerPair } from './server/swap/evmTokenLookup.ts';
 import { registerTransferRoutes } from './server/transfers/routes.ts';
 import { registerPartnerRoutes } from './server/partners/routes.ts';
 import { registerListingRoutes } from './server/listings/routes.ts';
@@ -871,15 +872,6 @@ export async function createApp() {
     };
 
     try {
-      interface DexScreenerPair {
-        chainId?: string;
-        pairAddress?: string;
-        baseToken?: { address?: string; name?: string; symbol?: string };
-        priceUsd?: string;
-        info?: { imageUrl?: string };
-        liquidity?: { usd?: number };
-      }
-
       // 1. Check DexScreener by token address first
       let matchedPair: DexScreenerPair | null = null;
       let wasPairAddress = false;
@@ -890,19 +882,7 @@ export async function createApp() {
           undefined,
           6000,
         )) as { pairs?: DexScreenerPair[] };
-        const supported = (dsTok.pairs || []).filter(
-          (p): p is DexScreenerPair =>
-            Boolean(p && p.chainId && chainSlugToId[p.chainId]),
-        );
-        if (hintChainId && chainIdToSlug[hintChainId]) {
-          const onHint = supported.filter((p) => p.chainId === chainIdToSlug[hintChainId]);
-          if (onHint.length > 0) {
-            matchedPair = onHint.sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))[0];
-          }
-        }
-        if (!matchedPair && supported.length > 0) {
-          matchedPair = supported.sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))[0];
-        }
+        matchedPair = pickTokenPair(dsTok.pairs || [], address, Object.keys(chainSlugToId), chainIdToSlug[hintChainId]);
       } catch {
         // continue to pair check
       }
@@ -932,7 +912,9 @@ export async function createApp() {
 
       const resolvedChainId =
         (matchedPair?.chainId && chainSlugToId[matchedPair.chainId]) || hintChainId || 56;
-      const resolvedTokenAddress = matchedPair?.baseToken?.address || address;
+      // Only a pasted pair address resolves to another contract; a token address stays that token.
+      const resolvedTokenAddress = (wasPairAddress && matchedPair?.baseToken?.address) || address;
+      const side = matchedPair && tokenSide(matchedPair, resolvedTokenAddress);
       const rpcUrl = chainIdToRpc[resolvedChainId] || chainIdToRpc[56];
 
       // 3. Query on-chain ERC-20 decimals() (0x313ce567) for exact accuracy
@@ -953,11 +935,11 @@ export async function createApp() {
         wasPairAddress,
         chainId: resolvedChainId,
         chainSlug: chainIdToSlug[resolvedChainId] || 'bsc',
-        symbol: matchedPair?.baseToken?.symbol || '',
-        name: matchedPair?.baseToken?.name || '',
+        symbol: side?.token.symbol || '',
+        name: side?.token.name || '',
         decimals,
-        logoUrl: matchedPair?.info?.imageUrl || '',
-        priceUsd: matchedPair?.priceUsd ? Number(matchedPair.priceUsd) : null,
+        logoUrl: side?.logoUrl || '',
+        priceUsd: side?.priceUsd ?? null,
       });
     } catch (err) {
       res.status(502).json({ error: err instanceof Error ? err.message : 'Failed to inspect EVM address' });
