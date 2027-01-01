@@ -1,0 +1,17 @@
+# Firebase App Hosting backend of the landing site (root directory: landing). See README.md.
+runConfig:
+  cpu: 1
+  memoryMiB: 512
+  minInstances: 0
+  maxInstances: 2
+  concurrency: 200
+
+env:
+  # The exchange: every "Open Sepex" button, and where old sepex.fi links are sent on to.
+  - variable: APP_URL
+    value: https://app.sepex.fi
+    availability: [BUILD, RUNTIME]
+  # This site's own address, for search engines.
+  - variable: SITE_URL
+    value: https://sepex.fi
+    availability: [BUILD]
