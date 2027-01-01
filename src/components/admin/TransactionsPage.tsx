@@ -259,7 +259,7 @@ function TxList({ filter, onFilter, onOpen }: { filter: TxFilter; onFilter: (f: 
             type="button"
             // a status or project of one list means nothing in another
             onClick={() => onFilter({ kind: k, user: filter.user, asset: filter.asset })}
-            className={cx('flex-none rounded-full px-3.5 py-1.5 text-xs font-bold cursor-pointer', filter.kind === k ? 'bg-emerald-600 text-white' : 'bg-[#111a2e] text-slate-400 hover:text-white')}
+            className={cx('flex-none rounded-full px-3.5 py-1.5 text-xs font-bold cursor-pointer', filter.kind === k ? 'bg-brand-600 text-white' : 'bg-[#111a2e] text-slate-400 hover:text-white')}
           >
             {names[k]}
           </button>

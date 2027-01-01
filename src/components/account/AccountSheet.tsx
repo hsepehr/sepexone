@@ -152,7 +152,7 @@ export function WalletRow({
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-white">{title}</div>
         {address ? (
-          <div dir="ltr" className="text-xs text-emerald-400 font-mono-num truncate text-start">
+          <div dir="ltr" className="text-xs text-brand-400 font-mono-num truncate text-start">
             {shortAddr(address, 6, 6)}
           </div>
         ) : (
@@ -181,7 +181,7 @@ export function WalletRow({
           type="button"
           disabled={busy}
           onClick={onConnect}
-          className="shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-60"
+          className="shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white cursor-pointer disabled:opacity-60"
         >
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : tr('اتصال', 'Connect')}
         </button>
@@ -226,7 +226,7 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
                 close();
                 onOpenProfile();
               }}
-              className="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-br from-emerald-600/25 via-slate-900 to-sky-700/20 border border-emerald-700/40 hover:border-emerald-500/60 text-start cursor-pointer"
+              className="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-br from-brand-600/25 via-slate-900 to-sky-700/20 border border-brand-700/40 hover:border-brand-500/60 text-start cursor-pointer"
             >
               <Avatar name={accountName} src={avatarUrl} size={48} />
               <div className="min-w-0 flex-1">
@@ -238,15 +238,15 @@ export function AccountSheet({ onOpenProfile }: { onOpenProfile: () => void }) {
                 <div dir="ltr" className="text-xs text-slate-400 truncate text-start">
                   {accountHandle}
                 </div>
-                <div className="text-[11px] text-emerald-300 mt-0.5">{tr('مشاهده پروفایل', 'View profile')}</div>
+                <div className="text-[11px] text-brand-300 mt-0.5">{tr('مشاهده پروفایل', 'View profile')}</div>
               </div>
               <ChevronRight className="w-4 h-4 text-slate-500 rtl:rotate-180" />
             </button>
           ) : (
             <section className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-3">
               <div className="flex items-start gap-3">
-                <span className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                  <Gift className="w-4.5 h-4.5 text-emerald-400" />
+                <span className="w-9 h-9 rounded-xl bg-brand-500/15 border border-brand-500/30 flex items-center justify-center shrink-0">
+                  <Gift className="w-4.5 h-4.5 text-brand-400" />
                 </span>
                 <div>
                   <h3 className="text-sm font-semibold text-white">{tr('ساخت حساب / ورود', 'Create account / Sign in')}</h3>

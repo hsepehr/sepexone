@@ -106,7 +106,7 @@ export function AdminProfilePanel({ fa, user = '' }: { fa: boolean; user?: strin
             </label>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy || !name.trim() || name.trim() === found.name} onClick={() => void save({ name })} className={`${button} bg-emerald-600 hover:bg-emerald-500`}>
+            <button type="button" disabled={busy || !name.trim() || name.trim() === found.name} onClick={() => void save({ name })} className={`${button} bg-brand-600 hover:bg-brand-500`}>
               {L('ذخیره نام', 'Save name')}
             </button>
             {found.photoUrl && (

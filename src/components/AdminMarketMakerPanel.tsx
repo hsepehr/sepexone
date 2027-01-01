@@ -141,7 +141,7 @@ export function AdminMarketMakerPanel({ fa }: { fa: boolean }) {
     );
 
   return (
-    <div className="space-y-3 rounded-lg border border-emerald-900/60 bg-emerald-950/10 p-3">
+    <div className="space-y-3 rounded-lg border border-brand-900/60 bg-brand-950/10 p-3">
       {ov?.runner?.outdated && (
         <div className="rounded-md border border-rose-500/50 bg-rose-500/10 p-2 text-xs leading-5 text-rose-200">
           {L(

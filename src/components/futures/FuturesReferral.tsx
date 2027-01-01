@@ -66,7 +66,7 @@ function TelegramLink() {
           <div className="text-sm font-semibold text-white">{tr('لینک دعوت تلگرام', 'Telegram invite link')}</div>
           <div dir="ltr" className="truncate text-xs text-slate-400 rtl:text-right">{link}</div>
         </div>
-        <button type="button" onClick={copy} className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white">
+        <button type="button" onClick={copy} className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-3 text-sm font-semibold text-white">
           <Icon className="h-4 w-4" />
           {copied ? tr('کاپی شد', 'Copied') : tr('کاپی', 'Copy')}
         </button>

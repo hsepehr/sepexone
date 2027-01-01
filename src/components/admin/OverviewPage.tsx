@@ -99,7 +99,7 @@ export function OverviewPage({ treasury, stakingQueue }: { treasury: ReturnType<
           <div className="text-xs text-slate-400">{L('Accounts', 'حساب‌ها')}</div>
           <Num className="mt-1 block text-xl font-extrabold sm:text-2xl">{a?.users.total ?? '—'}</Num>
           {a && a.users.added > 0 && (
-            <div className="text-xs text-emerald-300">
+            <div className="text-xs text-brand-300">
               <Num>+{a.users.added}</Num> {L('new', 'جدید')}
             </div>
           )}

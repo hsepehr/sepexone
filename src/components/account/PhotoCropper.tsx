@@ -57,7 +57,7 @@ export default function PhotoCropper({ url, onDone, onCancel, onError }: { url: 
           value={zoom}
           onChange={(e) => setZoom(Number(e.target.value))}
           aria-label={L('بزرگ‌نمایی', 'Zoom')}
-          className="flex-1 min-w-0 accent-emerald-500 cursor-pointer"
+          className="flex-1 min-w-0 accent-brand-500 cursor-pointer"
         />
         <button type="button" aria-label={L('بزرگ‌تر', 'Zoom in')} onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z + 0.25))} className={tool}>
           <ZoomIn className="w-4 h-4" />
@@ -74,7 +74,7 @@ export default function PhotoCropper({ url, onDone, onCancel, onError }: { url: 
           type="button"
           disabled={busy || !area}
           onClick={() => void use()}
-          className="flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-semibold text-white cursor-pointer"
+          className="flex items-center justify-center gap-2 py-3 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-sm font-semibold text-white cursor-pointer"
         >
           {busy && <Loader2 className="w-4 h-4 animate-spin" />}
           {L('تأیید عکس', 'Use photo')}

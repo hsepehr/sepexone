@@ -263,7 +263,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className={`flex items-center gap-2 ps-1 py-1 min-h-[36px] rounded-full bg-slate-900 border border-slate-700 hover:border-emerald-500/60 transition-colors shrink-0 cursor-pointer max-w-[170px] sm:max-w-[220px] ${
+                className={`flex items-center gap-2 ps-1 py-1 min-h-[36px] rounded-full bg-slate-900 border border-slate-700 hover:border-brand-500/60 transition-colors shrink-0 cursor-pointer max-w-[170px] sm:max-w-[220px] ${
                   futures ? 'pe-1 md:pe-3' : 'pe-3'
                 }`}
               >
@@ -275,7 +275,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
                 // on Futures phones the trading controls' own "Connect wallet" opens the same sign-in
-                className={`items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 min-h-[36px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white ${
+                className={`items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 min-h-[36px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer bg-brand-600 hover:bg-brand-500 text-white ${
                   futures ? 'hidden md:flex' : 'flex'
                 }`}
               >
@@ -321,13 +321,13 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
                     onClick={() => pickItem(item)}
                     className={`relative flex flex-col items-start gap-2 rounded-2xl border p-3 text-start transition-colors ${
                       active
-                        ? 'border-emerald-500/60 bg-emerald-500/10'
+                        ? 'border-brand-500/60 bg-brand-500/10'
                         : item.soon
                           ? 'border-slate-800 bg-slate-900/40 opacity-60'
                           : 'border-slate-800 bg-slate-900 hover:border-slate-600'
                     }`}
                   >
-                    <span className={`grid place-items-center w-9 h-9 rounded-xl ${active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>
+                    <span className={`grid place-items-center w-9 h-9 rounded-xl ${active ? 'bg-brand-500/20 text-brand-300' : 'bg-slate-800 text-slate-300'}`}>
                       <Icon className="w-[18px] h-[18px]" />
                     </span>
                     <span className="text-sm font-semibold text-white">{item.label}</span>
@@ -389,7 +389,7 @@ function DeskLink({
       type="button"
       {...rest}
       className={`flex items-center gap-1.5 py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
-        active ? 'text-emerald-400 border-emerald-400' : open ? 'text-slate-100 border-transparent' : 'text-slate-400 border-transparent hover:text-slate-100'
+        active ? 'text-brand-400 border-brand-400' : open ? 'text-slate-100 border-transparent' : 'text-slate-400 border-transparent hover:text-slate-100'
       }`}
     >
       {children}
@@ -406,14 +406,14 @@ function MenuRow({ item, active, soonLabel, onPick }: { item: MenuItem; active: 
       disabled={item.soon}
       onClick={onPick}
       className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-colors ${
-        active ? 'bg-emerald-500/10' : item.soon ? 'opacity-55 cursor-default' : 'hover:bg-slate-800/70 cursor-pointer'
+        active ? 'bg-brand-500/10' : item.soon ? 'opacity-55 cursor-default' : 'hover:bg-slate-800/70 cursor-pointer'
       }`}
     >
-      <span className={`grid place-items-center w-9 h-9 shrink-0 rounded-xl ${active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>
+      <span className={`grid place-items-center w-9 h-9 shrink-0 rounded-xl ${active ? 'bg-brand-500/20 text-brand-300' : 'bg-slate-800 text-slate-300'}`}>
         <Icon className="w-[18px] h-[18px]" />
       </span>
       <span className="flex-1 min-w-0">
-        <span className={`block text-sm font-semibold ${active ? 'text-emerald-300' : 'text-white'}`}>{item.label}</span>
+        <span className={`block text-sm font-semibold ${active ? 'text-brand-300' : 'text-white'}`}>{item.label}</span>
         <span className="block text-xs font-normal text-slate-400 truncate">{item.hint}</span>
       </span>
       {item.soon && <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">{soonLabel}</span>}
@@ -440,7 +440,7 @@ function MobileTab({
       onClick={onClick}
       aria-haspopup={caret ? 'menu' : undefined}
       className={`min-h-[48px] flex flex-col items-center justify-center gap-1 px-1 py-1 text-[11px] leading-tight font-medium rounded-lg transition-colors cursor-pointer ${
-        active ? 'text-emerald-400 bg-emerald-500/10' : 'text-slate-400 hover:text-slate-200'
+        active ? 'text-brand-400 bg-brand-500/10' : 'text-slate-400 hover:text-slate-200'
       }`}
     >
       <Icon className="w-5 h-5 shrink-0" />

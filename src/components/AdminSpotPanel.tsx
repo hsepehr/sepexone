@@ -307,7 +307,7 @@ export function AdminSpotPanel({ fa }: { fa: boolean }) {
               ['bot', L('ربات بازارساز', 'Market maker bot')],
             ] as const
           ).map(([id, label]) => (
-            <button key={id} type="button" onClick={() => setView(id)} className={`flex-none cursor-pointer rounded-md px-3 py-1.5 font-semibold ${view === id ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+            <button key={id} type="button" onClick={() => setView(id)} className={`flex-none cursor-pointer rounded-md px-3 py-1.5 font-semibold ${view === id ? 'bg-brand-600 text-white' : 'text-slate-400 hover:text-white'}`}>
               {label}
             </button>
           ))}

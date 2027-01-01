@@ -26,7 +26,7 @@ function WithLinks({ text }: { text: string }) {
     <>
       {text.split(/(https:\/\/[^\s<>"]+[^\s<>".,!?؟،)])/g).map((part, i) =>
         i % 2 ? (
-          <a key={i} href={part} target="_blank" rel="noopener noreferrer" dir="ltr" className="break-all text-emerald-300 underline">
+          <a key={i} href={part} target="_blank" rel="noopener noreferrer" dir="ltr" className="break-all text-brand-300 underline">
             {part}
           </a>
         ) : (
@@ -112,9 +112,9 @@ export function MessagesBell({ className = '' }: { className?: string }) {
           <div className="max-h-[60vh] overflow-y-auto">
             {!messages.length && <p className="px-4 py-8 text-center text-sm text-slate-400">{tr('هنوز پیامی نیست', 'No messages yet')}</p>}
             {messages.map((m) => ({ ...m, ...(m.alert && alertText(m.alert, m.vars ?? [])) })).map((m) => (
-              <article key={m.id} className={`border-b border-slate-800 px-4 py-3 last:border-b-0 ${m.read ? '' : 'bg-emerald-500/5'}`}>
+              <article key={m.id} className={`border-b border-slate-800 px-4 py-3 last:border-b-0 ${m.read ? '' : 'bg-brand-500/5'}`}>
                 <div className="flex items-start gap-2">
-                  {!m.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />}
+                  {!m.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-400" />}
                   <h3 dir="auto" className="min-w-0 flex-1 break-words text-sm font-semibold text-white">
                     {m.title}
                   </h3>

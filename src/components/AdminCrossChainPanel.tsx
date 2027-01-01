@@ -110,7 +110,7 @@ export function AdminCrossChainPanel({ fa }: { fa: boolean }) {
           <button
             type="submit"
             disabled={busy}
-            className="px-4 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="px-4 py-2 rounded bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             {L('ذخیره', 'Save')}
           </button>

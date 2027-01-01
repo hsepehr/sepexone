@@ -191,7 +191,7 @@ export function SendGift({ funds, signedIn, maxPeople, tokens, givenToday, onSig
                     type="button"
                     aria-pressed={h === hours}
                     onClick={() => setHours(h)}
-                    className={`min-h-[42px] flex-auto cursor-pointer whitespace-nowrap rounded-xl border px-1 text-xs font-semibold sm:text-sm ${h === hours ? 'border-emerald-500/60 bg-emerald-500/10 text-white' : 'border-slate-800/80 bg-[#0d1424] text-slate-400 hover:text-white'}`}
+                    className={`min-h-[42px] flex-auto cursor-pointer whitespace-nowrap rounded-xl border px-1 text-xs font-semibold sm:text-sm ${h === hours ? 'border-brand-500/60 bg-brand-500/10 text-white' : 'border-slate-800/80 bg-[#0d1424] text-slate-400 hover:text-white'}`}
                   >
                     {hoursText(h)}
                   </button>
@@ -200,7 +200,7 @@ export function SendGift({ funds, signedIn, maxPeople, tokens, givenToday, onSig
               <p className="mt-2 px-1 text-xs leading-5 text-slate-400">{tr('از لحظهٔ ساختن شمرده می‌شود. اگر همهٔ سهم‌ها زودتر گرفته شود، همان وقت ختم می‌شود.', 'Counted from when you make it. It ends sooner if all shares are taken.')}</p>
             </div>
             <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-800/80 bg-[#0d1424] p-4">
-              <input type="checkbox" checked={kycOnly} onChange={(e) => setKycOnly(e.target.checked)} className="mt-0.5 h-5 w-5 flex-none accent-emerald-500 [color-scheme:dark]" />
+              <input type="checkbox" checked={kycOnly} onChange={(e) => setKycOnly(e.target.checked)} className="mt-0.5 h-5 w-5 flex-none accent-brand-500 [color-scheme:dark]" />
               <span className="text-sm">
                 <span className="flex items-center gap-1.5 font-semibold text-white"><ShieldCheck className="h-4 w-4 text-emerald-300" />{tr('فقط کاربران تأییدشده (KYC)', 'Verified users only (KYC)')}</span>
                 <span className="mt-1 block text-xs leading-5 text-slate-400">{tr('اگر خاموش باشد، هر کسی با حساب Sepex می‌گیرد و ممکن است یک نفر با چند حساب بیاید.', 'When this is off, anyone with a Sepex account can open it, and one person may come with several accounts.')}</span>

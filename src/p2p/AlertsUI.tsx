@@ -43,7 +43,7 @@ export function AlertBell({ alerts, onOpen, onReadAll }: { alerts: Alerts | null
           <div className="flex items-center justify-between border-b border-[#1c2742] px-4 py-3">
             <b className="text-sm">{L('Order alerts', 'هشدارهای سفارش')}</b>
             {n > 0 && (
-              <button onClick={onReadAll} className="text-xs text-emerald-300 hover:underline">
+              <button onClick={onReadAll} className="text-xs text-brand-300 hover:underline">
                 {L('Mark all read', 'همه خوانده شد')}
               </button>
             )}
@@ -129,7 +129,7 @@ export function AlertToast({ alert, onOpen, onClose }: { alert: Alert | null; on
   const t = alertText(alert);
   return (
     <div className="fixed inset-x-3 top-20 z-50 mx-auto max-w-sm md:end-6 md:start-auto md:mx-0">
-      <div className="flex gap-3 rounded-2xl border border-emerald-500/30 bg-[#0e1a24] p-4 shadow-2xl shadow-black/50">
+      <div className="flex gap-3 rounded-2xl border border-brand-500/30 bg-[#0e1a24] p-4 shadow-2xl shadow-black/50">
         <span className={cx('mt-1.5 h-2.5 w-2.5 flex-none animate-pulse rounded-full', tone[alert.kind])} />
         <div className="min-w-0 flex-1">
           <div dir="auto" className="text-sm font-bold">{t.title}</div>
@@ -139,7 +139,7 @@ export function AlertToast({ alert, onOpen, onClose }: { alert: Alert | null; on
               onOpen(alert.order);
               onClose();
             }}
-            className="mt-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
+            className="mt-2 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-bold text-white"
           >
             {L('Open order', 'باز کردن سفارش')} #{alert.order}
           </button>

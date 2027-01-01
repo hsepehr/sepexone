@@ -53,7 +53,7 @@ export function NetworkPicker({
                     setOpen(false);
                   }}
                   className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm cursor-pointer ${
-                    n.id === value ? 'bg-emerald-500/10 text-white' : 'text-slate-300 hover:bg-white/[0.05]'
+                    n.id === value ? 'bg-brand-500/10 text-white' : 'text-slate-300 hover:bg-white/[0.05]'
                   }`}
                 >
                   <TokenIcon symbol={n.short} logoUrl={n.logo} size={22} />

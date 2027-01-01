@@ -157,7 +157,7 @@ export function SelfieRecorder({ L, code, done, busy, onVideo }: Props) {
                   () => {}, // the sheet shows why
                 )
               }
-              className={`${main} bg-emerald-600 text-white hover:bg-emerald-500`}
+              className={`${main} bg-brand-600 text-white hover:bg-brand-500`}
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
               {busy ? L('در حال ارسال…', 'Uploading…') : L('خوب است، ذخیره کن', 'Looks good, save it')}
@@ -169,7 +169,7 @@ export function SelfieRecorder({ L, code, done, busy, onVideo }: Props) {
         ) : (
           <>
             {canRecord && (
-              <button type="button" disabled={mode === 'starting'} onClick={() => void start()} className={`${main} ${done ? 'bg-slate-800 text-slate-200 hover:bg-slate-700' : 'bg-emerald-600 text-white hover:bg-emerald-500'}`}>
+              <button type="button" disabled={mode === 'starting'} onClick={() => void start()} className={`${main} ${done ? 'bg-slate-800 text-slate-200 hover:bg-slate-700' : 'bg-brand-600 text-white hover:bg-brand-500'}`}>
                 <Video className="h-4 w-4" /> {done ? L('ضبط دوباره', 'Record again') : L('شروع ضبط', 'Start recording')}
               </button>
             )}

@@ -487,7 +487,7 @@ export function SpotView() {
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder={L('جستجوی جفت', 'Search pair')}
-        className="mb-2 w-full rounded-lg bg-[#1b2334] px-3 py-2 text-xs text-white outline-none ring-inset ring-emerald-500 focus:ring-1"
+        className="mb-2 w-full rounded-lg bg-[#1b2334] px-3 py-2 text-xs text-white outline-none ring-inset ring-brand-500 focus:ring-1"
       />
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2 px-2 pb-1 text-[11px] text-slate-500" dir="ltr">
         <span>{L('جفت / حجم', 'Pair / Vol')}</span>

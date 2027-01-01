@@ -8,7 +8,7 @@ export function WalletCard({ children, className = '' }: { children: React.React
         <div
           aria-hidden
           className="pointer-events-none absolute -top-24 end-[-60px] h-[320px] w-[320px] rounded-full opacity-50 blur-3xl"
-          style={{ background: 'radial-gradient(closest-side, rgba(16,185,129,0.25), transparent)' }}
+          style={{ background: 'radial-gradient(closest-side, rgba(0,136,255,0.25), transparent)' }}
         />
         <div className="relative">{children}</div>
       </div>
@@ -21,7 +21,7 @@ export function WalletCardHeader({ icon, title, subtitle, action }: { icon: Reac
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-400 [&>svg]:h-[18px] [&>svg]:w-[18px]">{icon}</span>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-500/12 text-brand-400 [&>svg]:h-[18px] [&>svg]:w-[18px]">{icon}</span>
         <div className="min-w-0">
           <h2 className="text-base font-bold leading-tight text-white">{title}</h2>
           {subtitle && <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{subtitle}</p>}

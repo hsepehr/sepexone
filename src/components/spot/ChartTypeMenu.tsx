@@ -78,7 +78,7 @@ export function ChartTypePanel({ type, onPick, onClose, className = '' }: { type
             type="button"
             onClick={() => onPick(id)}
             aria-pressed={id === type}
-            className={`flex h-8 min-w-0 items-center gap-2 rounded px-2 ${id === type ? 'bg-emerald-600 text-white' : 'bg-[#242d40] text-slate-300'}`}
+            className={`flex h-8 min-w-0 items-center gap-2 rounded px-2 ${id === type ? 'bg-brand-600 text-white' : 'bg-[#242d40] text-slate-300'}`}
           >
             <ChartTypeIcon type={id} className="h-4 w-4 shrink-0" />
             <span className="truncate">{name}</span>

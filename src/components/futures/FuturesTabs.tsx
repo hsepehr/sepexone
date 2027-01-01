@@ -51,7 +51,7 @@ function TabRow({ tabs, active, accounts, onNavigate }: NavProps) {
             aria-current={active === id ? 'page' : undefined}
             onClick={() => onNavigate(PATHS[id])}
             className={`h-10 flex-1 cursor-pointer rounded-xl px-2 text-sm font-semibold transition-colors lg:flex-none lg:px-5 ${
-              active === id ? 'bg-emerald-500/15 text-emerald-300' : 'text-slate-400 hover:text-slate-100'
+              active === id ? 'bg-brand-500/15 text-brand-300' : 'text-slate-400 hover:text-slate-100'
             }`}
           >
             {label}
@@ -102,7 +102,7 @@ function PhoneMenu({ tabs, active, accounts, onNavigate }: NavProps) {
               close();
               onNavigate(PATHS[id]);
             }}
-            className={`${ROW} ${active === id ? 'bg-emerald-500/10 text-emerald-300' : 'text-slate-200 hover:bg-slate-800/70'}`}
+            className={`${ROW} ${active === id ? 'bg-brand-500/10 text-brand-300' : 'text-slate-200 hover:bg-slate-800/70'}`}
           >
             <TabIcon className="h-5 w-5 shrink-0" />
             {label}

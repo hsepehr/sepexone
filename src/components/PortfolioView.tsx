@@ -271,7 +271,7 @@ export function PortfolioView() {
                 </span>
               )}
               {stk > 0n && (
-                <span className="inline-flex items-center gap-1 text-emerald-300/90">
+                <span className="inline-flex items-center gap-1 text-brand-300/90">
                   <Lock className="w-3 h-3 shrink-0" />
                   {formatUnits(stk, dec, 4)} {L('در استیک', 'Staked')}
                 </span>
@@ -531,7 +531,7 @@ export function PortfolioView() {
       id: 'deposit',
       label: L('واریز', 'Deposit'),
       icon: <ArrowDownToLine className="w-6 h-6" />,
-      cls: 'bg-gradient-to-br from-emerald-400 to-teal-500 text-white shadow-lg shadow-emerald-500/25',
+      cls: 'bg-gradient-to-br from-brand-400 to-brand-600 text-white shadow-lg shadow-brand-500/25',
     },
     {
       id: 'withdraw',
@@ -642,7 +642,7 @@ export function PortfolioView() {
         aria-hidden
         className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 w-[900px] h-[460px] rounded-full opacity-40 blur-3xl"
         style={{
-          background: 'radial-gradient(closest-side, rgba(16,185,129,0.22), rgba(14,165,233,0.10), transparent)',
+          background: 'radial-gradient(closest-side, rgba(0,136,255,0.22), rgba(14,165,233,0.10), transparent)',
         }}
       />
 
@@ -681,14 +681,14 @@ export function PortfolioView() {
                 <bdi>{hidden ? '$ ••••••' : fmtUsd(totalUsd)}</bdi>
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-brand-500/10 text-brand-300">
                   <Layers className="w-3.5 h-3.5" />
                   {L('حساب صرافی', 'Exchange')}{' '}
                   <span dir="ltr" className="font-mono-num">
                     {mask(fmtUsd(exchangeUsd))}
                   </span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-300">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] text-slate-300">
                   <Wallet className="w-3.5 h-3.5" />
                   {L('کیف پول‌ها', 'Wallets')}{' '}
                   <span dir="ltr" className="font-mono-num">
@@ -753,7 +753,7 @@ export function PortfolioView() {
                       <button
                         type="button"
                         onClick={() => setAuthModalOpen(true)}
-                        className="px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-sm font-semibold cursor-pointer"
+                        className="px-5 py-2.5 rounded-full bg-gradient-to-r from-brand-600 to-brand-500 text-white text-sm font-semibold cursor-pointer"
                       >
                         {L('ورود', 'Sign in')}
                       </button>
@@ -773,7 +773,7 @@ export function PortfolioView() {
                         <button
                           type="button"
                           onClick={() => openSheet('deposit')}
-                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-sm font-semibold cursor-pointer"
+                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-brand-600 to-brand-500 text-white text-sm font-semibold cursor-pointer"
                         >
                           <ArrowDownToLine className="w-4 h-4" />
                           {L('اولین واریز', 'Make a deposit')}
@@ -828,7 +828,7 @@ export function PortfolioView() {
                   {futuresRows.length > 0 && (
                     <>
                       <GroupHeader
-                        icon={<Layers className="w-[18px] h-[18px] text-emerald-400" />}
+                        icon={<Layers className="w-[18px] h-[18px] text-brand-400" />}
                         title={L('حساب فیوچرز', 'Futures account')}
                         total={sum(futuresRows)}
                       />
@@ -867,7 +867,7 @@ export function PortfolioView() {
                   <button
                     type="button"
                     onClick={() => setShowAllActivity((v) => !v)}
-                    className="text-xs font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                    className="text-xs font-semibold text-brand-300 hover:text-brand-200 cursor-pointer"
                   >
                     {showAllActivity ? L('کمتر', 'Less') : L('همه', 'See all')}
                   </button>

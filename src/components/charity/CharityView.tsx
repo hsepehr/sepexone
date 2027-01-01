@@ -86,9 +86,9 @@ function Summary({ funds }: { funds: Fund[] }) {
 
   return (
     <section className={card}>
-      <div className={`${inner} bg-[radial-gradient(circle_at_15%_0%,rgba(16,185,129,0.2),transparent_55%)]`}>
+      <div className={`${inner} bg-[radial-gradient(circle_at_15%_0%,rgba(0,136,255,0.2),transparent_55%)]`}>
         <div className="flex items-start gap-3">
-          <span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-emerald-400/15 text-emerald-300"><HandHeart className="h-6 w-6" /></span>
+          <span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-brand-400/15 text-brand-300"><HandHeart className="h-6 w-6" /></span>
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-bold text-white">{tr('خیریه', 'Charity')}</h1>
             <p className="mt-0.5 text-sm leading-6 text-slate-400">
@@ -107,7 +107,7 @@ function Summary({ funds }: { funds: Fund[] }) {
         </dl>
         {given && (
           funds.every((f) => f.matches) ? (
-            <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-emerald-300">
+            <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-brand-300">
               <BadgeCheck className="mt-0.5 h-4 w-4 flex-none" />
               {tr('حساب درست است: جمع کمک‌ها منهای پرداخت‌ها برابر با موجودی صندوق در دفتر حساب Sepex است.', 'The sums are right: donations minus payouts equal what the funds hold in the Sepex ledger.')}
             </p>
@@ -142,7 +142,7 @@ function FundCard({ fund: f, canGive, onGive }: { fund: Fund; canGive: boolean; 
     <article className={card}>
       <div className={`${inner} flex h-full flex-col`}>
         <div className="flex items-start gap-3">
-          <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-emerald-400/10 text-emerald-300"><Icon className="h-5 w-5" /></span>
+          <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-brand-400/10 text-brand-300"><Icon className="h-5 w-5" /></span>
           <div className="min-w-0">
             <h2 className="break-words text-lg font-bold leading-snug text-white"><bdi>{words(f.title)}</bdi></h2>
             <div className="flex flex-wrap gap-1.5 text-[11px]">
@@ -165,7 +165,7 @@ function FundCard({ fund: f, canGive, onGive }: { fund: Fund; canGive: boolean; 
                 <span>{tr('هدف', 'Goal')} <bdi className="font-mono-num">{usdText(f.goalUsd!)}</bdi></span>
               </div>
               <div role="progressbar" aria-valuenow={Math.round(share)} aria-valuemin={0} aria-valuemax={100} aria-label={tr('جمع شده', 'Raised')} className="h-2 overflow-hidden rounded-full bg-slate-800">
-                <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400" style={{ width: `${share}%` }} />
+                <div className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-400" style={{ width: `${share}%` }} />
               </div>
             </div>
           )}
@@ -195,7 +195,7 @@ function FundCard({ fund: f, canGive, onGive }: { fund: Fund; canGive: boolean; 
             {f.people > 0 && ` · ${tr('{0} نفر', '{0} people', f.people.toLocaleString('en-US'))}`}
           </p>
           {f.status === 'open' && (
-            <button type="button" disabled={!canGive} onClick={onGive} className="w-full cursor-pointer rounded-[20px] bg-gradient-to-r from-emerald-500 to-teal-500 py-3.5 font-semibold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500">
+            <button type="button" disabled={!canGive} onClick={onGive} className="w-full cursor-pointer rounded-[20px] bg-gradient-to-r from-brand-600 to-brand-500 py-3.5 font-semibold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500">
               {canGive ? tr('کمک می‌کنم', 'Donate') : tr('به‌زودی', 'Soon')}
             </button>
           )}

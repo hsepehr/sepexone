@@ -35,7 +35,7 @@ export interface LiquidityInfo {
 }
 
 const input =
-  'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500 placeholder:text-slate-500';
+  'w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white outline-none focus:border-brand-500 placeholder:text-slate-500';
 const num = (s: string) => Number(s).toLocaleString(undefined, { maximumFractionDigits: 6 });
 const when = (iso: string) => new Date(iso).toLocaleString(dateLocale('fa-IR', 'en-GB'), { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -152,7 +152,7 @@ export function LiquidityModal({ listingId, owner, onClose }: { listingId: strin
                       setMarket(x.market);
                     }}
                     className={`rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
-                      x.market === info.market ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      x.market === info.market ? 'bg-brand-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
                     {x.market}
@@ -173,7 +173,7 @@ export function LiquidityModal({ listingId, owner, onClose }: { listingId: strin
                           tr('جفت {0}/{1} اضافه شد.', '{0}/{1} added.', info.base, q),
                         )
                       }
-                      className="rounded-lg border border-dashed border-emerald-500/50 px-3 py-1.5 text-emerald-200 hover:bg-emerald-500/10 cursor-pointer"
+                      className="rounded-lg border border-dashed border-brand-500/50 px-3 py-1.5 text-brand-200 hover:bg-brand-500/10 cursor-pointer"
                     >
                       + {tr('افزودن جفت {0}/{1}', 'Add {0}/{1}', info.base, q)}
                     </button>
@@ -245,7 +245,7 @@ export function LiquidityModal({ listingId, owner, onClose }: { listingId: strin
             </div>
 
             {owner && info.ownerBalances && !info.routedVia && (
-              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 space-y-3">
+              <div className="rounded-xl border border-brand-500/20 bg-brand-500/5 p-4 space-y-3">
                 <div className="flex flex-wrap gap-2">
                   {(['in', 'out'] as const).map((d) => (
                     <button
@@ -253,7 +253,7 @@ export function LiquidityModal({ listingId, owner, onClose }: { listingId: strin
                       type="button"
                       onClick={() => setDirection(d)}
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                        direction === d ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'
+                        direction === d ? 'bg-brand-600 text-white' : 'bg-slate-800 text-slate-300'
                       }`}
                     >
                       {d === 'in' ? <ArrowDownToLine className="w-4 h-4" /> : <ArrowUpFromLine className="w-4 h-4" />}
@@ -292,7 +292,7 @@ export function LiquidityModal({ listingId, owner, onClose }: { listingId: strin
                   onClick={() =>
                     act('move', { market: info.market, direction, asset, amount, depositId: depositId || null }, tr('انجام شد.', 'Done.'))
                   }
-                  className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 py-2 text-xs font-semibold text-white cursor-pointer"
+                  className="w-full rounded-lg bg-brand-600 hover:bg-brand-500 disabled:opacity-50 py-2 text-xs font-semibold text-white cursor-pointer"
                 >
                   {busy ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : tr('تأیید', 'Confirm')}
                 </button>

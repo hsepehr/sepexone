@@ -410,7 +410,7 @@ function FundForm({ L, fund: f, run, onClose }: FormProps & { fund?: Fund }) {
         <Select value={v.kind} onChange={(e) => setV((o) => ({ ...o, kind: e.target.value as FundKind }))} disabled={fixed}>{kinds(L).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</Select>
       </Field>
       <label className="flex items-start gap-3 text-sm">
-        <input type="checkbox" checked={v.zakat} disabled={fixed} onChange={(e) => setV((o) => ({ ...o, zakat: e.target.checked }))} className="mt-0.5 h-5 w-5 accent-emerald-500 [color-scheme:dark]" />
+        <input type="checkbox" checked={v.zakat} disabled={fixed} onChange={(e) => setV((o) => ({ ...o, zakat: e.target.checked }))} className="mt-0.5 h-5 w-5 accent-brand-500 [color-scheme:dark]" />
         <span>{L('Zakat only', 'فقط زکات')}<span className="block text-xs leading-5 text-slate-500">{L('Zakat may only go to certain people, so keep it in a fund of its own.', 'زکات فقط به کسان معین می‌رسد، پس صندوق جدا داشته باشد.')}</span></span>
       </label>
       <Field label={L('Goal in USD (optional)', 'هدف به دالر (اختیاری)')}><Input dir="ltr" inputMode="decimal" value={v.goalUsd} onChange={(e) => setV((o) => ({ ...o, goalUsd: amountOnly(e.target.value) }))} /></Field>
@@ -534,7 +534,7 @@ function PickPictures({ L, max, onPicked }: { L: Lf; max: number; onPicked: (ima
   if (max <= 0) return null;
   return (
     <div>
-      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#2a3a5f] px-4 py-3 text-sm text-slate-300 focus-within:border-emerald-600 hover:text-white">
+      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#2a3a5f] px-4 py-3 text-sm text-slate-300 focus-within:border-brand-600 hover:text-white">
         <ImagePlus className="h-4 w-4" />
         {busy ? '…' : L('Add receipts and pictures (up to 12)', 'افزودن رسید و عکس (تا ۱۲)')}
         <input

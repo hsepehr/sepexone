@@ -102,7 +102,7 @@ export function ChartToolbar({
                 key={r}
                 type="button"
                 onClick={() => pick(r)}
-                className={`h-7 rounded ${r === resolution ? 'bg-emerald-600 text-white' : 'bg-[#242d40] text-slate-400'}`}
+                className={`h-7 rounded ${r === resolution ? 'bg-brand-600 text-white' : 'bg-[#242d40] text-slate-400'}`}
               >
                 {label}
               </button>

@@ -7,7 +7,7 @@ import { SelfieRecorder } from './SelfieRecorder';
 import { currentLanguage, dateLocale, regionName, tr, trPair } from '../../i18n';
 
 const input =
-  'w-full min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-base sm:text-sm text-white outline-none focus:border-emerald-500 placeholder:text-slate-500 [color-scheme:dark]';
+  'w-full min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-base sm:text-sm text-white outline-none focus:border-brand-500 placeholder:text-slate-500 [color-scheme:dark]';
 
 function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: React.ReactNode }) {
   return (
@@ -185,7 +185,7 @@ export function KycSheet({ kyc, onClose, onChange }: { kyc: KycView; onClose: ()
   if (resend) {
     const ready = resend.every((kind) => files.includes(kind));
     return (
-      <Sheet open onClose={onClose} title={L('ارسال دوباره', 'Send again')} icon={<IdCard className="h-5 w-5 text-emerald-400" />}>
+      <Sheet open onClose={onClose} title={L('ارسال دوباره', 'Send again')} icon={<IdCard className="h-5 w-5 text-brand-400" />}>
         <div className="space-y-4">
           {kyc.reviewNote && (
             <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-100">
@@ -196,7 +196,7 @@ export function KycSheet({ kyc, onClose, onChange }: { kyc: KycView; onClose: ()
           {photos.filter((p) => resend.includes(p.kind)).map(photoTile)}
           {resend.includes('selfie') && <SelfieRecorder L={L} code={kyc.selfieCode || ''} done={files.includes('selfie')} busy={uploading === 'selfie'} onVideo={(b) => upload('selfie', b)} />}
           {err && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs leading-5 text-rose-200">{err}</p>}
-          <button type="button" disabled={!ready || sending || Boolean(uploading)} onClick={() => void send('/api/kyc/resend', {})} className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer">
+          <button type="button" disabled={!ready || sending || Boolean(uploading)} onClick={() => void send('/api/kyc/resend', {})} className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-500 disabled:opacity-50 cursor-pointer">
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : L('ارسال برای بررسی', 'Send for review')}
           </button>
           <button type="button" disabled={sending || Boolean(uploading)} onClick={() => { setErr(''); setResend(null); }} className="min-h-10 w-full text-xs text-slate-400 hover:text-white cursor-pointer">
@@ -208,11 +208,11 @@ export function KycSheet({ kyc, onClose, onChange }: { kyc: KycView; onClose: ()
   }
 
   return (
-    <Sheet open onClose={onClose} title={titles[step]} subtitle={L('مرحله {0} از ۴', 'Step {0} of 4', (step + 1).toLocaleString(dateLocale('fa')))} icon={<IdCard className="h-5 w-5 text-emerald-400" />}>
+    <Sheet open onClose={onClose} title={titles[step]} subtitle={L('مرحله {0} از ۴', 'Step {0} of 4', (step + 1).toLocaleString(dateLocale('fa')))} icon={<IdCard className="h-5 w-5 text-brand-400" />}>
       <div className="space-y-4">
         <div className="flex gap-1.5" aria-hidden>
           {titles.map((t, i) => (
-            <span key={t} className={`h-1 flex-1 rounded-full ${i <= step ? 'bg-emerald-500' : 'bg-slate-800'}`} />
+            <span key={t} className={`h-1 flex-1 rounded-full ${i <= step ? 'bg-brand-500' : 'bg-slate-800'}`} />
           ))}
         </div>
 
@@ -232,7 +232,7 @@ export function KycSheet({ kyc, onClose, onChange }: { kyc: KycView; onClose: ()
                   role="radio"
                   aria-checked={form.idType === t.id}
                   onClick={() => setForm({ ...form, idType: t.id })}
-                  className={`min-h-11 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${form.idType === t.id ? 'border-emerald-500 bg-emerald-500/10 text-emerald-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`}
+                  className={`min-h-11 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${form.idType === t.id ? 'border-brand-500 bg-brand-500/10 text-brand-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'}`}
                 >
                   {trPair(t)}
                 </button>
@@ -313,7 +313,7 @@ export function KycSheet({ kyc, onClose, onChange }: { kyc: KycView; onClose: ()
               <ChevronLeft className="h-4 w-4 rtl:rotate-180" /> {L('قبلی', 'Back')}
             </button>
           )}
-          <button type="button" disabled={sending || Boolean(uploading)} onClick={() => void next()} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer">
+          <button type="button" disabled={sending || Boolean(uploading)} onClick={() => void next()} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-500 disabled:opacity-50 cursor-pointer">
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : step < 3 ? L('بعدی', 'Next') : L('ارسال برای بررسی', 'Send for review')}
           </button>
         </div>

@@ -796,7 +796,7 @@ export function SwapView() {
       <div
         aria-hidden
         className="pointer-events-none absolute left-1/2 top-0 -translate-x-1/2 w-[720px] h-[420px] rounded-full opacity-40 blur-3xl"
-        style={{ background: 'radial-gradient(closest-side, rgba(16,185,129,0.22), rgba(14,165,233,0.10), transparent)' }}
+        style={{ background: 'radial-gradient(closest-side, rgba(0,136,255,0.22), rgba(14,165,233,0.10), transparent)' }}
       />
       <div className="relative mx-auto w-full max-w-[460px]">
         {/* Header: network + tools */}
@@ -846,7 +846,7 @@ export function SwapView() {
                           setShowChains(false);
                         }}
                         className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm cursor-pointer ${
-                          c.id === evmChainId ? 'bg-emerald-500/10 text-white' : 'text-slate-300 hover:bg-white/[0.05]'
+                          c.id === evmChainId ? 'bg-brand-500/10 text-white' : 'text-slate-300 hover:bg-white/[0.05]'
                         }`}
                       >
                         <TokenIcon symbol={c.short} logoUrl={chainLogo(c.id)} size={22} />
@@ -878,7 +878,7 @@ export function SwapView() {
               className="p-2 rounded-full text-slate-400 hover:text-white hover:bg-white/[0.05] cursor-pointer"
               aria-label={tr('تازه‌سازی', 'Refresh')}
             >
-              <RefreshCw className={`w-[18px] h-[18px] ${quoteLoading ? 'animate-spin text-emerald-400' : ''}`} />
+              <RefreshCw className={`w-[18px] h-[18px] ${quoteLoading ? 'animate-spin text-brand-400' : ''}`} />
             </button>
             )}
             <div className="relative">
@@ -903,7 +903,7 @@ export function SwapView() {
                           type="button"
                           onClick={() => setSlippage(v)}
                           className={`py-1.5 rounded-lg text-sm font-mono-num cursor-pointer ${
-                            slippage === v ? 'bg-emerald-500 text-white' : 'bg-white/[0.05] text-slate-300 hover:bg-white/[0.08]'
+                            slippage === v ? 'bg-brand-500 text-white' : 'bg-white/[0.05] text-slate-300 hover:bg-white/[0.08]'
                           }`}
                         >
                           {v}%
@@ -943,7 +943,7 @@ export function SwapView() {
                       <button
                         type="button"
                         onClick={() => handleFill(1)}
-                        className="px-2 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 font-semibold cursor-pointer"
+                        className="px-2 py-0.5 rounded-md bg-brand-500/15 hover:bg-brand-500/25 text-brand-300 font-semibold cursor-pointer"
                       >
                         MAX
                       </button>
@@ -980,7 +980,7 @@ export function SwapView() {
             <button
               type="button"
               onClick={handleFlip}
-              className="absolute -top-5 w-11 h-11 flex items-center justify-center rounded-2xl bg-[#111a2e] border-4 border-[#0d1424] text-slate-300 hover:text-emerald-400 hover:rotate-180 transition-all duration-300 cursor-pointer"
+              className="absolute -top-5 w-11 h-11 flex items-center justify-center rounded-2xl bg-[#111a2e] border-4 border-[#0d1424] text-slate-300 hover:text-brand-400 hover:rotate-180 transition-all duration-300 cursor-pointer"
               aria-label={tr('جابه‌جا کردن', 'Swap sides')}
             >
               <ArrowDownUp className="w-[18px] h-[18px]" />
@@ -1065,7 +1065,7 @@ export function SwapView() {
                   )}
                   <Row label={tx.route} value={`${offerAsset?.symbol} → ${askAsset?.symbol}`} />
                   {chain === 'EVM' && quote.engine === '0x' && offerAsset && !sameAddress(offerAsset.address, EVM_NATIVE) && (
-                    <p className="pt-1 text-xs text-emerald-300/90">⛽ {tx.gaslessNote}</p>
+                    <p className="pt-1 text-xs text-brand-300/90">⛽ {tx.gaslessNote}</p>
                   )}
                 </div>
               )}
@@ -1085,7 +1085,7 @@ export function SwapView() {
             className={`mt-2 w-full py-4 rounded-[22px] text-base font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
               ctaDisabled
                 ? 'bg-white/[0.05] text-slate-500'
-                : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white hover:brightness-110 shadow-lg shadow-emerald-500/20'
+                : 'bg-gradient-to-r from-brand-600 to-brand-500 text-white hover:brightness-110 shadow-lg shadow-brand-500/20'
             }`}
           >
             {executing ? (

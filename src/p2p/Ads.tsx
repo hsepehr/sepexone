@@ -351,7 +351,7 @@ function AdForm({ me, ad, onClose, onSaved }: { me: Me; ad: MyAd | null; onClose
         <div className="relative">
           <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
           {side === 'sell' && maxSell !== null && (
-            <button type="button" onClick={() => setAmount(formatUnits(maxSell, decimals).replace(/,/g, ''))} className="absolute end-2 top-1/2 -translate-y-1/2 rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-300">
+            <button type="button" onClick={() => setAmount(formatUnits(maxSell, decimals).replace(/,/g, ''))} className="absolute end-2 top-1/2 -translate-y-1/2 rounded-md bg-brand-500/15 px-2 py-0.5 text-xs font-bold text-brand-300">
               {L('Max', 'حداکثر')}
             </button>
           )}
