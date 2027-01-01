@@ -7,7 +7,7 @@ import { useMediaQuery } from '@orderly.network/hooks';
 import type { NetworkId, RouteOption } from '@orderly.network/types';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { CHART_BG, hookSdkCharts, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
-import { onFuturesMarketPicked, readFuturesMarket, saveFuturesMarket } from '../../lib/futuresMarket';
+import { onFuturesMarketPicked, readFuturesMarket, saveFuturesMarket, setFuturesPath, useFuturesPath } from '../../lib/futuresMarket';
 import { ORDERLY_BROKER_ID } from '../../lib/orderlyPoints';
 import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
@@ -162,20 +162,22 @@ export default function OrderlyFutures() {
     saveFuturesMarket(next.symbol);
   }, []);
 
-  const [path, setPath] = useState<string>(PATHS.trade);
+  const path = useFuturesPath();
   // The SDK asks for pages by the addresses its own sites use; here they are views inside Futures.
   const navigate = useCallback(
     (href: string) => {
       const next = parseFuturesPath(href);
       if (!next) return;
       if (next.symbol) onSymbolChange({ symbol: next.symbol });
-      setPath(next.path);
-      window.scrollTo({ top: 0 });
+      setFuturesPath(next.path);
     },
     [onSymbolChange],
   );
   // a market picked in the site's Trade menu
   useEffect(() => onFuturesMarketPicked((next) => navigate(`${PATHS.trade}/${next}`)), [navigate]);
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [path]);
   const onRouteChange = useCallback((option: RouteOption) => navigate(option.href), [navigate]);
 
   const openWalletModal = useCallback(() => setAuthModalOpen(true), [setAuthModalOpen]);

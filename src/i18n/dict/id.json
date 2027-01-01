@@ -264,8 +264,6 @@
  "Instant token swap": "Tukar token seketika",
  "Order book trading": "Trading dengan buku order",
  "Perpetual contracts": "Kontrak perpetual",
- "Predict": "Prediksi",
- "Prediction markets": "Pasar prediksi",
  "Earn": "Hasil",
  "Pool": "Pool",
  "Provide liquidity, earn fees": "Sediakan likuiditas, dapatkan biaya",
@@ -1401,5 +1399,7 @@
  "Community": "Komunitas",
  "TradFi": "TradFi",
  "The world’s big companies": "Perusahaan besar dunia",
- "Gold, oil and indices": "Emas, minyak, dan indeks"
+ "Gold, oil and indices": "Emas, minyak, dan indeks",
+ "Prices of all futures markets": "Harga semua pasar futures",
+ "Futures commission for invites": "Komisi futures dari undangan"
 }

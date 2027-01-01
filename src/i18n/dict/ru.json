@@ -264,8 +264,6 @@
  "Instant token swap": "Мгновенный обмен токенов",
  "Order book trading": "Торговля через стакан",
  "Perpetual contracts": "Бессрочные контракты",
- "Predict": "Прогнозы",
- "Prediction markets": "Рынки прогнозов",
  "Earn": "Доход",
  "Pool": "Пул",
  "Provide liquidity, earn fees": "Дайте ликвидность, получайте комиссии",
@@ -1401,5 +1399,7 @@
  "Community": "Сообщество",
  "TradFi": "TradFi",
  "The world’s big companies": "Крупнейшие компании мира",
- "Gold, oil and indices": "Золото, нефть и индексы"
+ "Gold, oil and indices": "Золото, нефть и индексы",
+ "Prices of all futures markets": "Цены всех рынков фьючерсов",
+ "Futures commission for invites": "Комиссия с фьючерсов за приглашения"
 }

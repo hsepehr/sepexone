@@ -264,8 +264,6 @@
  "Instant token swap": "ٹوکن کا فوری تبادلہ",
  "Order book trading": "آرڈر بک پر ٹریڈنگ",
  "Perpetual contracts": "دائمی کنٹریکٹس",
- "Predict": "پیش گوئی",
- "Prediction markets": "پیش گوئی کی مارکیٹس",
  "Earn": "کمائیں",
  "Pool": "پول",
  "Provide liquidity, earn fees": "لیکویڈیٹی دیں، فیس کمائیں",
@@ -1401,5 +1399,7 @@
  "Community": "کمیونٹی",
  "TradFi": "ٹریڈفائی",
  "The world’s big companies": "دنیا کی بڑی کمپنیاں",
- "Gold, oil and indices": "سونا، تیل اور انڈیکس"
+ "Gold, oil and indices": "سونا، تیل اور انڈیکس",
+ "Prices of all futures markets": "تمام فیوچرز مارکیٹس کی قیمتیں",
+ "Futures commission for invites": "دعوت پر فیوچرز کمیشن"
 }

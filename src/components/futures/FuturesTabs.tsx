@@ -1,13 +1,12 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BarChart3, Briefcase, CandlestickChart, Gift, Menu, UserRound, X } from 'lucide-react';
+import { BarChart3, Briefcase, CandlestickChart, Menu, UserRound, X } from 'lucide-react';
 import { useAccount, useMediaQuery } from '@orderly.network/hooks';
 import { AccountStatusEnum } from '@orderly.network/types';
-import { useScreen } from '@orderly.network/ui';
 import { SubAccountWidget } from '@orderly.network/ui-scaffold';
 import { useDismiss } from '../../hooks/useDismiss';
-import { textDir, tr } from '../../i18n';
-import { HEADER_MENU_SLOT_ID } from '../TopBar';
+import { tr } from '../../i18n';
+import { HEADER_ACCOUNT_SLOT_ID, HEADER_MENU_SLOT_ID } from '../TopBar';
 import { PATHS, tabOf, type FuturesTab } from './futuresPaths';
 import { useHeaderSlot } from './useHeaderSlot';
 
@@ -25,51 +24,39 @@ interface NavProps {
   onNavigate: (path: string) => void;
 }
 
-/** Trade / Portfolio / Markets (and Rewards on desktop) and the account switch: a row of tabs, or a menu in the site header on phones. */
+/**
+ * The parts of the site header that need the futures SDK. On phones and tablets: a menu button with Trade, Portfolio, Markets and the
+ * accounts. On wider screens those pages are in the site's own menu, and only the account switch is added beside the bell.
+ */
 export function FuturesTabs({ path, onNavigate }: { path: string; onNavigate: (path: string) => void }) {
   const { state } = useAccount();
-  const { isMobile } = useScreen();
-  const isPhone = useMediaQuery('(max-width: 767.98px)');
+  const inMenu = useMediaQuery('(max-width: 1023.98px)');
+  const accounts = state.status >= AccountStatusEnum.EnableTrading;
+  if (!inMenu) return accounts ? <AccountSwitch /> : null;
   const tabs: Tab[] = [
     { id: 'trade', label: tr('معامله', 'Trade'), icon: CandlestickChart },
     { id: 'portfolio', label: tr('پورتفولیو', 'Portfolio'), icon: Briefcase },
     { id: 'markets', label: tr('مارکت', 'Markets'), icon: BarChart3 },
-    ...(isMobile ? [] : [{ id: 'affiliate' as const, label: tr('ریوارد', 'Rewards'), icon: Gift }]),
   ];
-  const nav: NavProps = { tabs, active: tabOf(path, isMobile), accounts: state.status >= AccountStatusEnum.EnableTrading, onNavigate };
-  return isPhone ? <PhoneMenu {...nav} /> : <TabRow {...nav} />;
+  return <PagesMenu tabs={tabs} active={tabOf(path, true)} accounts={accounts} onNavigate={onNavigate} />;
 }
 
-function TabRow({ tabs, active, accounts, onNavigate }: NavProps) {
+function AccountSwitch() {
+  const slot = useHeaderSlot(HEADER_ACCOUNT_SLOT_ID, true);
   return (
-    <div dir={textDir()} className="flex items-center gap-2 px-3 py-2 lg:px-4">
-      <nav aria-label={tr('بخش‌های فیوچرز', 'Futures pages')} className="flex flex-1 gap-1 lg:flex-none">
-        {tabs.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={active === id ? 'page' : undefined}
-            onClick={() => onNavigate(PATHS[id])}
-            className={`h-10 flex-1 cursor-pointer rounded-xl px-2 text-sm font-semibold transition-colors lg:flex-none lg:px-5 ${
-              active === id ? 'bg-brand-500/15 text-brand-300' : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-      {accounts && (
-        <div className="sepex-sub-account shrink-0 lg:ms-auto" title={tr('حساب‌ها', 'Accounts')}>
-          <SubAccountWidget />
-        </div>
-      )}
-    </div>
+    slot &&
+    createPortal(
+      <div className="sepex-sub-account" title={tr('حساب‌ها', 'Accounts')}>
+        <SubAccountWidget />
+      </div>,
+      slot,
+    )
   );
 }
 
 const ROW = 'flex min-h-[44px] w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-start text-sm font-semibold transition-colors';
 
-function PhoneMenu({ tabs, active, accounts, onNavigate }: NavProps) {
+function PagesMenu({ tabs, active, accounts, onNavigate }: NavProps) {
   const slot = useHeaderSlot(HEADER_MENU_SLOT_ID, true);
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);

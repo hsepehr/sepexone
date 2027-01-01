@@ -20,6 +20,8 @@ import { SecondFactorDialog } from './components/security/SecondFactor';
 import { KycNotice } from './components/kyc/KycNotice';
 import { ReceivedTransfersNotice } from './components/ReceivedTransfersNotice';
 import { TelegramBrowserNotice } from './components/TelegramBrowserNotice';
+import { PATHS } from './components/futures/futuresPaths';
+import { setFuturesPath } from './lib/futuresMarket';
 import { captureFuturesReferral } from './lib/futuresReferral';
 import { captureGiftCode } from './lib/gifts';
 import { isTelegramMiniApp } from './lib/telegram';
@@ -64,6 +66,7 @@ function ExchangeShell() {
   const pickedRef = useRef(Boolean(LINKED_SECTION));
   const setActiveSection = (s: NavSection) => {
     pickedRef.current = true;
+    if (s !== 'futures') setFuturesPath(PATHS.trade); // Futures opens on its trading page again
     setActive(s);
   };
 

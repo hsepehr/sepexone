@@ -264,8 +264,6 @@
  "Instant token swap": "د ټوکنونو سمدستي تبادله",
  "Order book trading": "د امرونو په کتاب معامله",
  "Perpetual contracts": "تلپاتې قراردادونه",
- "Predict": "وړاندوینه",
- "Prediction markets": "د وړاندوینې بازارونه",
  "Earn": "ګټه",
  "Pool": "پول",
  "Provide liquidity, earn fees": "نقدینګي ورکړئ، فیس وګټئ",
@@ -1796,5 +1794,7 @@
  "Community": "ټولنه",
  "TradFi": "ټرېډفای",
  "The world’s big companies": "د نړۍ لوی شرکتونه",
- "Gold, oil and indices": "سره زر، تېل او شاخصونه"
+ "Gold, oil and indices": "سره زر، تېل او شاخصونه",
+ "Prices of all futures markets": "د ټولو فیوچرز مارکېټونو بیې",
+ "Futures commission for invites": "د بلنې لپاره د فیوچرز کمېشن"
 }

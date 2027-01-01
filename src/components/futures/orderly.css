@@ -103,11 +103,15 @@
   height: auto;
   padding: 20px 0 24px;
 }
-/* same touch size as the tabs beside it */
-.sepex-sub-account > .oui-rounded-md {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+/* the SDK's trigger is a bare icon: the same look as the bell beside it */
+.sepex-sub-account svg.oui-cursor-pointer {
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #cbd5e1;
 }
 /* the SDK gives these no side space on phones */
 .sepex-referral #oui-affiliate-dashboard-page {
