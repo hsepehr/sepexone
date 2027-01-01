@@ -1386,5 +1386,11 @@
  "Another address": "Другой адрес",
  "This wallet of yours is connected but not verified by signature, so every withdrawal to it waits 24 hours. Verify it once (free); 24 hours after that, withdrawals to it no longer have this wait.": "Этот ваш кошелёк подключён, но не подтверждён подписью, поэтому каждый вывод на него ждёт 24 часа. Подтвердите его один раз (бесплатно); через 24 часа после этого выводы на него больше не будут ждать.",
  "Verify wallet": "Подтвердить кошелёк",
- "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "Сумма должна быть больше комиссии сети ({0}), иначе в ваш кошелёк ничего не поступит."
+ "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "Сумма должна быть больше комиссии сети ({0}), иначе в ваш кошелёк ничего не поступит.",
+ "Stocks": "Акции",
+ "Metals": "Металлы",
+ "Indices": "Индексы",
+ "Commodities": "Сырьё",
+ "ETFs": "ETF",
+ "Forex": "Форекс"
 }

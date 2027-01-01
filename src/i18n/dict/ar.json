@@ -1386,5 +1386,11 @@
  "Another address": "عنوان آخر",
  "This wallet of yours is connected but not verified by signature, so every withdrawal to it waits 24 hours. Verify it once (free); 24 hours after that, withdrawals to it no longer have this wait.": "محفظتك هذه متصلة لكنها غير موثّقة بالتوقيع، لذلك ينتظر كل سحب إليها 24 ساعة. وثّقها مرة واحدة (مجانًا)؛ وبعد 24 ساعة من ذلك لن تنتظر السحوبات إليها هذه المدة.",
  "Verify wallet": "توثيق المحفظة",
- "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "يجب أن يكون المبلغ أكبر من رسوم الشبكة ({0})؛ وإلا فلن يصل شيء إلى محفظتك."
+ "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "يجب أن يكون المبلغ أكبر من رسوم الشبكة ({0})؛ وإلا فلن يصل شيء إلى محفظتك.",
+ "Stocks": "الأسهم",
+ "Metals": "المعادن",
+ "Indices": "المؤشرات",
+ "Commodities": "السلع",
+ "ETFs": "صناديق ETF",
+ "Forex": "الفوركس"
 }

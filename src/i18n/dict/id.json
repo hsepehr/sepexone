@@ -1386,5 +1386,11 @@
  "Another address": "Alamat lain",
  "This wallet of yours is connected but not verified by signature, so every withdrawal to it waits 24 hours. Verify it once (free); 24 hours after that, withdrawals to it no longer have this wait.": "Dompet Anda ini terhubung tetapi belum diverifikasi dengan tanda tangan, jadi setiap penarikan ke sana menunggu 24 jam. Verifikasi sekali (gratis); 24 jam setelah itu, penarikan ke sana tidak lagi menunggu seperti ini.",
  "Verify wallet": "Verifikasi dompet",
- "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "Jumlah harus lebih besar dari biaya jaringan ({0}); jika tidak, tidak ada yang sampai ke dompet Anda."
+ "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "Jumlah harus lebih besar dari biaya jaringan ({0}); jika tidak, tidak ada yang sampai ke dompet Anda.",
+ "Stocks": "Saham",
+ "Metals": "Logam",
+ "Indices": "Indeks",
+ "Commodities": "Komoditas",
+ "ETFs": "ETF",
+ "Forex": "Forex"
 }

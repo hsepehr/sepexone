@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { defaultNS, i18n as sdkI18n, LocaleProvider, type LocaleCode } from '@orderly.network/i18n';
 import { OrderlyAppProvider } from '@orderly.network/react-app';
@@ -15,6 +15,7 @@ import { dayStatsPlugin } from './FuturesDayStats';
 import { FuturesLoading } from './FuturesLoading';
 import { FuturesTabs } from './FuturesTabs';
 import { parseFuturesPath, PATHS } from './futuresPaths';
+import { marketTabs } from './marketTabs';
 import { useHeaderSlot } from './useHeaderSlot';
 import { WagmiWalletConnector } from './WagmiWalletConnector';
 import { textDir, tr, type Language } from '../../i18n';
@@ -149,8 +150,8 @@ hookSdkCharts();
 
 const CHAIN_FILTER = { mainnet: MAINNET_CHAINS };
 const APP_ICONS = { main: { img: '/sepex-icon.svg' }, secondary: { img: '/sepex-icon.svg' } };
-/** No announcements from the provider. */
-const WIDGET_CONFIGS = { announcement: { excludeOfficial: true } };
+/** No announcements from the provider; market lists with our TradFi groups. */
+const widgetConfigs = () => ({ announcement: { excludeOfficial: true }, marketTabs: (...args: Parameters<typeof marketTabs>) => marketTabs(...args) });
 /** Prediction markets are still "coming soon" in the site menu. */
 const FEATURES = { prediction: false };
 const PLUGINS = [dayStatsPlugin, chartTypePlugin];
@@ -162,6 +163,8 @@ export default function OrderlyFutures() {
   const { language, setAuthModalOpen } = useAuthBridge();
   const locale = (SDK_LOCALES[language] ? language : 'en') as LocaleCode;
   const resource = useLocaleResource(locale);
+  // a new object per language, so the SDK asks for the tab names again (Pashto and Urdu are both English to it)
+  const widgets = useMemo(widgetConfigs, [language]);
   const [symbol, setSymbol] = useState(readSymbol);
 
   const onSymbolChange = useCallback((next: { symbol: string }) => {
@@ -212,7 +215,7 @@ export default function OrderlyFutures() {
             networkId={NETWORK_ID}
             chainFilter={CHAIN_FILTER}
             appIcons={APP_ICONS}
-            widgetConfigs={WIDGET_CONFIGS}
+            widgetConfigs={widgets}
             features={FEATURES}
             plugins={PLUGINS}
             onRouteChange={onRouteChange}

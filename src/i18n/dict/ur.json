@@ -1386,5 +1386,11 @@
  "Another address": "دوسرا پتہ",
  "This wallet of yours is connected but not verified by signature, so every withdrawal to it waits 24 hours. Verify it once (free); 24 hours after that, withdrawals to it no longer have this wait.": "آپ کا یہ والیٹ منسلک ہے مگر دستخط سے تصدیق شدہ نہیں، اس لیے اس پر ہر رقم نکلوائی 24 گھنٹے انتظار کرتی ہے۔ ایک بار تصدیق کریں (مفت)؛ اس کے 24 گھنٹے بعد اس پر رقم نکلوانے میں یہ انتظار نہیں رہے گا۔",
  "Verify wallet": "والیٹ کی تصدیق کریں",
- "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "رقم نیٹ ورک فیس ({0}) سے زیادہ ہونی چاہیے؛ ورنہ آپ کے والیٹ میں کچھ نہیں پہنچے گا۔"
+ "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "رقم نیٹ ورک فیس ({0}) سے زیادہ ہونی چاہیے؛ ورنہ آپ کے والیٹ میں کچھ نہیں پہنچے گا۔",
+ "Stocks": "اسٹاکس",
+ "Metals": "دھاتیں",
+ "Indices": "انڈیکس",
+ "Commodities": "اجناس",
+ "ETFs": "ETF فنڈز",
+ "Forex": "فاریکس"
 }

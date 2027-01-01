@@ -1386,5 +1386,11 @@
  "Another address": "Başka adres",
  "This wallet of yours is connected but not verified by signature, so every withdrawal to it waits 24 hours. Verify it once (free); 24 hours after that, withdrawals to it no longer have this wait.": "Bu cüzdanınız bağlı ama imzayla doğrulanmamış; bu yüzden ona yapılan her çekim 24 saat bekler. Bir kez doğrulayın (ücretsiz); bundan 24 saat sonra ona yapılan çekimlerde bu bekleme olmaz.",
  "Verify wallet": "Cüzdanı doğrula",
- "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "Tutar ağ ücretinden ({0}) fazla olmalı; yoksa cüzdanınıza hiçbir şey ulaşmaz."
+ "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "Tutar ağ ücretinden ({0}) fazla olmalı; yoksa cüzdanınıza hiçbir şey ulaşmaz.",
+ "Stocks": "Hisseler",
+ "Metals": "Metaller",
+ "Indices": "Endeksler",
+ "Commodities": "Emtialar",
+ "ETFs": "ETF’ler",
+ "Forex": "Forex"
 }
