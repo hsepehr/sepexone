@@ -264,8 +264,6 @@
  "Instant token swap": "Cambio instantáneo de tokens",
  "Order book trading": "Trading con libro de órdenes",
  "Perpetual contracts": "Contratos perpetuos",
- "Predict": "Predecir",
- "Prediction markets": "Mercados de predicción",
  "Earn": "Ganar",
  "Pool": "Pool",
  "Provide liquidity, earn fees": "Aporta liquidez y gana comisiones",
@@ -1401,5 +1399,7 @@
  "Community": "Comunidad",
  "TradFi": "TradFi",
  "The world’s big companies": "Las grandes empresas del mundo",
- "Gold, oil and indices": "Oro, petróleo e índices"
+ "Gold, oil and indices": "Oro, petróleo e índices",
+ "Prices of all futures markets": "Precios de todos los mercados de futuros",
+ "Futures commission for invites": "Comisión de futuros por invitar"
 }

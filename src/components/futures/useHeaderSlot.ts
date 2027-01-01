@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-/** One of the site header's slots for page controls (see TopBar), while it is shown (phones). */
+/** One of the site header's slots for page controls (see TopBar), while it is shown. */
 export function useHeaderSlot(id: string, active: boolean) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {

@@ -264,8 +264,6 @@
  "Instant token swap": "Anında token takası",
  "Order book trading": "Emir defteriyle alım satım",
  "Perpetual contracts": "Sürekli kontratlar",
- "Predict": "Tahmin",
- "Prediction markets": "Tahmin piyasaları",
  "Earn": "Kazan",
  "Pool": "Havuz",
  "Provide liquidity, earn fees": "Likidite sağla, komisyon kazan",
@@ -1401,5 +1399,7 @@
  "Community": "Topluluk",
  "TradFi": "TradFi",
  "The world’s big companies": "Dünyanın büyük şirketleri",
- "Gold, oil and indices": "Altın, petrol ve endeksler"
+ "Gold, oil and indices": "Altın, petrol ve endeksler",
+ "Prices of all futures markets": "Tüm vadeli piyasaların fiyatları",
+ "Futures commission for invites": "Davet için vadeli komisyonu"
 }
