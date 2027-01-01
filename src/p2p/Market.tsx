@@ -228,6 +228,74 @@ export function Market({ me, signedIn, onOpenOrder, onNeedSetup }: MarketProps) 
   );
 }
 
+/** One ad by its link (shared in Telegram): what it offers and the way to trade with it. */
+export function AdPage({ id, user, gate, onOpenOrder }: { id: string; user: string | null; gate: React.ReactNode; onOpenOrder: (id: string) => void }) {
+  const { L } = useL();
+  const [ad, setAd] = useState<MarketAd | null | undefined>();
+  const [error, setError] = useState('');
+  const [trade, setTrade] = useState(false);
+  useEffect(() => {
+    const load = () =>
+      api<{ ad: MarketAd | null }>(`/api/p2p/ads/${encodeURIComponent(id)}`)
+        .then((r) => (setAd(r.ad), setError('')))
+        .catch((e) => setError((e as Error).message));
+    void load();
+    return startAutoRefresh(load, 30_000);
+  }, [id, user]); // signing in tells whether the ad is one's own
+  const all = (
+    <a href="#/market" className="mt-4 block text-center text-sm text-brand-300 hover:underline">
+      {L('See all ads', 'دیدن همه آگهی‌ها')}
+    </a>
+  );
+  if (ad === undefined) return error ? <Notice tone="red">{error}</Notice> : <Empty>{L('Loading…', 'در حال بارگذاری…')}</Empty>;
+  if (!ad)
+    return (
+      <div className="mx-auto max-w-md">
+        <Notice>{L('This ad is not open any more.', 'این آگهی دیگر باز نیست.')}</Notice>
+        {all}
+      </div>
+    );
+  const side = ad.side === 'sell' ? 'buy' : 'sell';
+  return (
+    <div className="mx-auto max-w-md">
+      <Card className="p-4">
+        <Advertiser ad={ad} />
+        <div className="mt-4">
+          <Num className="text-2xl font-bold">{fmtPrice(ad.price)}</Num> <span className="text-sm text-slate-400">{ad.fiat}</span>
+        </div>
+        <div className="mt-2 text-sm leading-7">
+          <div>
+            <span className="text-slate-400">{L('Available', 'موجودی')}</span> <Num>{fmtAsset(ad.available, ad.decimals, 2)} {ad.asset}</Num>
+          </div>
+          <div>
+            <span className="text-slate-400">{L('Limit', 'محدوده')}</span>{' '}
+            <Num>
+              {fmtFiat(ad.minFiat, ad.fiat)} – {fmtFiat(ad.maxFiat, ad.fiat)} {ad.fiat}
+            </Num>
+          </div>
+        </div>
+        <div className="mt-2">
+          <MethodTags methods={ad.methods} />
+        </div>
+        <div className="mt-4">
+          {ad.mine ? (
+            <Badge>{L('Your ad', 'آگهی شما')}</Badge>
+          ) : (
+            !gate && (
+              <Btn kind={side === 'buy' ? 'buy' : 'danger'} className="w-full py-3" onClick={() => setTrade(true)}>
+                {side === 'buy' ? L('Buy {0}', 'خرید {0}', ad.asset) : L('Sell {0}', 'فروش {0}', ad.asset)}
+              </Btn>
+            )
+          )}
+        </div>
+      </Card>
+      {!ad.mine && gate && <div className="mt-4">{gate}</div>}
+      {all}
+      {trade && <TradeDialog ad={ad} side={side} onClose={() => setTrade(false)} onDone={onOpenOrder} />}
+    </div>
+  );
+}
+
 function Advertiser({ ad, compact }: { ad: MarketAd; compact?: boolean }) {
   const { L } = useL();
   const a = ad.advertiser;

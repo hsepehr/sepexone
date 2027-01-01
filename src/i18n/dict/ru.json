@@ -1456,5 +1456,7 @@
  "Max {0}": "Макс. {0}",
  "Qty ({0})": "Кол-во ({0})",
  "Move": "Переместить",
- "The order was not placed": "Ордер не размещён"
+ "The order was not placed": "Ордер не размещён",
+ "See all ads": "Все объявления",
+ "This ad is not open any more.": "Это объявление больше не активно."
 }

@@ -59,4 +59,4 @@ export function withUserLinks(text: string, start = ''): { text: string; entitie
 }
 
 /** The same two links as one row of buttons; Telegram takes only https ones. Empty when nothing is set. */
-export const userLinkButtons = () => userLinks('').filter((l) => l.url.startsWith('https://'));
+export const userLinkButtons = (start = '') => userLinks(start).filter((l) => l.url.startsWith('https://'));

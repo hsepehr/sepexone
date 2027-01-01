@@ -1456,5 +1456,7 @@
  "Max {0}": "Máx. {0}",
  "Qty ({0})": "Cant. ({0})",
  "Move": "Mover",
- "The order was not placed": "La orden no se envió"
+ "The order was not placed": "La orden no se envió",
+ "See all ads": "Ver todos los anuncios",
+ "This ad is not open any more.": "Este anuncio ya no está abierto."
 }

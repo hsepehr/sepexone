@@ -4,7 +4,7 @@ import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { ArrowLeftRight, ClipboardList, Megaphone, UserRound } from 'lucide-react';
 import { auth } from '../firebase';
 import { api, useLang, useUser, type Me } from './lib';
-import { AdvertiserPage, Market } from './Market';
+import { AdPage, AdvertiserPage, Market } from './Market';
 import { OrderPage, OrdersList } from './OrderView';
 import { MyAds } from './Ads';
 import { CountryClosed, ProfilePage, SetupProfile } from './Profile';
@@ -15,11 +15,12 @@ import { LanguageMenu } from '../components/LanguageMenu';
 import { SecondFactorDialog } from '../components/security/SecondFactor';
 import { type Language } from '../i18n';
 
-type Route = { page: 'market' } | { page: 'orders' } | { page: 'order'; id: string } | { page: 'ads' } | { page: 'profile' } | { page: 'advertiser'; nick: string };
+type Route = { page: 'market' } | { page: 'orders' } | { page: 'order'; id: string } | { page: 'ad'; id: string } | { page: 'ads' } | { page: 'profile' } | { page: 'advertiser'; nick: string };
 
 function parse(hash: string): Route {
   const [, a, b] = hash.replace(/^#/, '').split('/');
   if (a === 'order' && b) return { page: 'order', id: b };
+  if (a === 'ad' && b) return { page: 'ad', id: b };
   if (a === 'advertiser' && b) return { page: 'advertiser', nick: decodeURIComponent(b) };
   if (a === 'orders' || a === 'ads' || a === 'profile') return { page: a };
   return { page: 'market' };
@@ -98,7 +99,7 @@ function Shell({ lang, setLang }: { lang: Language; setLang: (l: Language) => vo
     { id: 'ads', label: L('My ads', 'آگهی‌های من'), icon: Megaphone, need: true },
     { id: 'profile', label: L('Profile', 'پروفایل'), icon: UserRound, need: true },
   ];
-  const active = route.page === 'order' ? 'orders' : route.page === 'advertiser' ? 'market' : route.page;
+  const active = route.page === 'order' ? 'orders' : route.page === 'advertiser' || route.page === 'ad' ? 'market' : route.page;
 
   /** What a signed-in user must do before trading, or null when ready. */
   const blocker = (() => {
@@ -166,6 +167,7 @@ function Shell({ lang, setLang }: { lang: Language; setLang: (l: Language) => vo
 
   let page: React.ReactNode;
   if (route.page === 'market') page = <Market me={me} signedIn={Boolean(user)} onOpenOrder={(id) => go(`order/${id}`)} onNeedSetup={() => go('profile')} />;
+  else if (route.page === 'ad') page = <AdPage key={route.id} id={route.id} user={user?.uid ?? null} gate={gate} onOpenOrder={(id) => go(`order/${id}`)} />;
   else if (route.page === 'advertiser') page = <AdvertiserPage nickname={route.nick} />;
   else if (blocker) page = gate;
   else if (route.page === 'orders') page = <OrdersList onOpen={(id) => go(`order/${id}`)} unread={alerts?.byOrder || {}} />;

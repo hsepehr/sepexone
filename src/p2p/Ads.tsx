@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Lock, Plus } from 'lucide-react';
+import { Lock, Plus, Send } from 'lucide-react';
 import { api, country, fiatDec, fmtAsset, fmtFiat, fmtPrice, formatUnits, parseUnits, type Me, type MethodTag } from './lib';
 import { Badge, Btn, Card, Empty, ErrorText, Field, Input, MethodTags, Modal, Notice, Num, Seg, Select, TextArea, cx, useL } from './ui';
 import type { MyMethod } from './Profile';
+import { shareAd } from '../lib/telegram';
 
 interface MyAd {
   id: string;
+  /** what opens this ad for other people */
+  link: string;
   side: 'buy' | 'sell';
   asset: string;
   fiat: string;
@@ -149,6 +152,12 @@ export function MyAds({ me, onChanged }: { me: Me; onChanged: () => void }) {
                 >
                   ● {ad.status === 'online' ? L('Online', 'فعال') : L('Offline', 'غیرفعال')}
                 </button>
+                {ad.status === 'online' && ad.maxFiat !== '0' && (
+                  <Btn kind="ghost" className="py-1.5" onClick={() => shareAd(ad.id, ad.link, `${ad.side === 'sell' ? 'Selling' : 'Buying'} ${ad.asset} · ${fmtPrice(ad.price)} ${ad.fiat} · Sepex P2P`)}>
+                    <Send className="-mt-0.5 me-1 inline h-3.5 w-3.5" />
+                    {L('Share', 'اشتراک‌گذاری')}
+                  </Btn>
+                )}
                 <Btn kind="ghost" className="py-1.5" onClick={() => setEdit(ad)}>
                   {L('Edit', 'ویرایش')}
                 </Btn>

@@ -57,6 +57,9 @@ export function isFromTelegram(header: unknown): boolean {
   return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expected));
 }
 
+/** inline_query: someone writes @bot in a chat (./inline.ts). It arrives only while inline mode is on in BotFather. */
+const UPDATES = ['message', 'callback_query', 'inline_query'];
+
 const WEBHOOK_PATH = '/api/telegram/webhook';
 const webhookUrl = () => {
   const base = siteUrl();
@@ -91,10 +94,13 @@ export async function botStatus(fresh = false, tg: Tg = telegram): Promise<BotSt
   if (!fresh && cached && Date.now() - cached.at < 10 * 60_000) return cached.value;
   const [me, hook] = await Promise.all([
     tg.call<{ username?: string }>('getMe'),
-    tg.call<{ url?: string; last_error_message?: string; last_error_date?: number }>('getWebhookInfo'),
+    tg.call<{ url?: string; last_error_message?: string; last_error_date?: number; allowed_updates?: string[] }>('getWebhookInfo'),
   ]);
   const url = hook.url || '';
   const connected = isOurWebhook(url);
+  // a bot connected by an older version of this server: ask for the new kinds of update too, at the same address
+  if (connected && hook.allowed_updates && UPDATES.some((x) => !hook.allowed_updates!.includes(x)))
+    await tg.call('setWebhook', { url, secret_token: webhookSecret(), allowed_updates: UPDATES }).catch((e: Error) => console.warn('[telegram]', e.message));
   let otherHost: string | null = null;
   if (url && !connected) {
     try {
@@ -116,7 +122,7 @@ export async function connectBot(tg: Tg = telegram): Promise<BotStatus> {
   const refuse = (message: string) => Object.assign(new Error(message), { status: 409 });
   if (!now.configured || !url) throw refuse('TELEGRAM_BOT_TOKEN or APP_URL is not set on the server');
   if (now.otherHost) throw refuse(`This bot already sends its messages to ${now.otherHost}. Disconnect it there first.`);
-  await tg.call('setWebhook', { url, secret_token: webhookSecret(), allowed_updates: ['message', 'callback_query'] });
+  await tg.call('setWebhook', { url, secret_token: webhookSecret(), allowed_updates: UPDATES });
   await ensureCommands(tg);
   return botStatus(true, tg);
 }
