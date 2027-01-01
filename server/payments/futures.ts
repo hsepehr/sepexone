@@ -173,7 +173,8 @@ export async function scanFuturesDeposits(pool: pg.Pool, account: OrderlyAccount
   const out: Record<string, number> = {};
   const started = Date.now();
   const last = Number((await read(pool, SCANNED)) || 0);
-  const rows = (await account.transfers('IN', last ? last - LOOK_BACK_MS : 0)).filter((r) => r.status === 'COMPLETED' && r.to_account_id.toLowerCase() === account.accountId);
+  // The first look comes right after the signer opened the account, so nothing can be older than that.
+  const rows = (await account.transfers('IN', (last || started) - LOOK_BACK_MS)).filter((r) => r.status === 'COMPLETED' && r.to_account_id.toLowerCase() === account.accountId);
   const listings = await loadFuturesListings(pool, { includeInactive: true });
   const seen = new Set(
     (await pool.query<{ tx_hash: string }>(`SELECT tx_hash FROM chain_deposits WHERE chain = 'FUTURES' AND tx_hash = ANY($1::text[])`, [rows.map((r) => `F${r.id}`)])).rows.map((r) => r.tx_hash),
@@ -323,10 +324,24 @@ export async function futuresPass(deps: FuturesSignerDeps, stopping: () => boole
     balances: before?.balances ?? {}, refill: before?.refill ?? {}, result: 'error', error: null,
   };
   let deposits: Record<string, number> = {};
-  try {
+  // Each step on its own: one that fails does not hold up the others, and the admin sees every problem at once.
+  const errors: string[] = [];
+  const step = async (run: () => Promise<void>) => {
+    try {
+      await run();
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err);
+      if (!errors.includes(text)) errors.push(text);
+    }
+  };
+  await step(async () => {
     deposits = await scanFuturesDeposits(pool, account, deps.notify);
+  });
+  await step(async () => {
     status.result = await futuresSignerTick(deps);
     while (!stopping() && (status.result === 'completed' || status.result === 'failed')) status.result = await futuresSignerTick(deps);
+  });
+  await step(async () => {
     const listings = await loadFuturesListings(pool, { includeInactive: true });
     const holdings = await account.holdings();
     for (const l of listings) {
@@ -334,8 +349,9 @@ export async function futuresPass(deps: FuturesSignerDeps, stopping: () => boole
       const units = holdings.get(token) ?? 0n;
       status.balances[token] = units.toString();
       if (!status.refill[token]) {
-        const refill = await account.refillAddress(token).catch(() => null); // only a convenience for the admin
-        if (refill) status.refill[token] = refill;
+        await step(async () => {
+          status.refill[token] = await account.refillAddress(token);
+        });
       }
       const have = toLedger(units, l);
       if (deps.notify && l.withdrawals_enabled && have < BigInt(l.hot_low_balance)) {
@@ -344,9 +360,9 @@ export async function futuresPass(deps: FuturesSignerDeps, stopping: () => boole
           Math.floor(Date.now() / 1000));
       }
     }
-  } catch (err) {
-    status.error = (err instanceof Error ? err.message : String(err)).slice(0, 300);
-    status.result = 'error';
+  });
+  if (errors.length) {
+    status.error = errors.join(' | ').slice(0, 300);
     console.error('[signer:futures]', status.error);
   }
   await save(pool, STATUS, JSON.stringify(status));

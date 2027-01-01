@@ -206,9 +206,9 @@ export class OrderlyAccount {
 
   /** What can be sent now, per token, in units of 6 decimals. */
   async holdings(): Promise<Map<string, bigint>> {
-    const r = await this.request<{ holding: Array<{ token: string; holding: number; frozen: number }> }>('GET', '/v1/client/holding');
+    const r = await this.request<{ holding?: Array<{ token: string; holding: number; frozen: number }> }>('GET', '/v1/client/holding');
     const units = (n: number) => (n > 0 ? toUnits(n) : 0n);
-    return new Map(r.holding.map((h) => [h.token, units(h.holding) > units(h.frozen) ? units(h.holding) - units(h.frozen) : 0n]));
+    return new Map((r.holding ?? []).map((h) => [h.token, units(h.holding) > units(h.frozen) ? units(h.holding) - units(h.frozen) : 0n]));
   }
 
   /** Where tokens sent on BNB Chain become balance of this account. Less than `minimum` is lost. */
@@ -217,17 +217,18 @@ export class OrderlyAccount {
     return { address: r.receiver_address, minimum: String(r.minimum_deposit) };
   }
 
-  /** Transfers in or out since `from`, every page. */
+  /** Transfers in or out since `from` (ms; the exchange refuses anything before 2001, so never 0), every page. */
   async transfers(side: 'IN' | 'OUT', from: number): Promise<TransferRow[]> {
     const out: TransferRow[] = [];
     const until = Date.now() + 60_000;
     for (let page = 1; ; page++) {
       const r = await this.request<{ rows: TransferRow[]; meta?: { total: number } }>(
         'GET',
-        `/v1/internal_transfer_history?page=${page}&size=100&side=${side}&start_t=${Math.max(0, Math.floor(from))}&end_t=${until}`,
+        `/v1/internal_transfer_history?page=${page}&size=100&side=${side}&start_t=${Math.floor(from)}&end_t=${until}`,
       );
-      out.push(...r.rows);
-      if (!r.rows.length || (r.meta && out.length >= r.meta.total)) return out;
+      const rows = r.rows ?? [];
+      out.push(...rows);
+      if (!rows.length || (r.meta && out.length >= r.meta.total)) return out;
       // never carry on as if everything had been read
       if (page >= 200) throw new Error('Futures: too many transfers to read at once');
     }

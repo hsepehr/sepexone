@@ -88,6 +88,8 @@ const fakeFetch = async (input: string, init: RequestInit = {}): Promise<Respons
   if (path === '/v1/client/asset/receiver_address') return ok({ receiver_address: '0x' + 'e'.repeat(40), minimum_deposit: 5 });
   if (path === '/v1/transfer_nonce') return ok({ transfer_nonce: String(ex.nextNonce++) });
   if (path === '/v1/internal_transfer_history') {
+    // the real exchange's own check and words
+    for (const k of ['start_t', 'end_t']) if (!(Number(q.get(k)) >= 1e12)) return refuse(-1005, `${k} must be greater than or equal to 1000000000000`);
     const me = h['orderly-account-id'];
     const rows = ex.history.filter((r) => (q.get('side') === 'IN' ? r.to_account_id : r.from_account_id) === me && r.created_time >= Number(q.get('start_t')));
     const page = Number(q.get('page'));
@@ -183,6 +185,17 @@ describe('Sepex -> Futures', () => {
     assert.equal(s?.accountId, account.accountId);
     assert.equal(s?.balances.USDT, '1000000000');
     assert.equal(s?.refill.USDT.minimum, '5');
+    assert.equal(s?.error, null);
+  });
+
+  test('a step that fails does not hide the others', async () => {
+    const broken = new OrderlyAccount(sepex, OrderlyAccount.apiSeedOf(key), async (u, i) => (u.includes('side=IN') ? refuse(-1005, 'history is off') : fakeFetch(u, i)));
+    ex.usdt = 777;
+    const r = await futuresPass({ ...deps, account: broken });
+    assert.equal(r?.result, 'idle');
+    const s = await futuresStatus(pool);
+    assert.match(s?.error ?? '', /history is off/);
+    assert.equal(s?.balances.USDT, '777000000');
   });
 
   test('a transfer goes to the account of the linked wallet, free, and is settled once', async () => {
