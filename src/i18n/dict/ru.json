@@ -1392,5 +1392,14 @@
  "Indices": "Индексы",
  "Commodities": "Сырьё",
  "ETFs": "ETF",
- "Forex": "Форекс"
+ "Forex": "Форекс",
+ "Gainers": "Рост",
+ "Losers": "Падение",
+ "Search market": "Поиск рынка",
+ "No market found.": "Рынок не найден.",
+ "Markets could not be loaded. Trying again…": "Не удалось загрузить рынки. Пробуем ещё раз…",
+ "Community": "Сообщество",
+ "TradFi": "TradFi",
+ "The world’s big companies": "Крупнейшие компании мира",
+ "Gold, oil and indices": "Золото, нефть и индексы"
 }

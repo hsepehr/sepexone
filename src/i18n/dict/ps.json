@@ -1787,5 +1787,14 @@
  "Indices": "شاخصونه",
  "Commodities": "توکي",
  "ETFs": "ETF صندوقونه",
- "Forex": "فارکس"
+ "Forex": "فارکس",
+ "Gainers": "ډېر لوړ شوي",
+ "Losers": "ډېر ټیټ شوي",
+ "Search market": "مارکېټ ولټوئ",
+ "No market found.": "هېڅ مارکېټ ونه موندل شو.",
+ "Markets could not be loaded. Trying again…": "مارکېټونه بار نه شول. بیا هڅه کېږي…",
+ "Community": "ټولنه",
+ "TradFi": "ټرېډفای",
+ "The world’s big companies": "د نړۍ لوی شرکتونه",
+ "Gold, oil and indices": "سره زر، تېل او شاخصونه"
 }

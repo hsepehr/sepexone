@@ -1392,5 +1392,14 @@
  "Indices": "Índices",
  "Commodities": "Materias primas",
  "ETFs": "ETF",
- "Forex": "Forex"
+ "Forex": "Forex",
+ "Gainers": "Mayores subidas",
+ "Losers": "Mayores bajadas",
+ "Search market": "Buscar mercado",
+ "No market found.": "No se encontró ningún mercado.",
+ "Markets could not be loaded. Trying again…": "No se pudieron cargar los mercados. Reintentando…",
+ "Community": "Comunidad",
+ "TradFi": "TradFi",
+ "The world’s big companies": "Las grandes empresas del mundo",
+ "Gold, oil and indices": "Oro, petróleo e índices"
 }

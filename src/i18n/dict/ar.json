@@ -1392,5 +1392,14 @@
  "Indices": "المؤشرات",
  "Commodities": "السلع",
  "ETFs": "صناديق ETF",
- "Forex": "الفوركس"
+ "Forex": "الفوركس",
+ "Gainers": "الأكثر ارتفاعًا",
+ "Losers": "الأكثر انخفاضًا",
+ "Search market": "ابحث عن سوق",
+ "No market found.": "لم يُعثر على سوق.",
+ "Markets could not be loaded. Trying again…": "تعذر تحميل الأسواق. تجري إعادة المحاولة…",
+ "Community": "المجتمع",
+ "TradFi": "التمويل التقليدي",
+ "The world’s big companies": "كبرى شركات العالم",
+ "Gold, oil and indices": "الذهب والنفط والمؤشرات"
 }

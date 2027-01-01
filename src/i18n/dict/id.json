@@ -1392,5 +1392,14 @@
  "Indices": "Indeks",
  "Commodities": "Komoditas",
  "ETFs": "ETF",
- "Forex": "Forex"
+ "Forex": "Forex",
+ "Gainers": "Naik tertinggi",
+ "Losers": "Turun terdalam",
+ "Search market": "Cari pasar",
+ "No market found.": "Pasar tidak ditemukan.",
+ "Markets could not be loaded. Trying again…": "Pasar gagal dimuat. Mencoba lagi…",
+ "Community": "Komunitas",
+ "TradFi": "TradFi",
+ "The world’s big companies": "Perusahaan besar dunia",
+ "Gold, oil and indices": "Emas, minyak, dan indeks"
 }
