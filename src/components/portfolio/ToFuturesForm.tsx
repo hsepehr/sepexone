@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { securePost } from '../security/SecondFactor';
-import { formatUnits, parseUnits, toInput } from '../../lib/units';
+import { formatUnits, parseUnits } from '../../lib/units';
 import { AmountBox, AssetChips, DetailRows } from './AssetChips';
 import { shortAddr } from './assetMeta';
 import { Notice, PrimaryButton } from './Sheet';
@@ -101,7 +101,8 @@ export function ToFuturesForm({ funds, info, connected }: { funds: ExchangeFunds
         onChange={setAmount}
         symbol={a.code}
         balanceLabel={`${L('موجودی', 'Bal')} ${formatUnits(balance, a.decimals, 6)}`}
-        onMax={() => setAmount(toInput(balance, a.decimals))}
+        // Futures counts 6 decimals; the rest stays in the Sepex balance
+        onMax={() => setAmount(formatUnits(balance, a.decimals, 6).replace(/,/g, ''))}
       />
       {wallets.length > 1 && (
         <div className="space-y-2">

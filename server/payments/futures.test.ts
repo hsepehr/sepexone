@@ -13,7 +13,7 @@ import { base58, futuresAccountId, OrderlyAccount, toUnits, walletOfAccount, typ
 import { getBalance, postTransaction, reconcile, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import { withPin } from '../security/testPin.ts';
-import { claimUnmatchedFuturesDeposits, futuresPass, futuresScanDue, futuresSignerTick, futuresStatus, scanFuturesDeposits, setFuturesPaused, wantFuturesScan } from './futures.ts';
+import { addMissingFuturesListings, claimUnmatchedFuturesDeposits, futuresPass, futuresScanDue, futuresSignerTick, futuresStatus, scanFuturesDeposits, setFuturesPaused, wantFuturesScan } from './futures.ts';
 import { adminDecide, requestWithdrawal as requestAs } from './withdrawals.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -33,6 +33,7 @@ const ex = {
   keys: new Map<string, string>(), // orderly key -> account id
   raw: new Map<string, Uint8Array>(),
   usdt: 0,
+  usdc: -0.5,
   history: [] as TransferRow[],
   nonces: new Set<string>(),
   nextNonce: 1,
@@ -84,7 +85,7 @@ const fakeFetch = async (input: string, init: RequestInit = {}): Promise<Respons
   const pub = unbase58(h['orderly-key'].replace('ed25519:', ''));
   assert.equal(ex.keys.get(h['orderly-key']), h['orderly-account-id']);
   assert.ok(await verifyAsync(Buffer.from(h['orderly-signature'], 'base64url'), Buffer.from(`${h['orderly-timestamp']}${init.method}${path}${u.search}${init.body ?? ''}`), pub));
-  if (path === '/v1/client/holding') return ok({ holding: [{ token: 'USDT', holding: ex.usdt, frozen: 0 }, { token: 'USDC', holding: -0.5, frozen: 0 }] });
+  if (path === '/v1/client/holding') return ok({ holding: [{ token: 'USDT', holding: ex.usdt, frozen: 0 }, { token: 'USDC', holding: ex.usdc, frozen: 0 }] });
   if (path === '/v1/client/asset/receiver_address') return ok({ receiver_address: '0x' + 'e'.repeat(40), minimum_deposit: 5 });
   if (path === '/v1/transfer_nonce') return ok({ transfer_nonce: String(ex.nextNonce++) });
   if (path === '/v1/internal_transfer_history') {
@@ -327,6 +328,26 @@ describe('Futures -> Sepex', () => {
     assert.equal(await claimUnmatchedFuturesDeposits(pool, 'joe', address), 1);
     assert.equal(await claimUnmatchedFuturesDeposits(pool, 'joe', address), 0);
     assert.equal(await available('joe'), 4n * USDT);
+  });
+
+  test('USDC with 18 decimals on Sepex: 0.1 comes in and the same 0.1 goes back, without a refill', async () => {
+    await pool.query(`INSERT INTO assets (code, name, chain, decimals, contract_address) VALUES ('USDC', 'USDC', 'BSC', 18, '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d')`);
+    await addMissingFuturesListings(pool);
+    await pool.query(`UPDATE asset_networks SET deposits_enabled = true, withdrawals_enabled = true WHERE network = 'FUTURES' AND asset = 'USDC'`);
+    const address = await user('lea');
+    const usdc = () => getBalance(userAccount('lea', 'USDC'), pool);
+    incoming(address, 0.1, { token: 'USDC' });
+    assert.deepEqual(await scanFuturesDeposits(pool, account, undefined, resolve), { credited: 1 });
+    assert.equal(await usdc(), 10n ** 17n);
+    ex.usdc = 0.1;
+    const send = async (amount: string) => requestAs({ uid: 'lea', asset: 'USDC', amount, toAddress: address, network: 'FUTURES', proof: await withPin('lea', pool) }, pool);
+    await assert.rejects(send('0.0500001'), /more decimals/);
+    const w = await send('0.1');
+    assert.equal(w.status, 'approved');
+    assert.equal(await futuresSignerTick(deps), 'signed');
+    assert.deepEqual([JSON.parse(ex.posts[0]).message.token, JSON.parse(ex.posts[0]).message.amount], ['USDC', '100000']);
+    assert.equal(await futuresSignerTick(deps), 'completed');
+    assert.equal(await usdc(), 0n);
   });
 
   test('the cron wakes the signer after a user said that money is coming', async () => {

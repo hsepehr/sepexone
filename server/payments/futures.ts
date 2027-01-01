@@ -22,12 +22,17 @@ type Db = pg.Pool | pg.PoolClient;
 
 export const loadFuturesListings = (db: Db, opts: { includeInactive?: boolean } = {}): Promise<BscListing[]> => loadListings(db, FUTURES, opts);
 
-/** Lists USDT / USDC that were added to Sepex later. Switched off, every transfer to an admin until the limits are set. */
+/** Lists USDT / USDC that were added to Sepex later. Switched off, with the same limits as migration 047. */
 export async function addMissingFuturesListings(db: pg.Pool): Promise<void> {
+  // A newly listed token has a daily limit per user of 0, which would refuse every transfer: give it that of USDT.
   await db.query(
-    `INSERT INTO asset_networks (asset, network, contract_address, onchain_decimals, min_deposit, min_withdrawal, updated_by)
-     SELECT code, 'FUTURES', code, 6, 10::numeric ^ greatest(decimals - 2, 0), 10::numeric ^ decimals, 'system' FROM assets WHERE code = ANY($1::text[])
-     ON CONFLICT DO NOTHING`,
+    `WITH added AS (
+       INSERT INTO asset_networks (asset, network, contract_address, onchain_decimals, min_deposit, min_withdrawal, auto_approve_max, hot_daily_cap, updated_by)
+       SELECT code, 'FUTURES', code, 6, 10::numeric ^ greatest(decimals - 2, 0), 10::numeric ^ greatest(decimals - 2, 0), 100 * 10::numeric ^ decimals, 1000 * 10::numeric ^ decimals, 'system'
+         FROM assets WHERE code = ANY($1::text[])
+       ON CONFLICT DO NOTHING RETURNING asset)
+     UPDATE assets SET daily_withdrawal_cap = 5000 * 10::numeric ^ decimals, updated_by = 'system'
+      WHERE code IN (SELECT asset FROM added) AND daily_withdrawal_cap = 0`,
     [FUTURES_TOKENS],
   );
 }
