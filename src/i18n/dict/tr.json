@@ -1392,5 +1392,14 @@
  "Indices": "Endeksler",
  "Commodities": "Emtialar",
  "ETFs": "ETF’ler",
- "Forex": "Forex"
+ "Forex": "Forex",
+ "Gainers": "Yükselenler",
+ "Losers": "Düşenler",
+ "Search market": "Piyasa ara",
+ "No market found.": "Piyasa bulunamadı.",
+ "Markets could not be loaded. Trying again…": "Piyasalar yüklenemedi. Yeniden deneniyor…",
+ "Community": "Topluluk",
+ "TradFi": "TradFi",
+ "The world’s big companies": "Dünyanın büyük şirketleri",
+ "Gold, oil and indices": "Altın, petrol ve endeksler"
 }

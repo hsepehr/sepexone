@@ -1392,5 +1392,14 @@
  "Indices": "انڈیکس",
  "Commodities": "اجناس",
  "ETFs": "ETF فنڈز",
- "Forex": "فاریکس"
+ "Forex": "فاریکس",
+ "Gainers": "سب سے زیادہ اضافہ",
+ "Losers": "سب سے زیادہ کمی",
+ "Search market": "مارکیٹ تلاش کریں",
+ "No market found.": "کوئی مارکیٹ نہیں ملی۔",
+ "Markets could not be loaded. Trying again…": "مارکیٹس لوڈ نہیں ہو سکیں۔ دوبارہ کوشش ہو رہی ہے…",
+ "Community": "کمیونٹی",
+ "TradFi": "ٹریڈفائی",
+ "The world’s big companies": "دنیا کی بڑی کمپنیاں",
+ "Gold, oil and indices": "سونا، تیل اور انڈیکس"
 }

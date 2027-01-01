@@ -11,6 +11,10 @@ import {
   BarChart3,
   Users,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Landmark,
+  LineChart,
   Target,
   Sprout,
   HandHeart,
@@ -18,6 +22,8 @@ import {
   X,
 } from 'lucide-react';
 import { LanguageMenu } from './LanguageMenu';
+import { MarketMenu, type MarketView } from './futures/MarketMenu';
+import { pickFuturesMarket } from '../lib/futuresMarket';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
 
@@ -96,12 +102,14 @@ export const HEADER_MENU_SLOT_ID = 'sepex-header-menu-slot';
 
 type MenuGroup = 'trade' | 'earn';
 interface MenuItem {
-  /** a page of the exchange, or a coming-soon entry */
-  id: NavSection | 'predict';
+  /** a page of the exchange, a list of futures markets, or a coming-soon entry */
+  id: NavSection | 'stocks' | 'tradfi' | 'predict';
   label: string;
   hint: string;
   icon: React.ComponentType<{ className?: string }>;
   soon?: boolean;
+  /** the futures markets shown beside this entry */
+  markets?: MarketView;
 }
 
 interface TopBarProps {
@@ -129,10 +137,17 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
 
   const L = tr;
   const [openMenu, setOpenMenu] = useState<MenuGroup | null>(null);
+  // the market list beside the Trade menu on desktop; on phones the one opened from it, if any
+  const [marketView, setMarketView] = useState<MarketView>('futures');
+  const [sheetView, setSheetView] = useState<MarketView | null>(null);
   const desktopNavRef = useRef<HTMLElement>(null);
 
   // close the open menu on a page change, Escape, or a click outside the desktop nav
   useEffect(() => setOpenMenu(null), [activeSection]);
+  useEffect(() => {
+    setMarketView('futures');
+    setSheetView(null);
+  }, [openMenu]);
   useEffect(() => {
     if (!openMenu) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenMenu(null);
@@ -157,7 +172,9 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
       items: [
         { id: 'swap', label: labels.nav.swap, hint: L('تبادل سریع توکن‌ها', 'Instant token swap'), icon: ArrowLeftRight },
         { id: 'spot', label: labels.nav.spot, hint: L('معامله با دفتر سفارش', 'Order book trading'), icon: BarChart3 },
-        { id: 'futures', label: labels.nav.futures, hint: L('معاملات اهرمی دائمی', 'Perpetual contracts'), icon: CandlestickChart },
+        { id: 'futures', label: labels.nav.futures, hint: L('معاملات اهرمی دائمی', 'Perpetual contracts'), icon: CandlestickChart, markets: 'futures' },
+        { id: 'stocks', label: L('سهام', 'Stocks'), hint: L('سهام شرکت‌های بزرگ جهان', 'The world’s big companies'), icon: LineChart, markets: 'stocks' },
+        { id: 'tradfi', label: L('ترید‌فای', 'TradFi'), hint: L('طلا، نفت و شاخص‌ها', 'Gold, oil and indices'), icon: Landmark, markets: 'tradfi' },
         { id: 'predict', label: L('پیش‌بینی', 'Predict'), hint: L('بازار پیش‌بینی', 'Prediction markets'), icon: Target, soon: true },
       ],
     },
@@ -180,8 +197,18 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
 
   const pickItem = (item: MenuItem) => {
     if (item.soon) return;
+    if (item.id === 'stocks' || item.id === 'tradfi') {
+      setMarketView(item.id);
+      setSheetView(item.id);
+      return;
+    }
     setOpenMenu(null);
     onSelectSection(item.id as NavSection);
+  };
+  const pickMarket = (symbol: string) => {
+    setOpenMenu(null);
+    pickFuturesMarket(symbol);
+    onSelectSection('futures');
   };
   const homeSection: NavSection = accountKind === 'member' ? 'portfolio' : 'swap';
   const walletLabel = L('کیف پول', 'Wallet');
@@ -222,13 +249,36 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
               const open = openMenu === g;
               const current = activeGroup === g ? group.items.find((i) => i.id === activeSection) : undefined;
               return (
-                <div key={g} className="relative">
-                  <DeskLink active={activeGroup === g} open={open} onClick={() => setOpenMenu(open ? null : g)} aria-expanded={open} aria-haspopup="menu">
+                // the wide Trade panel is centered below the header instead of its own button, so it fits on tablets
+                <div key={g} className={g === 'trade' ? '' : 'relative'}>
+                  <DeskLink active={activeGroup === g} open={open} onClick={() => setOpenMenu(open ? null : g)} aria-expanded={open} aria-haspopup={g === 'trade' ? 'dialog' : 'menu'}>
                     {group.label}
                     {current && <span className="text-slate-500 font-normal">· {current.label}</span>}
                     <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
                   </DeskLink>
-                  {open && (
+                  {open && g === 'trade' && (
+                    <div
+                      role="dialog"
+                      aria-label={group.label}
+                      className="absolute inset-x-0 top-full mx-auto mt-1 flex h-[min(560px,calc(100vh-5.5rem))] w-[720px] max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl shadow-black/50"
+                    >
+                      <div className="w-[272px] shrink-0 overflow-y-auto border-e border-slate-800 p-2">
+                        {group.items.map((item) => (
+                          <MenuRow
+                            key={item.id}
+                            item={item}
+                            active={item.id === activeSection}
+                            shown={item.markets === marketView}
+                            soonLabel={soonLabel}
+                            onPick={() => pickItem(item)}
+                            onPoint={item.markets && (() => setMarketView(item.markets!))}
+                          />
+                        ))}
+                      </div>
+                      <MarketMenu key={marketView} view={marketView} onPick={pickMarket} className="flex-1 p-3" />
+                    </div>
+                  )}
+                  {open && g !== 'trade' && (
                     <div role="menu" className="absolute top-full mt-3 start-0 w-72 rounded-2xl border border-slate-800 bg-[#111827] p-2 shadow-2xl shadow-black/50">
                       {group.items.map((item) => (
                         <MenuRow key={item.id} item={item} active={item.id === activeSection} soonLabel={soonLabel} onPick={() => pickItem(item)} />
@@ -298,47 +348,58 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
         <div className="md:hidden fixed inset-0 z-[39] bg-black/50 backdrop-blur-[2px]" onClick={() => setOpenMenu(null)}>
           <div
             data-nav-sheet
-            role="menu"
+            role={sheetView ? 'dialog' : 'menu'}
             onClick={(e) => e.stopPropagation()}
             className="absolute inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] rounded-3xl border border-slate-800 bg-[#111827] p-3 shadow-2xl shadow-black/60"
           >
             <div className="flex items-center justify-between px-1 pb-2">
-              <span className="text-sm font-semibold text-white">{groups[openMenu].label}</span>
+              {sheetView ? (
+                <button type="button" onClick={() => setSheetView(null)} className="flex min-h-8 cursor-pointer items-center gap-1 text-sm font-semibold text-white">
+                  <ChevronLeft className="h-4 w-4 text-slate-400 rtl:rotate-180" />
+                  {groups.trade.items.find((i) => i.markets === sheetView)?.label}
+                </button>
+              ) : (
+                <span className="text-sm font-semibold text-white">{groups[openMenu].label}</span>
+              )}
               <button type="button" onClick={() => setOpenMenu(null)} aria-label={L('بستن', 'Close')} className="grid place-items-center w-8 h-8 rounded-full text-slate-400 hover:text-white hover:bg-slate-800">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {groups[openMenu].items.map((item) => {
-                const Icon = item.icon;
-                const active = item.id === activeSection;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="menuitem"
-                    disabled={item.soon}
-                    onClick={() => pickItem(item)}
-                    className={`relative flex flex-col items-start gap-2 rounded-2xl border p-3 text-start transition-colors ${
-                      active
-                        ? 'border-brand-500/60 bg-brand-500/10'
-                        : item.soon
-                          ? 'border-slate-800 bg-slate-900/40 opacity-60'
-                          : 'border-slate-800 bg-slate-900 hover:border-slate-600'
-                    }`}
-                  >
-                    <span className={`grid place-items-center w-9 h-9 rounded-xl ${active ? 'bg-brand-500/20 text-brand-300' : 'bg-slate-800 text-slate-300'}`}>
-                      <Icon className="w-[18px] h-[18px]" />
-                    </span>
-                    <span className="text-sm font-semibold text-white">{item.label}</span>
-                    <span className="text-[11px] leading-snug text-slate-400">{item.hint}</span>
-                    {item.soon && (
-                      <span className="absolute top-2.5 end-2.5 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">{soonLabel}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            {sheetView ? (
+              <MarketMenu key={sheetView} view={sheetView} onPick={pickMarket} className="h-[min(440px,60dvh)]" />
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {groups[openMenu].items.map((item) => {
+                  const Icon = item.icon;
+                  const active = item.id === activeSection;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      disabled={item.soon}
+                      onClick={() => pickItem(item)}
+                      className={`relative flex flex-col items-start gap-2 rounded-2xl border p-3 text-start transition-colors ${
+                        active
+                          ? 'border-brand-500/60 bg-brand-500/10'
+                          : item.soon
+                            ? 'border-slate-800 bg-slate-900/40 opacity-60'
+                            : 'border-slate-800 bg-slate-900 hover:border-slate-600'
+                      }`}
+                    >
+                      <span className={`grid place-items-center w-9 h-9 rounded-xl ${active ? 'bg-brand-500/20 text-brand-300' : 'bg-slate-800 text-slate-300'}`}>
+                        <Icon className="w-[18px] h-[18px]" />
+                      </span>
+                      <span className="text-sm font-semibold text-white">{item.label}</span>
+                      <span className="text-[11px] leading-snug text-slate-400">{item.hint}</span>
+                      {item.soon && (
+                        <span className="absolute top-2.5 end-2.5 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">{soonLabel}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -397,16 +458,40 @@ function DeskLink({
   );
 }
 
-function MenuRow({ item, active, soonLabel, onPick }: { item: MenuItem; active: boolean; soonLabel: string; onPick: () => void }) {
+const POINT_MS = 120;
+
+function MenuRow({
+  item,
+  active,
+  shown,
+  soonLabel,
+  onPick,
+  onPoint,
+}: {
+  item: MenuItem;
+  active: boolean;
+  /** its market list is the one beside the menu */
+  shown?: boolean;
+  soonLabel: string;
+  onPick: () => void;
+  /** the mouse rests on the entry, or the keyboard reaches it */
+  onPoint?: () => void;
+}) {
   const Icon = item.icon;
+  // a short rest, so that crossing an entry on the way to the market list does not change the list
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <button
       type="button"
-      role="menuitem"
+      role={shown === undefined ? 'menuitem' : undefined}
       disabled={item.soon}
       onClick={onPick}
+      onFocus={onPoint}
+      onPointerEnter={onPoint && (() => (timer.current = setTimeout(onPoint, POINT_MS)))}
+      onPointerLeave={() => clearTimeout(timer.current)}
       className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-colors ${
-        active ? 'bg-brand-500/10' : item.soon ? 'opacity-55 cursor-default' : 'hover:bg-slate-800/70 cursor-pointer'
+        active ? 'bg-brand-500/10' : shown ? 'bg-slate-800/70 cursor-pointer' : item.soon ? 'opacity-55 cursor-default' : 'hover:bg-slate-800/70 cursor-pointer'
       }`}
     >
       <span className={`grid place-items-center w-9 h-9 shrink-0 rounded-xl ${active ? 'bg-brand-500/20 text-brand-300' : 'bg-slate-800 text-slate-300'}`}>
@@ -417,6 +502,7 @@ function MenuRow({ item, active, soonLabel, onPick }: { item: MenuItem; active: 
         <span className="block text-xs font-normal text-slate-400 truncate">{item.hint}</span>
       </span>
       {item.soon && <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">{soonLabel}</span>}
+      {item.markets && <ChevronRight className={`h-4 w-4 shrink-0 rtl:rotate-180 ${shown ? 'text-slate-200' : 'text-slate-600'}`} />}
     </button>
   );
 }

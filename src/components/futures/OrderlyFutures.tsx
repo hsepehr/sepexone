@@ -7,6 +7,7 @@ import { useMediaQuery } from '@orderly.network/hooks';
 import type { NetworkId, RouteOption } from '@orderly.network/types';
 import { useAuthBridge } from '../../context/AuthBridgeContext';
 import { CHART_BG, hookSdkCharts, TRADINGVIEW_LIBRARY_PATH } from '../../lib/tradingview';
+import { onFuturesMarketPicked, readFuturesMarket, saveFuturesMarket } from '../../lib/futuresMarket';
 import { ORDERLY_BROKER_ID } from '../../lib/orderlyPoints';
 import { TradingViewAttribution } from '../spot/TradingViewAttribution';
 import { HEADER_SLOT_ID } from '../TopBar';
@@ -30,19 +31,8 @@ const BROKER_ID = ORDERLY_BROKER_ID;
 const BROKER_NAME = 'Sepex';
 const NETWORK_ID: NetworkId = import.meta.env.VITE_ORDERLY_NETWORK === 'testnet' ? 'testnet' : 'mainnet';
 
-const SYMBOL_KEY = 'sepex_futures_symbol';
-const DEFAULT_SYMBOL = 'PERP_BTC_USDC';
-
 /** Chains the site's wallet config knows about; Orderly keeps only those it supports. */
 const MAINNET_CHAINS = [42161, 8453, 10, 1, 56, 137, 43114].map((id) => ({ id }));
-
-function readSymbol(): string {
-  try {
-    return localStorage.getItem(SYMBOL_KEY) || DEFAULT_SYMBOL;
-  } catch {
-    return DEFAULT_SYMBOL;
-  }
-}
 
 /**
  * The SDK's own texts that name the protocol. Sepex is its own exchange, so these say nothing about
@@ -165,15 +155,11 @@ export default function OrderlyFutures() {
   const resource = useLocaleResource(locale);
   // a new object per language, so the SDK asks for the tab names again (Pashto and Urdu are both English to it)
   const widgets = useMemo(widgetConfigs, [language]);
-  const [symbol, setSymbol] = useState(readSymbol);
+  const [symbol, setSymbol] = useState(readFuturesMarket);
 
   const onSymbolChange = useCallback((next: { symbol: string }) => {
     setSymbol(next.symbol);
-    try {
-      localStorage.setItem(SYMBOL_KEY, next.symbol);
-    } catch {
-      /* storage unavailable */
-    }
+    saveFuturesMarket(next.symbol);
   }, []);
 
   const [path, setPath] = useState<string>(PATHS.trade);
@@ -188,6 +174,8 @@ export default function OrderlyFutures() {
     },
     [onSymbolChange],
   );
+  // a market picked in the site's Trade menu
+  useEffect(() => onFuturesMarketPicked((next) => navigate(`${PATHS.trade}/${next}`)), [navigate]);
   const onRouteChange = useCallback((option: RouteOption) => navigate(option.href), [navigate]);
 
   const openWalletModal = useCallback(() => setAuthModalOpen(true), [setAuthModalOpen]);
