@@ -37,6 +37,10 @@ env:
   - variable: TELEGRAM_MINI_APP
     value: https://t.me/Sepex_bot/Sepex
     availability: [RUNTIME]
+  # The main website: the "Sepex" link next to it.
+  - variable: LANDING_URL
+    value: https://sepex.fi
+    availability: [RUNTIME]
   # Addresses from before app.sepex.fi. Keep both: the bot moves over from sepex.fi, which becomes the landing site,
   # and partners (ANTS) call the API on the hosted.app one.
   - variable: TON_PROOF_DOMAINS

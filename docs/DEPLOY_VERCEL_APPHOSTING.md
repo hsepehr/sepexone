@@ -27,6 +27,7 @@ Or rerun the script after changing Cloud Run.
 
 Every link in a Telegram message or an email comes from `APP_URL` (`server/site.ts`), so the messages need one change.
 The "dApp" link in messages to users is the bot's Mini App, from `TELEGRAM_MINI_APP`; step 5 moves it.
+The "Sepex" link next to it is the main website, from `LANDING_URL`.
 1. App Hosting → sepexone → Settings → Domains: add the domain and wait until it opens the site.
 2. Firebase Authentication → Settings → Authorized domains: add it, or signing in there is refused.
 3. `apphosting.yaml`: set `APP_URL` to the new address. Leave the old host in `TON_PROOF_DOMAINS`; the new one is
