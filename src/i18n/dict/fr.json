@@ -1386,5 +1386,11 @@
  "Another address": "Autre adresse",
  "This wallet of yours is connected but not verified by signature, so every withdrawal to it waits 24 hours. Verify it once (free); 24 hours after that, withdrawals to it no longer have this wait.": "Votre portefeuille est connecté mais n’est pas vérifié par signature : chaque retrait vers lui attend 24 heures. Vérifiez-le une fois (gratuit) ; 24 heures après, les retraits vers lui n’auront plus cette attente.",
  "Verify wallet": "Vérifier le portefeuille",
- "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "Le montant doit dépasser les frais de réseau ({0}) ; sinon rien n’arrive dans votre portefeuille."
+ "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "Le montant doit dépasser les frais de réseau ({0}) ; sinon rien n’arrive dans votre portefeuille.",
+ "Stocks": "Actions",
+ "Metals": "Métaux",
+ "Indices": "Indices",
+ "Commodities": "Matières premières",
+ "ETFs": "ETF",
+ "Forex": "Forex"
 }

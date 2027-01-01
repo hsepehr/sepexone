@@ -1386,5 +1386,11 @@
  "Another address": "Otra dirección",
  "This wallet of yours is connected but not verified by signature, so every withdrawal to it waits 24 hours. Verify it once (free); 24 hours after that, withdrawals to it no longer have this wait.": "Esta billetera tuya está conectada pero no verificada con firma, así que cada retiro a ella espera 24 horas. Verifícala una vez (gratis); 24 horas después, los retiros a ella ya no tendrán esta espera.",
  "Verify wallet": "Verificar billetera",
- "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "El importe debe ser mayor que la comisión de red ({0}); de lo contrario, no llegará nada a tu billetera."
+ "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "El importe debe ser mayor que la comisión de red ({0}); de lo contrario, no llegará nada a tu billetera.",
+ "Stocks": "Acciones",
+ "Metals": "Metales",
+ "Indices": "Índices",
+ "Commodities": "Materias primas",
+ "ETFs": "ETF",
+ "Forex": "Forex"
 }

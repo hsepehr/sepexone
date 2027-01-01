@@ -1781,5 +1781,11 @@
  "Another address": "بله پته",
  "This wallet of yours is connected but not verified by signature, so every withdrawal to it waits 24 hours. Verify it once (free); 24 hours after that, withdrawals to it no longer have this wait.": "ستاسو دا والټ نښلول شوی دی خو په لاسلیک نه دی تایید شوی، نو هر ایستل ورته ۲۴ ساعته انتظار کوي. یو ځل یې تایید کړئ (وړیا)؛ ۲۴ ساعته وروسته، ورته ایستل نور دا انتظار نه لري.",
  "Verify wallet": "والټ تایید کړئ",
- "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "اندازه باید د شبکې له فیس ({0}) څخه زیاته وي؛ که نه، ستاسو والټ ته هېڅ نه رسېږي."
+ "The amount must be more than the network fee ({0}); otherwise nothing reaches your wallet.": "اندازه باید د شبکې له فیس ({0}) څخه زیاته وي؛ که نه، ستاسو والټ ته هېڅ نه رسېږي.",
+ "Stocks": "ونډې",
+ "Metals": "فلزات",
+ "Indices": "شاخصونه",
+ "Commodities": "توکي",
+ "ETFs": "ETF صندوقونه",
+ "Forex": "فارکس"
 }
