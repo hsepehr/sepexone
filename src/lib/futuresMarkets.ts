@@ -1,4 +1,4 @@
-import { marketGroup, type MarketGroup } from '../components/futures/marketGroups';
+import { marketGroup, type MarketGroup } from '../components/futures/marketGroups.ts';
 
 const API = 'https://api.orderly.org/v1/public';
 const LOGOS = 'https://oss.orderly.network/static';
@@ -13,8 +13,11 @@ export interface FuturesMarket {
   group: MarketGroup | null;
   /** listed by another team, not by the futures provider itself */
   community: boolean;
+  /** the mark price: it follows the world market every second, while many markets here go hours without a trade */
   price: number;
-  /** 24h change in percent */
+  /** price 24 hours ago; 0 when there was no trade since */
+  open: number;
+  /** 24h change in percent, from `open` to `price` */
   change: number;
   /** 24h volume in USDC */
   volume: number;
@@ -34,7 +37,6 @@ interface FuturesRow {
   symbol: string;
   mark_price: number;
   '24h_open': number;
-  '24h_close': number;
   '24h_amount': number;
 }
 
@@ -45,6 +47,24 @@ async function rows<T>(path: string): Promise<T[]> {
   return body.data.rows;
 }
 
+const changeOf = (open: number, price: number) => (open > 0 && price > 0 ? (price / open - 1) * 100 : 0);
+
+/** The list with newer mark prices; the same list when none of them moved. */
+export function withMarks(list: FuturesMarket[], marks: ReadonlyMap<string, number>): FuturesMarket[] {
+  let moved = false;
+  const next = list.map((m) => {
+    const price = marks.get(m.symbol);
+    if (!price || price === m.price) return m;
+    moved = true;
+    return { ...m, price, change: changeOf(m.open, price) };
+  });
+  return moved ? next : list;
+}
+
+/** A price as people read it: 47,166.9 or 0.02829. */
+export const marketPrice = (n: number) =>
+  n >= 1000 ? n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : n.toLocaleString('en-US', { maximumSignificantDigits: 5 });
+
 /** Every futures market, most traded first. */
 export async function futuresMarkets(): Promise<FuturesMarket[]> {
   const [all, tradfi] = await Promise.all([rows<FuturesRow>('futures'), rows<{ symbol: string; market_session: string }>('rwa/info')]);
@@ -54,7 +74,6 @@ export async function futuresMarkets(): Promise<FuturesMarket[]> {
       const [, ticker, , team] = r.symbol.split('_'); // PERP_MSFT_USDC_mythos
       const group = marketGroup({ symbol: r.symbol, isRwa: sessions.has(r.symbol), market_session: sessions.get(r.symbol) });
       const open = r['24h_open'];
-      const close = r['24h_close'];
       return {
         symbol: r.symbol,
         ticker,
@@ -62,8 +81,9 @@ export async function futuresMarkets(): Promise<FuturesMarket[]> {
         logo: team ? `${LOGOS}/broker_symbol_logo/${ticker}_${team}.png` : `${LOGOS}/symbol_logo/${ticker}.png`,
         group,
         community: !!team,
-        price: close || r.mark_price, // no trade in 24 hours: the mark price
-        change: open > 0 && close > 0 ? (close / open - 1) * 100 : 0,
+        price: r.mark_price,
+        open,
+        change: changeOf(open, r.mark_price),
         volume: r['24h_amount'],
       };
     })
