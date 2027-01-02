@@ -103,6 +103,12 @@ test('an order and its cancellation show at once', async () => {
   assert.equal(await has(), false);
 });
 
+test('the list starts with GRAM/USDT, which the Spot page opens on', async () => {
+  // a new database has it halted, which hides it, so the order is read from the table
+  const r = await getPool().query('SELECT symbol FROM markets ORDER BY display_order, symbol LIMIT 2');
+  assert.deepEqual(r.rows.map((m) => m.symbol), ['GRAM/USDT', 'PAISA/USDT']);
+});
+
 test('a market is marked tradable only with a pool or orders in it', async () => {
   const tradable = async () => (await get('/api/spot/markets')).body.markets.find((m: { symbol: string }) => m.symbol === M).tradable;
   const pool = getPool();
