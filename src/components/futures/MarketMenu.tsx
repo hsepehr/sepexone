@@ -2,13 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { tr } from '../../i18n';
 import { useFuturesMarkets } from '../../hooks/useFuturesMarkets';
-import { gainers, losers, type FuturesMarket } from '../../lib/futuresMarkets';
+import { gainers, losers, marketPrice, type FuturesMarket } from '../../lib/futuresMarkets';
 
 /** Which markets the menu lists: crypto, stocks, or everything of TradFi. */
 export type MarketView = 'futures' | 'stocks' | 'tradfi';
 
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
-const price = (n: number) => (n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 1 }) : n.toLocaleString('en-US', { maximumSignificantDigits: 5 }));
 
 interface Tab {
   id: string;
@@ -103,7 +102,7 @@ function Row({ market: m, onPick }: { market: FuturesMarket; onPick: (symbol: st
         </span>
       </span>
       <span dir="ltr" className="shrink-0 text-right font-mono-num rtl:text-left">
-        <span className="block text-sm font-semibold text-white">{m.price > 0 ? price(m.price) : '--'}</span>
+        <span className="block text-sm font-semibold text-white">{m.price > 0 ? marketPrice(m.price) : '--'}</span>
         <span className={`block text-xs ${m.change > 0 ? 'text-emerald-400' : m.change < 0 ? 'text-rose-400' : 'text-slate-500'}`}>
           {m.change > 0 ? '+' : ''}
           {m.change.toFixed(2)}%
