@@ -10,7 +10,7 @@ import { postTransaction, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import * as p2p from '../p2p/p2p.ts';
 import { setOracleFetch, setUsdPriceFn } from '../spot/oracle.ts';
-import { botStatus, type Tg } from './api.ts';
+import { refreshBot, type Tg } from './api.ts';
 import { answerInline, usdPrice } from './inline.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
@@ -123,19 +123,25 @@ test('the link of an ad works only while the ad is open to everyone', async () =
   await closed(() => p2p.setCountry('AF', { enabled: false }, 'boss', pool), () => p2p.setCountry('AF', { enabled: true }, 'boss', pool));
 });
 
-test('a bot connected before inline mode is asked for the new updates once', async () => {
-  const set: unknown[] = [];
-  let allowed = ['message', 'callback_query'];
-  const hook = 'https://app.sepex.test/api/telegram/webhook';
-  const bot = {
-    call: async (method: string, p: { url: string; allowed_updates: string[] }) => {
-      if (method === 'setWebhook') set.push(p.url), (allowed = p.allowed_updates);
-      return method === 'getWebhookInfo' ? { url: hook, allowed_updates: allowed } : {};
-    },
-  } as unknown as Tg;
-  await botStatus(true, bot);
-  await botStatus(true, bot);
-  assert.deepEqual([set, allowed.includes('inline_query')], [[hook], true]);
+test('starting the server brings a connected bot up to date, and leaves others alone', async () => {
+  process.env.TON_PROOF_DOMAINS = 'sepex.test'; // the address before app.sepex.test
+  const ours = 'https://app.sepex.test/api/telegram/webhook';
+  const all = ['message', 'callback_query', 'inline_query'];
+  const start = async (url: string, allowed: string[]) => {
+    let hook = { url, allowed_updates: allowed };
+    let set = 0;
+    const call = async (method: string, p: typeof hook) => {
+      if (method === 'setWebhook') set++, (hook = p);
+      return method === 'getWebhookInfo' ? hook : method === 'getMyCommands' ? [] : {};
+    };
+    await refreshBot({ call } as unknown as Tg);
+    return [set, hook.url, hook.allowed_updates.length];
+  };
+  assert.deepEqual(await start(ours, ['message', 'callback_query']), [1, ours, 3]);
+  assert.deepEqual(await start('https://sepex.test/api/telegram/webhook', all), [1, ours, 3]);
+  assert.deepEqual(await start(ours, all), [0, ours, 3]);
+  assert.deepEqual(await start('https://someone.example/hook', ['message']), [0, 'https://someone.example/hook', 1]);
+  assert.deepEqual(await start('', []), [0, '', 0]);
 });
 
 test('Share writes the bot into a chat, or sends the link where inline mode is off', () => {

@@ -32,6 +32,7 @@ import { registerPointsRoutes } from './server/points/routes.ts';
 import { runDailyStaking } from './server/staking/epoch.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
 import { buildStonfiSwapMessages, simulateStonfiSwap, spotPriceInTon } from './server/swap/tonStonfi.ts';
+import { refreshBot } from './server/telegram/api.ts';
 import {
   ZEROX_CHAINS,
   zeroXGaslessQuote,
@@ -2289,6 +2290,7 @@ if (!process.env.VERCEL) {
     .then((app) => {
       app.listen(PORT, '0.0.0.0', () => {
         console.log(`Sepex server listening on http://0.0.0.0:${PORT}`);
+        refreshBot().catch((err: Error) => console.warn(`[telegram] bot not refreshed: ${err.message}`));
       });
     })
     .catch((err) => {

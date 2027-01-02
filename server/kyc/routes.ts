@@ -155,10 +155,7 @@ export function registerKycRoutes(app: Express, deps: SecureRouteDeps): void {
       if (!isLedgerConfigured()) {
         // nothing to answer from
       } else if (update.inline_query) await answerInline(update.inline_query, { tg: telegram, uidFor });
-      else if (!(await handleConfirmTap(update))) {
-        await handleUpdate(update, { tg: telegram, uidFor, onSubmitted });
-        await quickBotStatus(); // at most every 10 minutes: keeps the bot's settings at Telegram up to date
-      }
+      else if (!(await handleConfirmTap(update))) await handleUpdate(update, { tg: telegram, uidFor, onSubmitted });
     } catch (err) {
       console.error('[kyc bot]', err);
     }

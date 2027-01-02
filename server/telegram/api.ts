@@ -82,6 +82,8 @@ export interface BotStatus {
   connected: boolean;
   /** Connected through another domain of this website: connecting again moves it to the main one. */
   oldDomain: boolean;
+  /** Connected by an older version of this server, which did not ask for every kind of update (UPDATES). */
+  missesUpdates: boolean;
   /** Host of another program that already receives this bot's messages. */
   otherHost: string | null;
   lastError: string | null;
@@ -90,7 +92,7 @@ export interface BotStatus {
 let cached: { at: number; value: BotStatus } | null = null;
 
 export async function botStatus(fresh = false, tg: Tg = telegram): Promise<BotStatus> {
-  if (!botToken()) return { configured: false, username: null, connected: false, oldDomain: false, otherHost: null, lastError: null };
+  if (!botToken()) return { configured: false, username: null, connected: false, oldDomain: false, missesUpdates: false, otherHost: null, lastError: null };
   if (!fresh && cached && Date.now() - cached.at < 10 * 60_000) return cached.value;
   const [me, hook] = await Promise.all([
     tg.call<{ username?: string }>('getMe'),
@@ -98,9 +100,6 @@ export async function botStatus(fresh = false, tg: Tg = telegram): Promise<BotSt
   ]);
   const url = hook.url || '';
   const connected = isOurWebhook(url);
-  // a bot connected by an older version of this server: ask for the new kinds of update too, at the same address
-  if (connected && hook.allowed_updates && UPDATES.some((x) => !hook.allowed_updates!.includes(x)))
-    await tg.call('setWebhook', { url, secret_token: webhookSecret(), allowed_updates: UPDATES }).catch((e: Error) => console.warn('[telegram]', e.message));
   let otherHost: string | null = null;
   if (url && !connected) {
     try {
@@ -110,7 +109,8 @@ export async function botStatus(fresh = false, tg: Tg = telegram): Promise<BotSt
     }
   }
   const recent = hook.last_error_date && Date.now() / 1000 - hook.last_error_date < 3600;
-  const value = { configured: true, username: me.username || null, connected, oldDomain: connected && url !== webhookUrl(), otherHost, lastError: recent ? hook.last_error_message || null : null };
+  const missesUpdates = connected && Boolean(hook.allowed_updates) && UPDATES.some((x) => !hook.allowed_updates!.includes(x));
+  const value = { configured: true, username: me.username || null, connected, oldDomain: connected && url !== webhookUrl(), missesUpdates, otherHost, lastError: recent ? hook.last_error_message || null : null };
   cached = { at: Date.now(), value };
   return value;
 }
@@ -125,6 +125,15 @@ export async function connectBot(tg: Tg = telegram): Promise<BotStatus> {
   await tg.call('setWebhook', { url, secret_token: webhookSecret(), allowed_updates: UPDATES });
   await ensureCommands(tg);
   return botStatus(true, tg);
+}
+
+/**
+ * When the server starts: a bot that is already connected to this website moves to its current address and gets the
+ * kinds of update this version needs. A bot that is off, or that another program uses, is left alone.
+ */
+export async function refreshBot(tg: Tg = telegram): Promise<void> {
+  const now = await botStatus(true, tg);
+  if (now.connected && (now.oldDomain || now.missesUpdates)) await connectBot(tg);
 }
 
 const COMMANDS = [
