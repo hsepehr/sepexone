@@ -4,12 +4,14 @@
  *   @bot BNB        the price of that token
  *   @bot p2p        the writer's own open P2P ads
  *   @bot ad 12      that one ad of the writer (the Share button in "My ads" writes this)
+ *   @bot gift       the writer's own open Leema Gifts
  *
  * Cards are read by everyone in the chat, so they hold only what the site shows to visitors. A person gets their own
- * ads only. Telegram asks again at every letter, so answers come from memory where possible.
+ * ads and gifts only: whoever reads the code of a gift can take a share of it. Telegram asks again at every letter, so answers come from memory where possible.
  */
 import type pg from 'pg';
 import { formatUnits, parseUnits } from '../../src/lib/units.ts';
+import { openGifts, type SenderGift } from '../gifts/gifts.ts';
 import { getPool } from '../ledger/db.ts';
 import { shareableAds, type MarketAd } from '../p2p/p2p.ts';
 import { userLinkButtons } from '../site.ts';
@@ -31,17 +33,17 @@ export interface InlineDeps {
 }
 
 const MAX_RESULTS = 10;
-const ADS_MS = 10_000;
+const OWN_MS = 10_000;
 
 /** A card to post: `title` and `description` are what the writer picks from, `text` is what the chat gets. */
-const card = (id: string, title: string, description: string, text: string, start: string) => {
+const card = (id: string, title: string, description: string, text: string, start: string, entities?: Array<{ type: 'code'; offset: number; length: number }>) => {
   const buttons = userLinkButtons(start);
   return {
     type: 'article',
     id,
     title,
     description,
-    input_message_content: { message_text: text, link_preview_options: { is_disabled: true } },
+    input_message_content: { message_text: text, entities, link_preview_options: { is_disabled: true } },
     ...(buttons.length ? { reply_markup: { inline_keyboard: [buttons] } } : {}),
   };
 };
@@ -122,31 +124,56 @@ function adCard(ad: MarketAd) {
   return card(`ad:${ad.id}`, `${does} ${ad.asset} · ${price}`, `Limit ${limits}`, text, `ad_${ad.id}`);
 }
 
-const adsOf = new Map<string, { at: number; ads: Promise<MarketAd[]> }>();
-function ownAds(tgId: string, deps: InlineDeps, db: pg.Pool): Promise<MarketAd[]> {
-  const hit = adsOf.get(tgId);
-  if (hit && Date.now() - hit.at < ADS_MS) return hit.ads;
-  if (adsOf.size > 1000) adsOf.clear();
-  const entry = { at: Date.now(), ads: deps.uidFor(tgId).then((uid) => shareableAds(uid, db)) };
-  adsOf.set(tgId, entry);
-  entry.ads.catch(() => adsOf.delete(tgId));
-  return entry.ads;
+/* ---------------- Leema Gift ---------------- */
+function giftCard(g: SenderGift) {
+  const gives = `${formatUnits(g.total, g.decimals)} ${g.asset} for ${g.people} ${g.people === 1 ? 'person' : 'people'}`;
+  const code = `${g.code.slice(0, 4)}-${g.code.slice(4)}`;
+  const text = [
+    `🎁 ${g.title}`,
+    `${gives} in Leema Gift on Sepex`,
+    g.people > 1 ? `${g.kind === 'fixed' ? 'Equal' : 'Random'} shares` : '',
+    g.kycOnly ? 'For verified users only' : '',
+    `Open until ${g.expiresAt.toISOString().slice(0, 16).replace('T', ' ')} UTC, or until all shares are taken`,
+    `Code: ${code}`,
+  ].filter(Boolean).join('\n');
+  // as `code`, one tap copies it
+  return card(`gift:${g.id}`, `🎁 ${g.title}`, `${gives} · ${g.claimed} opened`, text, `gift_${g.code}`, [{ type: 'code', offset: text.length - code.length, length: code.length }]);
+}
+
+/* ---------------- what only the writer gets ---------------- */
+const KINDS = {
+  p2p: { cards: async (uid: string, db: pg.Pool) => (await shareableAds(uid, db)).map(adCard), none: 'You have no open P2P ad. Open Sepex' },
+  gift: { cards: async (uid: string, db: pg.Pool) => (await openGifts(uid, db)).map(giftCard), none: 'You have no open gift. Open Sepex' },
+};
+type Cards = Array<ReturnType<typeof card>>;
+
+const kept = new Map<string, { at: number; cards: Promise<Cards> }>();
+function ownCards(kind: keyof typeof KINDS, tgId: string, deps: InlineDeps, db: pg.Pool): Promise<Cards> {
+  const key = `${kind}:${tgId}`;
+  const hit = kept.get(key);
+  if (hit && Date.now() - hit.at < OWN_MS) return hit.cards;
+  if (kept.size > 1000) kept.clear();
+  const entry = { at: Date.now(), cards: deps.uidFor(tgId).then((uid) => KINDS[kind].cards(uid, db)) };
+  kept.set(key, entry);
+  entry.cards.catch(() => kept.delete(key));
+  return entry.cards;
 }
 
 export async function answerInline(q: InlineQuery, deps: InlineDeps): Promise<void> {
   const db = deps.pool ?? getPool();
   const words = q.query.trim().slice(0, 64);
-  const own = /^(?:p2p|ads?\s+(\d{1,18}))$/i.exec(words);
+  const own = /^(?:p2p|ads?\s+(\d{1,18})|(gifts?))$/i.exec(words);
   if (!own) {
     await deps.tg.call('answerInlineQuery', { inline_query_id: q.id, results: await priceCards(words, db), cache_time: 15 });
     return;
   }
-  const ads = (await ownAds(String(q.from.id), deps, db)).filter((ad) => !own[1] || ad.id === own[1]);
+  const kind = own[2] ? 'gift' : 'p2p';
+  const cards = (await ownCards(kind, String(q.from.id), deps, db)).filter((c) => !own[1] || c.id === `ad:${own[1]}`);
   await deps.tg.call('answerInlineQuery', {
     inline_query_id: q.id,
-    results: ads.slice(0, MAX_RESULTS).map(adCard),
+    results: cards.slice(0, MAX_RESULTS),
     cache_time: 5,
     is_personal: true, // never shown to anyone else who writes the same
-    ...(ads.length ? {} : { button: { text: 'You have no open P2P ad. Open Sepex', start_parameter: 'p2p' } }),
+    ...(cards.length ? {} : { button: { text: KINDS[kind].none, start_parameter: kind } }),
   });
 }
