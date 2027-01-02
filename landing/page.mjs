@@ -46,7 +46,7 @@ export function page({ lang, t: raw, appUrl, siteUrl, files }) {
 <div><h3>${t[`${id}T`]}</h3><p>${t[`${id}P`]}</p><a class="more" href="${app(id)}">${t[`${id}Go`]}</a></div>
 ${visual}
 </article>`;
-  const book = (price, width, side) => `<div class="level ${side}"><i style="width:${width}%"></i><span>${price}</span><span>${(width * 410).toLocaleString('en-US')}</span></div>`;
+  const book = (price, width, side) => `<div class="level ${side}"><i style="width:${width}%"></i><span>${price}</span><span>${(width * 11).toLocaleString('en-US')}</span></div>`;
   const item = (id) => `<div class="item"><h3>${t[`${id}T`]}</h3><p>${t[`${id}P`]}</p></div>`;
   const qa = (i, open) => `<details${open ? ' open' : ''}><summary>${t[`q${i}`]}</summary><p>${t[`a${i}`]}</p></details>`;
   const col = (title, links) => `<div><b>${title}</b>${links.map(([label, href]) => `<a href="${href}">${label}</a>`).join('')}</div>`;
@@ -109,7 +109,7 @@ ${kinds.map((k, i) => `<div role="tabpanel" id="list-${k}" aria-labelledby="tab-
 <section id="trade"><div class="wrap stack">
 <h2>${t.tradeT}</h2>
 ${way('swap', `<div class="panel pale"><div class="cell"><span>${t.send}</span><b dir="ltr">100 USDT</b></div><div class="cell"><span>${t.receive}</span><b dir="ltr">ETH</b></div><div class="chips">${NETWORKS.map((n) => `<span dir="ltr">${n}</span>`).join('')}</div></div>`)}
-${way('spot', `<div class="panel book" dir="ltr" role="img" aria-label="${t.bookAlt}"><div class="level head"><span>PAISA/USDT · <bdi>${t.example}</bdi></span><span>PAISA</span></div>${book('0.000184', 72, 'ask')}${book('0.000183', 48, 'ask')}${book('0.000182', 26, 'ask')}<strong>0.000181</strong>${book('0.000180', 34, 'bid')}${book('0.000179', 55, 'bid')}${book('0.000178', 80, 'bid')}</div>`)}
+${way('spot', `<div class="panel book" dir="ltr" role="img" aria-label="${t.bookAlt}"><div class="level head"><span>GRAM/USDT · <bdi>${t.example}</bdi></span><span>GRAM</span></div>${book('0.6740', 72, 'ask')}${book('0.6727', 48, 'ask')}${book('0.6713', 26, 'ask')}<strong>0.6700</strong>${book('0.6687', 34, 'bid')}${book('0.6673', 55, 'bid')}${book('0.6660', 80, 'bid')}</div>`)}
 ${way('p2p', `<ol class="panel pale steps">${[1, 2, 3].map((i) => `<li><b>${t[`p2pS${i}`]}</b><span>${t[`p2pD${i}`]}</span></li>`).join('')}</ol>`)}
 </div></section>
 
