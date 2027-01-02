@@ -94,12 +94,12 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
             {m?.priceGram != null && <div className="text-xs text-slate-400">{priceText(m.priceGram, '')} GRAM</div>}
           </div>
           <div className="flex w-full items-center gap-2 sm:ms-auto sm:w-auto">
-            <button type="button" disabled={!m} onClick={() => { wantSwap(t); onNavigate('swap'); }} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" disabled={!m} onClick={() => { wantSwap(t); onNavigate('swap'); }} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand-600 px-3 py-2.5 sm:px-5 text-sm font-semibold text-white hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-40">
               <ArrowLeftRight className="h-4 w-4" />
               {tr('خرید با سواپ', 'Buy with Swap')}
             </button>
             {t.spotMarket && (
-              <button type="button" onClick={openSpot} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white/[0.07] px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/[0.12]">
+              <button type="button" onClick={openSpot} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white/[0.07] px-3 py-2.5 sm:px-5 text-sm font-semibold text-white hover:bg-white/[0.12]">
                 <BarChart3 className="h-4 w-4" />
                 {tr('معامله در اسپات', 'Trade on Spot')}
               </button>
