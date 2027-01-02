@@ -1,10 +1,10 @@
 /** One TON token: price, chart, trades, holders, pools and every risk we can read from the chain. */
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowLeftRight, BarChart3, Check, CircleCheck, Copy, ExternalLink, Globe, Send, Share2, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, BarChart3, Check, CircleCheck, Copy, ExternalLink, Globe, Info, Send, Share2, TriangleAlert } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { currentLanguage, dateLocale, tr } from '../../i18n';
 import { startAutoRefresh } from '../../lib/autoRefresh';
-import { changeColor, changeText, pctText, priceDigits, priceText, riskText, shortNumber, shortUsd, tokenUrl, useTokens, wantSwap, type TonTokenPage } from '../../lib/tonTokens';
+import { changeColor, changeText, DEX, pctText, priceDigits, priceText, riskText, shortNumber, shortUsd, tokenUrl, useTokens, wantSwap, type TonTokenPage } from '../../lib/tonTokens';
 import type { NavSection } from '../../types/exchange';
 import { shortAddr } from '../account/AccountBits';
 import { Notice, Segmented } from '../portfolio/Sheet';
@@ -15,7 +15,6 @@ import { RiskBadge, Verified } from './TokensView';
 
 const box = 'rounded-[22px] border border-slate-800/90 bg-[#0d1424]/90';
 const scan = (address: string) => `https://tonviewer.com/${address}`;
-const DEX: Record<string, string> = { stonfi: 'STON.fi', dedust: 'DeDust', tonco: 'TONCO' };
 
 export function TokenPage({ address, onBack, onNavigate }: { address: string; onBack: () => void; onNavigate: (s: NavSection) => void }) {
   const { data: t, failed } = useTokens<TonTokenPage>(`/api/tokens/${address}`);
@@ -156,7 +155,7 @@ function Safety({ t, risk }: { t: TonTokenPage; risk: NonNullable<TonTokenPage['
   const f = t.facts;
   return (
     <section className={`${box} p-4 max-lg:order-1 sm:p-5`}>
-      <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-white">{tr('بررسی امنیت', 'Safety check')}</h2><RiskBadge level={risk.level} /></div>
+      <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-white">{tr('بررسی امنیت', 'Safety check')}</h2><span className="flex items-center gap-2">{risk.score !== null && <bdi dir="ltr" className="font-mono-num text-xs text-slate-400">{risk.score}/100</bdi>}<RiskBadge level={risk.level} /></span></div>
       {risk.flags.length > 0 && (
         <ul className="mt-3 space-y-2">
           {risk.flags.map((x) => (
@@ -168,6 +167,12 @@ function Safety({ t, risk }: { t: TonTokenPage; risk: NonNullable<TonTokenPage['
         </ul>
       )}
       {risk.level === 'low' && <p className="mt-3 flex items-start gap-2 text-sm leading-6 text-emerald-200"><CircleCheck className="mt-1 h-4 w-4 flex-none" />{tr('در بررسی‌های ما هشداری پیدا نشد.', 'Our checks found no warnings.')}</p>}
+      {risk.issuer && (
+        <p className="mt-3 flex items-start gap-2 rounded-xl bg-white/[0.05] px-3 py-2 text-sm leading-6 text-slate-300">
+          <Info className="mt-1 h-4 w-4 flex-none text-brand-400" />
+          {tr('این توکن را {0} صادر می‌کند. {0} می‌تواند توکن نو بسازد و یک کیف پول را مسدود کند. این برای توکنی که صادرکنندهٔ شناخته‌شده دارد عادی است؛ پس این و کیف پول‌های بزرگ آن هشدار حساب نمی‌شود.', '{0} issues this token. It can create new tokens and freeze a wallet. That is normal for a token with a known issuer, so this and its large wallets are not counted as warnings.', risk.issuer)}
+        </p>
+      )}
       {!f && <p className="mt-3 text-sm leading-6 text-slate-400">{tr('معلومات شبکه هنوز خوانده نشده است. کمی بعد دوباره ببینید.', 'The network data has not been read yet. Look again in a moment.')}</p>}
       {f && (
         <dl className="mt-3 divide-y divide-slate-800/70">
@@ -226,18 +231,25 @@ interface TokenTrade {
   at: string;
   tx: string;
 }
-/** The last day's trades of the main pool, read by the browser from GeckoTerminal like the chart's candles. */
-function useTrades(token: string, pool: string | undefined): { trades: TokenTrade[] | null; failed: boolean } {
+/**
+ * The last day's trades of the main pool, read by the browser from GeckoTerminal like the chart's candles. It knows no trades of
+ * some pools (STON.fi's stable ones), so the next pool is asked then. `pools`: addresses with a comma between, the main one first.
+ */
+function useTrades(token: string, pools: string): { trades: TokenTrade[] | null; failed: boolean } {
   const [state, setState] = useState<{ trades: TokenTrade[] | null; failed: boolean }>({ trades: null, failed: false });
   useEffect(() => {
-    if (!pool) return;
+    if (!pools) return;
     let stop = false;
     const load = async () => {
       try {
-        const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/ton/pools/${pool}/trades`, { signal: AbortSignal.timeout(10_000) });
-        if (!r.ok) throw new Error(String(r.status));
-        const d = (await r.json()) as { data?: Array<{ id: string; attributes: Record<string, string> }> };
-        const trades = (d.data ?? []).slice(0, 50).map(({ id, attributes: a }) => {
+        let found: Array<{ id: string; attributes: Record<string, string> }> = [];
+        for (const pool of pools.split(',')) {
+          const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/ton/pools/${pool}/trades`, { signal: AbortSignal.timeout(10_000) });
+          if (!r.ok) throw new Error(String(r.status));
+          found = ((await r.json()) as { data?: typeof found }).data ?? [];
+          if (found.length) break;
+        }
+        const trades = found.slice(0, 50).map(({ id, attributes: a }) => {
           const buy = a.to_token_address === token;
           return {
             id, buy, tx: a.tx_hash, at: a.block_timestamp, usd: Number(a.volume_in_usd),
@@ -252,7 +264,7 @@ function useTrades(token: string, pool: string | undefined): { trades: TokenTrad
     void load();
     const end = startAutoRefresh(load, 60_000);
     return () => { stop = true; end(); };
-  }, [token, pool]);
+  }, [token, pools]);
   return state;
 }
 
@@ -262,7 +274,9 @@ const td = 'px-4 py-2.5 first:text-start text-end whitespace-nowrap';
 
 function Lists({ t }: { t: TonTokenPage }) {
   const [tab, setTab] = useState<'trades' | 'holders' | 'pools'>('trades');
-  const { trades, failed } = useTrades(t.address, t.market?.address);
+  const { trades, failed } = useTrades(t.address, [...new Set([t.market?.address, ...t.pools.map((p) => p.address)])].filter(Boolean).slice(0, 3).join(','));
+  /** nothing came, though the market counts trades: it is our source that does not know them */
+  const unknown = trades?.length === 0 && (t.market?.buys24h ?? 0) + (t.market?.sells24h ?? 0) > 0;
   const empty = (text: string) => <p className="px-5 py-10 text-center text-sm text-slate-400">{text}</p>;
   const table = (head: string[], rows: React.ReactNode) => (
     <div className="max-h-[440px] overflow-auto">
@@ -296,7 +310,7 @@ function Lists({ t }: { t: TonTokenPage }) {
                 <td className={td}><bdi>{shortUsd(x.usd)}</bdi></td>
               </tr>
             )))
-          : empty(trades || !t.market ? tr('در ۲۴ ساعت گذشته معامله‌ای نشده است', 'No trades in the last 24 hours') : failed ? tr('معاملات بارگذاری نشد. کمی بعد دوباره امتحان می‌شود.', 'The trades could not be loaded. We will try again soon.') : tr('در حال بارگذاری…', 'Loading…'))
+          : empty((trades && !unknown) || !t.market ? tr('در ۲۴ ساعت گذشته معامله‌ای نشده است', 'No trades in the last 24 hours') : failed || unknown ? tr('معاملات بارگذاری نشد. کمی بعد دوباره امتحان می‌شود.', 'The trades could not be loaded. We will try again soon.') : tr('در حال بارگذاری…', 'Loading…'))
       )}
       {tab === 'holders' && (
         t.facts?.top.length

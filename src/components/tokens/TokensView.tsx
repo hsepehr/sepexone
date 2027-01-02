@@ -1,8 +1,8 @@
 /** TON tokens: the list of the tokens Sepex chose. A token opens its own page, which has an address of its own. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, BadgeCheck, Search, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
+import { ArrowDown, BadgeCheck, LockKeyhole, LockKeyholeOpen, Search, Shield, ShieldAlert, ShieldCheck, ShieldQuestion, Users } from 'lucide-react';
 import { tr } from '../../i18n';
-import { changeColor, changeText, linkedToken, priceText, riskName, shortNumber, shortUsd, tokenUrl, useTokens, type RiskLevel, type TonToken } from '../../lib/tonTokens';
+import { ageText, changeColor, changeText, DEX, linkedToken, pctText, priceText, riskText, riskName, shortNumber, shortUsd, tokenUrl, useTokens, type RiskLevel, type TonToken } from '../../lib/tonTokens';
 import type { NavSection } from '../../types/exchange';
 import { Notice } from '../portfolio/Sheet';
 import { TokenIcon } from '../swap/TokenIcon';
@@ -57,15 +57,25 @@ export function Verified({ show }: { show: boolean | null }) {
   return show ? <BadgeCheck role="img" aria-label={tr('تأییدشده در TonAPI', 'Verified on TonAPI')} className="h-4 w-4 flex-none text-brand-400" /> : null;
 }
 
-type Column = 'price' | 'h1' | 'h24' | 'volume' | 'liquidity' | 'cap' | 'holders';
+const trades = ({ market: m }: TonToken) => (m && m.buys24h !== null && m.sells24h !== null ? m.buys24h + m.sells24h : null);
+const perHolder = (t: TonToken) => (t.market?.marketCap && t.holders ? t.market.marketCap / t.holders : null);
+type Column = 'price' | 'm5' | 'h1' | 'h6' | 'h24' | 'volume' | 'liquidity' | 'cap' | 'fdv' | 'trades' | 'buys' | 'holders' | 'perHolder' | 'age' | 'security';
 const VALUE: Record<Column, (t: TonToken) => number | null | undefined> = {
   price: (t) => t.market?.priceUsd,
+  m5: (t) => t.market?.change.m5,
   h1: (t) => t.market?.change.h1,
+  h6: (t) => t.market?.change.h6,
   h24: (t) => t.market?.change.h24,
   volume: (t) => t.market?.volume24h,
   liquidity: (t) => t.market?.liquidityUsd,
   cap: (t) => t.market?.marketCap,
+  fdv: (t) => t.market?.fdv,
+  trades,
+  buys: (t) => t.market?.buys24h,
   holders: (t) => t.holders,
+  perHolder,
+  age: (t) => (t.market?.createdAt ? Date.now() - Date.parse(t.market.createdAt) : null),
+  security: (t) => t.risk?.score,
 };
 type View = 'all' | 'volume' | 'up' | 'down';
 
@@ -95,19 +105,35 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
     });
   }, [data, q, view, sort]);
 
-  const columns: Array<[Column, string, string]> = [
-    ['price', tr('قیمت', 'Price'), ''],
-    ['h1', tr('۱ ساعت', '1h'), 'max-lg:hidden'],
-    ['h24', tr('۲۴ ساعت', '24h'), ''],
-    ['volume', tr('حجم ۲۴ ساعت', '24h volume'), ''],
-    ['liquidity', tr('نقدینگی', 'Liquidity'), ''],
-    ['cap', tr('ارزش بازار', 'Market cap'), 'max-lg:hidden'],
-    ['holders', tr('هولدرها', 'Holders'), 'max-lg:hidden'],
+  const columns: Array<[Column, string]> = [
+    ['price', tr('قیمت', 'Price')],
+    ['m5', tr('۵ دقیقه', '5m')],
+    ['h1', tr('۱ ساعت', '1h')],
+    ['h6', tr('۶ ساعت', '6h')],
+    ['h24', tr('۲۴ ساعت', '24h')],
+    ['volume', tr('حجم ۲۴ ساعت', '24h volume')],
+    ['liquidity', tr('نقدینگی', 'Liquidity')],
+    ['cap', tr('ارزش بازار', 'Market cap')],
+    ['fdv', 'FDV'],
+    ['trades', tr('معاملات ۲۴ ساعت', '24h trades')],
+    ['buys', tr('خرید / فروش', 'Buys / sells')],
+    ['holders', tr('هولدرها', 'Holders')],
+    ['perHolder', tr('ارزش بازار / هولدر', 'Mkt cap / holder')],
+    ['age', tr('عمر بازار', 'Age')],
+    ['security', tr('امنیت', 'Security')],
   ];
   const cell = (t: TonToken, c: Column) => {
-    if (c === 'price') return <span className="text-white">{priceText(t.market?.priceUsd)}</span>;
-    if (c === 'h1' || c === 'h24') return <span className={changeColor(t.market?.change[c])}>{changeText(t.market?.change[c])}</span>;
-    return c === 'holders' ? shortNumber(t.holders) : shortUsd(VALUE[c](t));
+    const m = t.market;
+    switch (c) {
+      case 'price': return <><span className="block font-semibold text-white rtl:text-left">{priceText(m?.priceUsd)}</span>{m?.priceGram != null && <span className="block text-xs text-slate-500 rtl:text-left">{priceText(m.priceGram, '')} GRAM</span>}</>;
+      case 'm5': case 'h1': case 'h6': case 'h24': return <span className={changeColor(m?.change[c])}>{changeText(m?.change[c])}</span>;
+      case 'buys': return <BuysSells t={t} />;
+      case 'trades': return trades(t)?.toLocaleString('en-US') ?? '—';
+      case 'holders': return shortNumber(t.holders);
+      case 'age': return <bdi className="font-sans">{ageText(m?.createdAt)}</bdi>;
+      case 'security': return <Security t={t} />;
+      default: return shortUsd(VALUE[c](t));
+    }
   };
   const link = (t: TonToken) => ({
     href: tokenUrl(t.address),
@@ -155,72 +181,84 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
       {failed !== null && !data && <Notice kind="error">{tr('صفحه بارگذاری نشد. کمی بعد دوباره امتحان کنید.', 'The page could not be loaded. Please try again later.')}</Notice>}
 
       <div className="overflow-hidden rounded-[22px] border border-slate-800/90 bg-[#0d1424]/90">
-        {/* tablets and computers */}
-        <table className="hidden w-full text-sm md:table">
-          <thead className="text-xs text-slate-400">
-            <tr>
-              <th className="px-5 py-3 text-start font-medium">{tr('توکن', 'Token')}</th>
-              {columns.map(([c, label, hide]) => (
-                <th key={c} aria-sort={sort?.by === c ? (sort.up ? 'ascending' : 'descending') : undefined} className={`px-3 py-3 text-end font-medium ${hide}`}>
-                  <button type="button" onClick={() => setSort(sort?.by === c ? { by: c, up: !sort.up } : { by: c, up: false })} className={`inline-flex cursor-pointer items-center gap-1 hover:text-white ${sort?.by === c ? 'text-white' : ''}`}>
-                    {sort?.by === c && <ArrowDown className={`h-3 w-3 ${sort.up ? 'rotate-180' : ''}`} />}
-                    {label}
-                  </button>
-                </th>
-              ))}
-              <th className="px-5 py-3 text-end font-medium">{tr('خطر', 'Risk')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((t) => (
-              <tr key={t.address} onClick={() => onOpen(t.address)} className="cursor-pointer border-t border-slate-800/80 hover:bg-white/[0.03]">
-                <td className="px-5 py-3">
-                  <a {...link(t)} onClickCapture={(e) => e.stopPropagation()} className="flex items-center gap-3"><Name t={t} /></a>
-                </td>
-                {columns.map(([c, , hide]) => <td key={c} className={`px-3 py-3 text-end font-mono-num text-slate-300 ${hide}`}><bdi dir="ltr">{cell(t, c)}</bdi></td>)}
-                <td className="px-5 py-3 text-end">{t.risk ? <RiskBadge level={t.risk.level} /> : <span className="text-slate-500">—</span>}</td>
+        {/* wider than the page: it scrolls sideways under the first column, which stays */}
+        <div className="overflow-x-auto overscroll-x-contain">
+          <table className="w-full min-w-max border-separate border-spacing-0 text-sm">
+            <thead className="text-xs text-slate-400">
+              <tr>
+                <th className={`${first} py-3 text-start font-medium`}>{tr('توکن', 'Token')}</th>
+                {columns.map(([c, label]) => (
+                  <th key={c} aria-sort={sort?.by === c ? (sort.up ? 'ascending' : 'descending') : undefined} className="px-3 py-3 text-end font-medium last:pe-5">
+                    <button type="button" onClick={() => setSort(sort?.by === c ? { by: c, up: !sort.up } : { by: c, up: false })} className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap hover:text-white ${sort?.by === c ? 'text-white' : ''}`}>
+                      {sort?.by === c && <ArrowDown className={`h-3 w-3 ${sort.up ? 'rotate-180' : ''}`} />}
+                      {label}
+                    </button>
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {/* phones */}
-        <ul className="md:hidden">
-          {rows.map((t) => (
-            <li key={t.address} className="border-t border-slate-800/80 first:border-0">
-              <a {...link(t)} className="block px-4 py-3.5 active:bg-white/[0.04]">
-                <span className="flex items-center gap-3">
-                  <Name t={t} />
-                  <span className="ms-auto flex-none text-end font-mono-num">
-                    <bdi dir="ltr" className="block text-end text-sm font-semibold text-white rtl:text-left">{priceText(t.market?.priceUsd)}</bdi>
-                    <bdi dir="ltr" className={`block text-end text-xs rtl:text-left ${changeColor(t.market?.change.h24)}`}>{changeText(t.market?.change.h24)}</bdi>
-                  </span>
-                </span>
-                <span className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-400">
-                  <span>{tr('نقدینگی', 'Liquidity')} <bdi className="font-mono-num text-slate-200">{shortUsd(t.market?.liquidityUsd)}</bdi></span>
-                  <span>{tr('حجم', 'Volume')} <bdi className="font-mono-num text-slate-200">{shortUsd(t.market?.volume24h)}</bdi></span>
-                  {t.risk && <RiskBadge level={t.risk.level} />}
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
+            </thead>
+            <tbody>
+              {rows.map((t, i) => (
+                <tr key={t.address} onClick={() => onOpen(t.address)} className="group cursor-pointer">
+                  <td className={`${first} border-t border-t-slate-800/80 py-3 group-hover:bg-[#121a2c]`}>
+                    <a {...link(t)} onClickCapture={(e) => e.stopPropagation()} className="flex items-center gap-2.5 sm:gap-3"><span className="w-4 flex-none text-center font-mono-num text-xs text-slate-500 max-sm:hidden">{i + 1}</span><Name t={t} /></a>
+                  </td>
+                  {columns.map(([c]) => <td key={c} className="whitespace-nowrap border-t border-slate-800/80 px-3 py-3 text-end font-mono-num text-slate-300 last:pe-5 group-hover:bg-white/[0.03]"><bdi dir="ltr">{cell(t, c)}</bdi></td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {!data && failed === null && <div aria-busy className="space-y-3 p-5">{[0, 1, 2].map((i) => <div key={i} className="h-10 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>}
-        {data && !rows.length && <p className="border-slate-800/80 px-5 py-10 text-center text-sm text-slate-400 md:border-t">{tr('توکنی پیدا نشد', 'No tokens found')}</p>}
+        {data && !rows.length && <p className="border-slate-800/80 px-5 py-10 text-center text-sm text-slate-400 border-t">{tr('توکنی پیدا نشد', 'No tokens found')}</p>}
       </div>
       <p className="text-xs leading-5 text-slate-500">
+        {tr('امنیت: نمره از ۱۰۰، سهم ۱۰ کیف پول بزرگ، و قفل بسته وقتی که دیگر توکن نو ساخته نمی‌شود. دلیل‌ها در صفحهٔ هر توکن است.', 'Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created. The reasons are on the page of each token.')}
+        <br />
         {tr('این معلومات مشورهٔ مالی نیست. بودن یک توکن در این لست به معنای امن بودن آن نیست.', 'This is information, not financial advice. Being in this list does not mean that a token is safe.')}
       </p>
     </div>
   );
 }
 
+/** The first column. Its own solid background: the others pass under it. */
+const first = 'sticky start-0 z-10 border-e border-e-slate-800/80 bg-[#0d1424] px-3 sm:ps-4 sm:pe-5';
+
+function BuysSells({ t: { market: m } }: { t: TonToken }) {
+  if (!m || m.buys24h === null || m.sells24h === null) return <>—</>;
+  const all = m.buys24h + m.sells24h;
+  return (
+    <span className="inline-block min-w-20">
+      <span className="flex justify-end gap-2 rtl:justify-start"><span className="text-emerald-400">{m.buys24h.toLocaleString('en-US')}</span><span className="text-rose-400">{m.sells24h.toLocaleString('en-US')}</span></span>
+      {all > 0 && <span aria-hidden className="mt-1 flex h-0.5 overflow-hidden rounded-full bg-rose-400"><span className="bg-emerald-400" style={{ width: `${(100 * m.buys24h) / all}%` }} /></span>}
+    </span>
+  );
+}
+
+/** The safety check in numbers. What is behind them is on the token's page. */
+function Security({ t: { risk, top10Pct, mintable } }: { t: TonToken }) {
+  if (!risk || risk.score === null) return <>—</>;
+  const Lock = mintable ? LockKeyholeOpen : LockKeyhole;
+  const canMint = `${tr('ساختن توکن نو', 'New tokens can be created')}: ${mintable ? tr('ممکن است', 'Yes') : tr('ممکن نیست', 'No')}`;
+  // large wallets and new tokens are normal for a token with a known issuer
+  const warn = (bad: boolean) => (bad && !risk.issuer ? 'text-rose-300' : 'text-slate-400');
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <span title={risk.flags.map(riskText).join('\n') || undefined} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold ${RISK[risk.level][1]}`}><Shield className="h-3 w-3" />{risk.score}</span>
+      {top10Pct !== null && <span title={tr('سهم ۱۰ هولدر بزرگ', 'Held by the top 10')} className={`inline-flex items-center gap-1 text-xs ${warn(top10Pct >= 50)}`}><Users className="h-3 w-3" />{pctText(Math.floor(top10Pct))}</span>}
+      {mintable !== null && <span role="img" title={canMint} aria-label={canMint} className={mintable ? warn(true) : 'text-emerald-300'}><Lock className="h-3.5 w-3.5" /></span>}
+    </span>
+  );
+}
+
 function Name({ t }: { t: TonToken }) {
+  const m = t.native ? null : t.market;
   return (
     <>
       <TokenIcon symbol={t.symbol} logoUrl={t.imageUrl || undefined} size={36} />
       <span className="min-w-0">
-        <span className="flex items-center gap-1 font-bold text-white"><bdi className="truncate">{t.symbol}</bdi><Verified show={t.verified} /></span>
-        <bdi className="block max-w-[150px] truncate text-xs text-slate-400">{t.name}</bdi>
+        <span className="flex items-center gap-1 font-bold text-white"><bdi className="max-w-[90px] truncate sm:max-w-[120px]">{t.symbol}</bdi><Verified show={t.verified} />{m?.quote && <bdi dir="ltr" className="text-xs font-normal text-slate-500 max-sm:hidden">/{m.quote}</bdi>}</span>
+        <span className="block max-w-[90px] truncate text-xs text-slate-400 sm:max-w-[190px]"><bdi>{t.name}</bdi>{m?.dex && <span className="text-slate-500 max-sm:hidden"> · <bdi>{DEX[m.dex] ?? m.dex}</bdi></span>}</span>
       </span>
     </>
   );
