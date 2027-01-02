@@ -204,7 +204,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
       icon: Sprout,
       items: [
         { id: 'pools', section: sections.yield, label: L('استخر', 'Pool'), hint: L('تأمین نقدینگی و کارمزد', 'Provide liquidity, earn fees'), icon: Droplets },
-        { id: 'staking', section: sections.yield, label: labels.nav.staking, hint: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), icon: Coins },
+        { id: 'staking', section: sections.yield, label: labels.nav.staking, hint: L('توکن استیک کنید و سود بگیرید', 'Stake tokens and earn'), icon: Coins },
         { id: 'points', section: sections.rewards, label: L('پوینت', 'Points'), hint: L('پوینت معامله و تسک‌ها', 'Points for trades and tasks'), icon: Sparkles },
         { id: 'rewards', section: sections.rewards, label: L('ریوارد', 'Rewards'), hint: L('دعوت دوستان و کمیسیون فیوچرز', 'Futures commission for invites'), icon: Percent, futuresPath: PATHS.affiliate },
         { id: 'gifts', section: sections.giving, label: giftName(), hint: L('تحفهٔ توکن با کد', 'Token gifts with a code'), icon: Gift },
