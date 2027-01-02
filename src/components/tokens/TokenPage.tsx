@@ -27,9 +27,10 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
     setTimeout(() => setCopied(''), 1500);
   };
   const symbol = t?.symbol ?? '';
+  const native = t?.native ?? false;
   const chart = useMemo<ChartMarket | null>(
-    () => (symbol ? { symbol: `${symbol}/USD`, base: symbol, quote: 'USD', feed: { base: { kind: 'dex', code: symbol, network: 'ton', address }, quote: { kind: 'stable', code: 'USD' } } } : null),
-    [symbol, address],
+    () => (symbol ? { symbol: `${symbol}/USD`, base: symbol, quote: 'USD', feed: { base: native ? { kind: 'binance', code: 'GRAM', tickers: ['GRAM', 'TON'] } : { kind: 'dex', code: symbol, network: 'ton', address }, quote: { kind: 'stable', code: 'USD' } } } : null),
+    [symbol, address, native],
   );
   const backButton = (
     <button type="button" onClick={onBack} className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-slate-400 hover:text-white">
@@ -60,12 +61,12 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
     window.history.replaceState(null, '', `/?section=spot&market=${t.spotMarket}`);
     onNavigate('spot');
   };
-  const links = [
+  const links = ([
     [t.links.website, tr('وب‌سایت', 'Website'), Globe],
     [t.links.telegram, 'Telegram', Send],
     [t.links.twitter, 'X', ExternalLink],
-    [scan(t.address), 'Tonviewer', ExternalLink],
-  ] as const;
+    [t.native ? '' : scan(t.address), 'Tonviewer', ExternalLink],
+  ] as const).filter(([href]) => href);
   const round = 'grid h-10 w-10 flex-none cursor-pointer place-items-center rounded-full bg-white/[0.07] text-slate-300 hover:bg-white/[0.12] hover:text-white';
 
   return (
@@ -76,13 +77,16 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
           <div className="flex min-w-0 items-center gap-3">
             <TokenIcon symbol={t.symbol} logoUrl={t.imageUrl || undefined} size={48} />
             <div className="min-w-0">
-              <h1 className="flex items-center gap-1.5 text-xl font-bold text-white"><bdi className="truncate">{t.symbol}</bdi><Verified show={t.verified} /><RiskBadge level={t.risk.level} /></h1>
+              <h1 className="flex items-center gap-1.5 text-xl font-bold text-white"><bdi className="truncate">{t.symbol}</bdi><Verified show={t.verified} />{t.risk && <RiskBadge level={t.risk.level} />}</h1>
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
                 <bdi>{t.name}</bdi>
-                <button type="button" onClick={() => void copy('address', t.address)} aria-label={tr('کاپی آدرس', 'Copy address')} className="inline-flex cursor-pointer items-center gap-1 font-mono-num hover:text-white">
-                  <bdi dir="ltr">{shortAddr(t.address, 6, 4)}</bdi>
-                  {copied === 'address' ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
-                </button>
+                {/* GRAM has no contract: money sent to its address is lost */}
+                {!t.native && (
+                  <button type="button" onClick={() => void copy('address', t.address)} aria-label={tr('کاپی آدرس', 'Copy address')} className="inline-flex cursor-pointer items-center gap-1 font-mono-num hover:text-white">
+                    <bdi dir="ltr">{shortAddr(t.address, 6, 4)}</bdi>
+                    {copied === 'address' ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -117,19 +121,19 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
           <Lists t={t} />
         </div>
         <div className="min-w-0 max-lg:contents lg:space-y-4">
-          <Safety t={t} />
+          {t.risk && <Safety t={t} risk={t.risk} />}
           <Numbers t={t} />
-          <section className={`${box} space-y-3 p-4 max-lg:order-5 sm:p-5`}>
+          {(about || links.length > 0) && <section className={`${box} space-y-3 p-4 max-lg:order-5 sm:p-5`}>
             {about && <p dir="auto" className="whitespace-pre-line break-words text-sm leading-6 text-slate-300">{about}</p>}
-            <div className="flex flex-wrap gap-2">
-              {links.filter(([href]) => href).map(([href, label, Icon]) => (
+            {links.length > 0 && <div className="flex flex-wrap gap-2">
+              {links.map(([href, label, Icon]) => (
                 <a key={label} href={href} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.12]">
                   <Icon className="h-3.5 w-3.5" />
                   {label}
                 </a>
               ))}
-            </div>
-          </section>
+            </div>}
+          </section>}
         </div>
       </div>
       <p className="text-xs leading-5 text-slate-500">
@@ -148,14 +152,14 @@ function Line({ label, words, children }: { label: string; /** words or a date, 
   );
 }
 
-function Safety({ t }: { t: TonTokenPage }) {
+function Safety({ t, risk }: { t: TonTokenPage; risk: NonNullable<TonTokenPage['risk']> }) {
   const f = t.facts;
   return (
     <section className={`${box} p-4 max-lg:order-1 sm:p-5`}>
-      <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-white">{tr('بررسی امنیت', 'Safety check')}</h2><RiskBadge level={t.risk.level} /></div>
-      {t.risk.flags.length > 0 && (
+      <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-white">{tr('بررسی امنیت', 'Safety check')}</h2><RiskBadge level={risk.level} /></div>
+      {risk.flags.length > 0 && (
         <ul className="mt-3 space-y-2">
-          {t.risk.flags.map((x) => (
+          {risk.flags.map((x) => (
             <li key={x.code} className={`flex items-start gap-2 rounded-xl px-3 py-2 text-sm leading-6 ${x.serious ? 'bg-rose-500/10 text-rose-200' : 'bg-amber-400/10 text-amber-200'}`}>
               <TriangleAlert className="mt-1 h-4 w-4 flex-none" />
               {riskText(x)}
@@ -163,7 +167,7 @@ function Safety({ t }: { t: TonTokenPage }) {
           ))}
         </ul>
       )}
-      {t.risk.level === 'low' && <p className="mt-3 flex items-start gap-2 text-sm leading-6 text-emerald-200"><CircleCheck className="mt-1 h-4 w-4 flex-none" />{tr('در بررسی‌های ما هشداری پیدا نشد.', 'Our checks found no warnings.')}</p>}
+      {risk.level === 'low' && <p className="mt-3 flex items-start gap-2 text-sm leading-6 text-emerald-200"><CircleCheck className="mt-1 h-4 w-4 flex-none" />{tr('در بررسی‌های ما هشداری پیدا نشد.', 'Our checks found no warnings.')}</p>}
       {!f && <p className="mt-3 text-sm leading-6 text-slate-400">{tr('معلومات شبکه هنوز خوانده نشده است. کمی بعد دوباره ببینید.', 'The network data has not been read yet. Look again in a moment.')}</p>}
       {f && (
         <dl className="mt-3 divide-y divide-slate-800/70">
@@ -202,9 +206,9 @@ function Numbers({ t }: { t: TonTokenPage }) {
         <Line label={tr('ارزش بازار', 'Market cap')}>{shortUsd(m?.marketCap)}</Line>
         <Line label={tr('نقدینگی', 'Liquidity')}>{shortUsd(m?.liquidityUsd)}</Line>
         <Line label={tr('حجم ۲۴ ساعت', '24h volume')}>{shortUsd(m?.volume24h)}</Line>
-        <Line label={tr('خرید / فروش ۲۴ ساعت', '24h buys / sells')}>{m ? `${m.buys24h} / ${m.sells24h}` : '—'}</Line>
-        <Line label={tr('هولدرها', 'Holders')}>{t.holders?.toLocaleString('en-US') ?? '—'}</Line>
-        <Line label={tr('عرضهٔ کل', 'Total supply')}>{shortNumber(t.facts?.totalSupply)}</Line>
+        {!t.native && <Line label={tr('خرید / فروش ۲۴ ساعت', '24h buys / sells')}>{m ? `${m.buys24h} / ${m.sells24h}` : '—'}</Line>}
+        {!t.native && <Line label={tr('هولدرها', 'Holders')}>{t.holders?.toLocaleString('en-US') ?? '—'}</Line>}
+        <Line label={tr('عرضهٔ کل', 'Total supply')}>{shortNumber(t.facts?.totalSupply ?? m?.supply)}</Line>
         {m?.createdAt && <Line label={tr('شروع بازار', 'Market opened')} words>{new Date(m.createdAt).toLocaleDateString(dateLocale(), { dateStyle: 'medium' })}</Line>}
       </dl>
     </section>
@@ -277,7 +281,7 @@ function Lists({ t }: { t: TonTokenPage }) {
           onChange={setTab}
           options={[
             { id: 'trades', label: tr('معاملات', 'Trades') },
-            { id: 'holders', label: tr('هولدرها', 'Holders') },
+            ...(t.native ? [] : [{ id: 'holders' as const, label: tr('هولدرها', 'Holders') }]),
             { id: 'pools', label: tr('استخرها', 'Pools') },
           ]}
         />

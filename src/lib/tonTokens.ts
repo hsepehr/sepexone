@@ -15,8 +15,8 @@ export interface TokenPool {
   dex: string;
   quote: string;
   priceUsd: number | null;
-  volume24h: number;
-  liquidityUsd: number;
+  volume24h: number | null;
+  liquidityUsd: number | null;
 }
 export interface TonToken {
   address: string;
@@ -26,6 +26,8 @@ export interface TonToken {
   imageUrl: string;
   /** its Sepex Spot market, when it has one */
   spotMarket: string | null;
+  /** GRAM, the coin of the network: no contract, so no holders, owner or risk */
+  native: boolean;
   holders: number | null;
   verified: boolean | null;
   market:
@@ -34,12 +36,13 @@ export interface TonToken {
         change: Record<'m5' | 'h1' | 'h6' | 'h24', number | null>;
         marketCap: number | null;
         fdv: number | null;
-        buys24h: number;
-        sells24h: number;
+        supply?: number | null;
+        buys24h: number | null;
+        sells24h: number | null;
         createdAt: string | null;
       })
     | null;
-  risk: { level: RiskLevel; flags: RiskFlag[] };
+  risk: { level: RiskLevel; flags: RiskFlag[] } | null;
 }
 export interface TonTokenPage extends TonToken {
   about: { fa: string; en: string };

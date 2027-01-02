@@ -7,6 +7,8 @@
  *   facts    Toncenter: supply, can the admin still mint, the biggest holders, who holds the liquidity (LP) tokens.
  *            TonAPI: how many holders, and if it is on the verified list. GeckoTerminal counts holders when TonAPI can't.
  *            STON.fi: picture, and warning tags (fake, honeypot, blacklisted, tax).
+ *   GRAM     the coin of the network has no contract, owner or list of holders, so it has no facts and no risk. Its price is
+ *            Binance's; its market cap, supply, liquidity and pools on TON are GeckoTerminal's.
  * The chart and the list of trades are read by the visitor's browser (src/components/tokens), not here.
  *
  * Everybody gets the same answer from memory, so more visitors do not mean more requests: the market is asked at most once a
@@ -61,16 +63,18 @@ export interface Pool {
   dex: string;
   quote: string;
   priceUsd: number | null;
-  volume24h: number;
-  liquidityUsd: number;
+  volume24h: number | null;
+  liquidityUsd: number | null;
 }
 export interface Market extends Pool {
+  /** only for GRAM; a jetton's supply is in its facts */
+  supply?: number | null;
   priceGram: number | null;
   change: { m5: number | null; h1: number | null; h6: number | null; h24: number | null };
   marketCap: number | null;
   fdv: number | null;
-  buys24h: number;
-  sells24h: number;
+  buys24h: number | null;
+  sells24h: number | null;
   createdAt: string | null;
 }
 
@@ -182,7 +186,7 @@ function toMarket(p: DexPair, gramUsd: number | null): Market {
   return {
     ...pool,
     priceUsd: today(pool.priceUsd),
-    liquidityUsd: pool.liquidityUsd * k,
+    liquidityUsd: today(pool.liquidityUsd),
     priceGram,
     change: { m5: change('m5'), h1: change('h1'), h6: change('h6'), h24: change('h24') },
     marketCap: today(num(p.marketCap)),
@@ -191,6 +195,47 @@ function toMarket(p: DexPair, gramUsd: number | null): Market {
     sells24h: p.txns?.h24?.sells ?? 0,
     createdAt: p.pairCreatedAt ? new Date(p.pairCreatedAt).toISOString() : null,
   };
+}
+
+const BINANCE = 'https://data-api.binance.vision/api/v3/ticker';
+const GECKO_GRAM = `https://api.geckoterminal.com/api/v2/networks/ton/tokens/${GRAM}`;
+/** GRAM's own market. What GeckoTerminal did not answer now stays as in `old`. Throws when nobody knows the price. */
+async function gramMarket(deps: TokenDeps, old: Market | null | undefined): Promise<Market> {
+  const soft = (url: string) => deps.json(url).catch((e: Error) => (console.warn(`[tokens] GRAM: ${e.message}`), null));
+  const [day, h6, h1, m5, gecko] = (await Promise.all([
+    soft(`${BINANCE}/24hr?symbol=GRAMUSDT`),
+    ...['6h', '1h', '5m'].map((w) => soft(`${BINANCE}?symbol=GRAMUSDT&windowSize=${w}`)),
+    soft(GECKO_GRAM),
+  ])) as Array<{ lastPrice?: string; priceChangePercent?: string; data?: unknown } | null>;
+  const g = gecko?.data as { attributes?: Record<string, unknown> & { volume_usd?: { h24?: string } }; relationships?: { top_pools?: { data?: Array<{ id?: string }> } } } | undefined;
+  const a = g?.attributes;
+  const priceUsd = num(day?.lastPrice) || num(a?.price_usd);
+  if (!priceUsd) throw new Error('no price for GRAM');
+  return {
+    address: g?.relationships?.top_pools?.data?.[0]?.id?.replace(/^ton_/, '') ?? old?.address ?? '',
+    dex: '', quote: 'USD', priceUsd, priceGram: null,
+    volume24h: num(a?.volume_usd?.h24) ?? old?.volume24h ?? null,
+    liquidityUsd: num(a?.total_reserve_in_usd) ?? old?.liquidityUsd ?? null,
+    marketCap: num(a?.market_cap_usd) ?? old?.marketCap ?? null,
+    fdv: num(a?.fdv_usd) ?? old?.fdv ?? null,
+    supply: num(a?.normalized_total_supply) ?? old?.supply ?? null,
+    change: { m5: num(m5?.priceChangePercent), h1: num(h1?.priceChangePercent), h6: num(h6?.priceChangePercent), h24: num(day?.priceChangePercent) },
+    buys24h: null, sells24h: null, createdAt: null,
+  };
+}
+/** The deepest pools with GRAM on either side; `quote` is the other token. */
+function gramPools(d: unknown): Pool[] {
+  const all = (d as { data?: Array<{ attributes?: Record<string, unknown> & { volume_usd?: { h24?: string } }; relationships?: Record<string, { data?: { id?: string } }> }> } | null)?.data ?? [];
+  return all.flatMap(({ attributes: a, relationships: r }) => {
+    // "USD₮ / TON 0.1%"
+    const names = String(a?.name ?? '').replace(/ [\d.]+%$/, '').split(' / ');
+    if (!a?.address || names.length !== 2) return [];
+    const first = r?.base_token?.data?.id === `ton_${GRAM}`;
+    return [{
+      address: String(a.address), dex: String(r?.dex?.data?.id ?? '').replace(/-v2$/, ''), quote: names[first ? 1 : 0],
+      priceUsd: num(first ? a.base_token_price_usd : a.quote_token_price_usd), volume24h: num(a.volume_usd?.h24), liquidityUsd: num(a.reserve_in_usd),
+    }];
+  }).sort((x, y) => (y.liquidityUsd ?? 0) - (x.liquidityUsd ?? 0)).slice(0, 10);
 }
 /** The pools where this token is the one being priced, the deepest first. */
 const pairsOf = (all: unknown, address: string): DexPair[] =>
@@ -326,7 +371,7 @@ export function riskOf(facts: Facts | null, market: Market | null | undefined, n
   if (facts?.mintable) add('mintable', true);
   if (facts && facts.top10Pct >= 50) add('top10', facts.top10Pct >= 80, facts.top10Pct);
   if (market === null) add('no_market', true);
-  if (market && market.liquidityUsd < 20_000) add('liquidity', market.liquidityUsd < 5_000, market.liquidityUsd);
+  if (market && market.liquidityUsd !== null && market.liquidityUsd < 20_000) add('liquidity', market.liquidityUsd < 5_000, market.liquidityUsd);
   if (facts?.lp && facts.lp.wallets >= 50) add('lp_wallets', false, facts.lp.wallets);
   if (market?.createdAt && now - Date.parse(market.createdAt) < 7 * 86_400_000) add('new', false);
   const serious = flags.filter((f) => f.serious).length;
@@ -340,8 +385,8 @@ export function riskOf(facts: Facts | null, market: Market | null | undefined, n
 
 const COLUMNS = `t.address, t.symbol, t.name, t.decimals, t.image_url AS "imageUrl", t.about_fa AS "aboutFa", t.about_en AS "aboutEn", t.website, t.telegram, t.twitter,
   t.visible, t.facts, t.facts_at AS "factsAt"`;
-const SPOT = `SELECT m.symbol, a.contract_address AS address FROM markets m JOIN assets a ON a.code = m.base_asset
-  WHERE a.chain = 'TON' AND a.contract_address IS NOT NULL AND a.is_active AND a.delisted_at IS NULL AND m.status = 'active'
+const SPOT = `SELECT m.symbol, coalesce(a.contract_address, '${GRAM}') AS address FROM markets m JOIN assets a ON a.code = m.base_asset
+  WHERE a.chain = 'TON' AND (a.contract_address IS NOT NULL OR a.code = 'GRAM') AND a.is_active AND a.delisted_at IS NULL AND m.status = 'active'
   ORDER BY m.quote_asset <> 'USDT', m.symbol`;
 
 const LINKS = {
@@ -410,8 +455,18 @@ export class TokenBoard {
       this.marketsAt = now;
       const gram = (await this.deps.json('https://data-api.binance.vision/api/v3/ticker/price?symbol=GRAMUSDT').catch(() => null)) as { price?: string } | null;
       const gramUsd = num(gram?.price) || null;
-      for (let i = 0; i < rows.length; i += DEX_BATCH) {
-        const part = rows.slice(i, i + DEX_BATCH).map((r) => r.address);
+      if (rows.some((r) => r.address === GRAM)) {
+        try {
+          this.marketOf.set(GRAM, { at: now, market: await gramMarket(this.deps, this.marketOf.get(GRAM)?.market) });
+          this.failedAt.delete(`m:${GRAM}`);
+        } catch (e) {
+          console.warn(`[tokens] markets: ${(e as Error).message}`);
+          this.failedAt.set(`m:${GRAM}`, now);
+        }
+      }
+      const jettons = rows.map((r) => r.address).filter((a) => a !== GRAM);
+      for (let i = 0; i < jettons.length; i += DEX_BATCH) {
+        const part = jettons.slice(i, i + DEX_BATCH);
         try {
           const all = await this.deps.json(`https://api.dexscreener.com/tokens/v1/ton/${part.join(',')}`);
           if (!Array.isArray(all)) throw new Error('unexpected answer');
@@ -435,7 +490,7 @@ export class TokenBoard {
   }
 
   /** A number of holders that nobody could give is asked for again sooner. */
-  private isOld = (r: Row, age: number) => !r.facts || !r.factsAt || this.deps.now() - r.factsAt.getTime() >= (r.facts.holders === null ? age / 12 : age);
+  private isOld = (r: Row, age: number) => r.address !== GRAM && (!r.facts || !r.factsAt || this.deps.now() - r.factsAt.getTime() >= (r.facts.holders === null ? age / 12 : age));
 
   /** Reads the chain again and keeps the answer. One check at a time for each token. */
   private check(r: Row): Promise<void> {
@@ -465,9 +520,11 @@ export class TokenBoard {
     const market = this.market(r.address);
     return {
       address: r.address, symbol: r.symbol, name: r.name, decimals: r.decimals, imageUrl: r.imageUrl, spotMarket: r.spotMarket,
+      /** GRAM, the coin of the network: there is no contract to check, so no risk is shown */
+      native: r.address === GRAM,
       holders: r.facts?.holders ?? null, verified: r.facts?.verified ?? null,
       market: market ?? null,
-      risk: riskOf(r.facts, market, this.deps.now()),
+      risk: r.address === GRAM ? null : riskOf(r.facts, market, this.deps.now()),
     };
   }
 
@@ -506,7 +563,9 @@ export class TokenBoard {
     const now = this.deps.now();
     const hit = this.poolsOf.get(address);
     if (hit && now - hit.at < 5 * MARKET_MS) return hit.value;
-    const value = this.deps.json(`https://api.dexscreener.com/token-pairs/v1/ton/${address}`).then((d) => pairsOf(d, address).slice(0, 10).map(toPool));
+    const value = address === GRAM
+      ? this.deps.json(`${GECKO_GRAM}/pools?page=1`).then(gramPools)
+      : this.deps.json(`https://api.dexscreener.com/token-pairs/v1/ton/${address}`).then((d) => pairsOf(d, address).slice(0, 10).map(toPool));
     const mine = { at: now, value };
     this.poolsOf.set(address, mine);
     value.catch(() => { if (this.poolsOf.get(address) === mine) this.poolsOf.delete(address); });
@@ -535,15 +594,24 @@ export class TokenBoard {
     this.rows = null;
   }
 
+  private async gram() {
+    const d = (await this.deps.json(`https://api.ston.fi/v1/assets/${GRAM}`).catch(() => null)) as { asset?: { image_url?: string } } | null;
+    return {
+      symbol: 'GRAM', name: 'Gram', decimals: 9, facts: null,
+      imageUrl: /^https:\/\/\S{1,500}$/.test(d?.asset?.image_url ?? '') ? d!.asset!.image_url! : '',
+      about: 'The coin of the TON network. Every fee on the network is paid with it.',
+      aboutFa: 'سکهٔ اصلی شبکهٔ TON. تمام کارمزدهای شبکه با آن پرداخت می‌شود.',
+    };
+  }
   async add(value: unknown, adminUid: string): Promise<void> {
     const address = friendly(String(value ?? '').trim());
     if (!address) throw new TokenError(400, 'This is not a TON address');
-    if (address === GRAM) throw new TokenError(400, 'GRAM is the coin of the network, not a token');
     const n = await this.pool().query<{ n: number; here: boolean }>('SELECT count(*)::int AS n, coalesce(bool_or(address = $1), false) AS here FROM ton_tokens', [address]);
     if (n.rows[0].here) throw new TokenError(409, 'This token is already in the list');
     if (n.rows[0].n >= MAX_TOKENS) throw new TokenError(409, `At most ${MAX_TOKENS} tokens`);
-    let c: Checked | null;
-    try {
+    let c: (Omit<Checked, 'facts'> & { facts: Facts | null; aboutFa?: string }) | null;
+    if (address === GRAM) c = await this.gram();
+    else try {
       const pairs = pairsOf(await this.deps.json(`https://api.dexscreener.com/tokens/v1/ton/${address}`).catch(() => []), address);
       c = await checkOnChain(address, pairs[0] ? friendly(pairs[0].pairAddress) : null, this.deps);
     } catch {
@@ -552,9 +620,9 @@ export class TokenBoard {
     if (!c) throw new TokenError(404, 'There is no token (jetton) at this address');
     if (!c.symbol || !c.name) throw new TokenError(422, 'This token has no name on the network');
     await this.pool().query(
-      `INSERT INTO ton_tokens (address, symbol, name, decimals, image_url, about_en, facts, facts_at, position, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT coalesce(max(position), 0) + 1 FROM ton_tokens), $9) ON CONFLICT (address) DO NOTHING`,
-      [address, c.symbol, c.name, c.decimals, c.imageUrl, c.about, JSON.stringify(c.facts), new Date(this.deps.now()), adminUid],
+      `INSERT INTO ton_tokens (address, symbol, name, decimals, image_url, about_en, about_fa, facts, facts_at, position, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT coalesce(max(position), 0) + 1 FROM ton_tokens), $10) ON CONFLICT (address) DO NOTHING`,
+      [address, c.symbol, c.name, c.decimals, c.imageUrl, c.about, c.aboutFa ?? '', c.facts && JSON.stringify(c.facts), c.facts && new Date(this.deps.now()), adminUid],
     );
     this.changed();
   }
@@ -596,6 +664,7 @@ export class TokenBoard {
     const address = await this.mustHave(this.pool(), value);
     const r = (await this.load()).find((x) => x.address === address);
     if (!r) throw new TokenError(404, 'This token is not in the list');
+    if (address === GRAM) return; // nothing on the chain to check
     await this.check(r).catch(() => {
       throw new TokenError(503, 'The TON network did not answer. Try again in a minute.');
     });
