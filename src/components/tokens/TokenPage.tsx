@@ -1,19 +1,17 @@
 /** One TON token: price, chart, trades, holders, pools and what the chain says about it. */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowLeftRight, BarChart3, Check, Copy, ExternalLink, Globe, Send, Share2 } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { currentLanguage, dateLocale, tr } from '../../i18n';
-import { startAutoRefresh } from '../../lib/autoRefresh';
-import { changeColor, changeText, DEX, pctText, priceDigits, priceText, shortNumber, shortUsd, tokenUrl, useTokens, wantSwap, type TonTokenPage } from '../../lib/tonTokens';
+import { CARD, changeColor, changeText, DEX, pctText, priceDigits, priceText, shortNumber, shortUsd, tokenUrl, useTokens, wantSwap, type TokenTrade, type TonTokenPage } from '../../lib/tonTokens';
 import type { NavSection } from '../../types/exchange';
 import { shortAddr } from '../account/AccountBits';
-import { Notice, Segmented } from '../portfolio/Sheet';
+import { Notice } from '../portfolio/Sheet';
 import type { ChartMarket } from '../spot/TradingViewChart';
 import { TradingViewChart } from '../spot/TradingViewChart';
 import { TokenIcon } from '../swap/TokenIcon';
 import { Verified } from './TokensView';
 
-const box = 'rounded-[22px] border border-slate-800/90 bg-[#0d1424]/90';
 const scan = (address: string) => `https://tonviewer.com/${address}`;
 
 export function TokenPage({ address, onBack, onNavigate }: { address: string; onBack: () => void; onNavigate: (s: NavSection) => void }) {
@@ -32,19 +30,19 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
     [symbol, address, native],
   );
   const backButton = (
-    <button type="button" onClick={onBack} className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-slate-400 hover:text-white">
+    <button type="button" onClick={onBack} className="inline-flex cursor-pointer items-center gap-1.5 px-2 py-1 text-sm text-slate-400 hover:text-white md:px-1 md:py-0">
       <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
       {tr('همهٔ توکن‌ها', 'All tokens')}
     </button>
   );
-  const page = 'mx-auto max-w-6xl space-y-4 px-3 py-5 pb-28 sm:px-6 md:pb-10';
+  const page = 'mx-auto max-w-[1920px] space-y-1 px-1 py-2 pb-24 md:space-y-3 md:px-3 md:py-3 md:pb-10';
   if (!t) {
     return (
       <div className={page}>
         {backButton}
         {failed === 404 ? <Notice kind="warn">{tr('این توکن در لست Sepex نیست.', 'This token is not in the Sepex list.')}</Notice>
           : failed !== null ? <Notice kind="error">{tr('صفحه بارگذاری نشد. کمی بعد دوباره امتحان کنید.', 'The page could not be loaded. Please try again later.')}</Notice>
-            : <div aria-busy className="space-y-4"><div className={`${box} h-28 animate-pulse`} /><div className={`${box} h-96 animate-pulse`} /></div>}
+            : <div aria-busy className="space-y-3"><div className={`${CARD} h-28 animate-pulse`} /><div className={`${CARD} h-96 animate-pulse`} /></div>}
       </div>
     );
   }
@@ -66,17 +64,17 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
     [t.links.twitter, 'X', ExternalLink],
     [t.native ? '' : scan(t.address), 'Tonviewer', ExternalLink],
   ] as const).filter(([href]) => href);
-  const round = 'grid h-10 w-10 flex-none cursor-pointer place-items-center rounded-full bg-white/[0.07] text-slate-300 hover:bg-white/[0.12] hover:text-white';
+  const round = 'grid h-9 w-9 flex-none cursor-pointer place-items-center rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white';
 
   return (
     <div className={page}>
       {backButton}
-      <header className={`${box} p-4 sm:p-5`}>
-        <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
+      <header className={`${CARD} px-3 py-3 md:px-4`}>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div className="flex min-w-0 items-center gap-3">
-            <TokenIcon symbol={t.symbol} logoUrl={t.imageUrl || undefined} size={48} />
+            <TokenIcon symbol={t.symbol} logoUrl={t.imageUrl || undefined} size={40} />
             <div className="min-w-0">
-              <h1 className="flex items-center gap-1.5 text-xl font-bold text-white"><bdi className="truncate">{t.symbol}</bdi><Verified show={t.verified} /></h1>
+              <h1 className="flex items-center gap-1.5 text-lg font-bold text-white"><bdi className="truncate">{t.symbol}</bdi><Verified show={t.verified} /></h1>
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
                 <bdi>{t.name}</bdi>
                 {/* GRAM has no contract: money sent to its address is lost */}
@@ -90,16 +88,16 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
             </div>
           </div>
           <div dir="ltr" className="font-mono-num rtl:text-right">
-            <div className="flex items-baseline gap-2"><span className="text-2xl font-bold text-white">{priceText(m?.priceUsd)}</span><span className={`text-sm font-semibold ${changeColor(m?.change.h24)}`}>{changeText(m?.change.h24)}</span></div>
+            <div className="flex items-baseline gap-2"><span className="text-xl font-semibold text-white">{priceText(m?.priceUsd)}</span><span className={`text-sm font-semibold ${changeColor(m?.change.h24)}`}>{changeText(m?.change.h24)}</span></div>
             {m?.priceGram != null && <div className="text-xs text-slate-400">{priceText(m.priceGram, '')} GRAM</div>}
           </div>
           <div className="flex w-full items-center gap-2 sm:ms-auto sm:w-auto">
-            <button type="button" disabled={!m} onClick={() => { wantSwap(t); onNavigate('swap'); }} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand-600 px-3 py-2.5 sm:px-5 text-sm font-semibold text-white hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" disabled={!m} onClick={() => { wantSwap(t); onNavigate('swap'); }} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-brand-600 px-3 py-2 sm:px-4 text-sm font-semibold text-white hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-40">
               <ArrowLeftRight className="h-4 w-4" />
               {tr('خرید با سواپ', 'Buy with Swap')}
             </button>
             {t.spotMarket && (
-              <button type="button" onClick={openSpot} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white/[0.07] px-3 py-2.5 sm:px-5 text-sm font-semibold text-white hover:bg-white/[0.12]">
+              <button type="button" onClick={openSpot} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-slate-800 px-3 py-2 sm:px-4 text-sm font-semibold text-white hover:bg-slate-700">
                 <BarChart3 className="h-4 w-4" />
                 {tr('معامله در اسپات', 'Trade on Spot')}
               </button>
@@ -109,24 +107,24 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
         </div>
       </header>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* phones have one column: the chart, the numbers, the trades, the text */}
-        <div className="min-w-0 max-lg:contents lg:space-y-4">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-1 md:gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+        {/* phones have one column: the chart, the numbers, the trades, the token, the text */}
+        <div className="min-w-0 max-lg:contents lg:space-y-3">
           {m && chart && (
-            <section aria-label={tr('چارت', 'Chart')} className={`${box} h-[360px] min-w-0 overflow-hidden max-lg:order-2 sm:h-[440px]`}>
+            <section aria-label={tr('چارت', 'Chart')} className={`${CARD} h-[380px] min-w-0 overflow-hidden max-lg:order-2 sm:h-[460px] xl:h-[560px]`}>
               <TradingViewChart market={chart} priceDp={priceDigits(m.priceUsd)} livePrice={m.priceUsd} phone={!wide} />
             </section>
           )}
           <Lists t={t} />
+          <Details t={t} copied={copied} copy={copy} />
         </div>
-        <div className="min-w-0 max-lg:contents lg:space-y-4">
+        <div className="min-w-0 max-lg:contents lg:space-y-3">
           <Numbers t={t} />
-          {!t.native && <Details t={t} />}
-          {(about || links.length > 0) && <section className={`${box} space-y-3 p-4 max-lg:order-5 sm:p-5`}>
+          {(about || links.length > 0) && <section className={`${CARD} space-y-3 p-3 max-lg:order-5 md:p-4`}>
             {about && <p dir="auto" className="whitespace-pre-line break-words text-sm leading-6 text-slate-300">{about}</p>}
             {links.length > 0 && <div className="flex flex-wrap gap-2">
               {links.map(([href, label, Icon]) => (
-                <a key={label} href={href} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.12]">
+                <a key={label} href={href} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700">
                   <Icon className="h-3.5 w-3.5" />
                   {label}
                 </a>
@@ -135,7 +133,7 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
           </section>}
         </div>
       </div>
-      <p className="text-xs leading-5 text-slate-500">
+      <p className="px-2 text-xs leading-5 text-slate-500 md:px-1">
         {tr('این معلومات مشورهٔ مالی نیست. بودن یک توکن در این لست به معنای امن بودن آن نیست.', 'This is information, not financial advice. Being in this list does not mean that a token is safe.')}
       </p>
     </div>
@@ -144,33 +142,103 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
 
 function Line({ label, words, children }: { label: string; /** words or a date, not a number */ words?: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
-      <dt className="text-slate-400">{label}</dt>
+    <div className="flex items-center justify-between gap-3 py-2 text-sm">
+      <dt className="flex-none text-slate-500">{label}</dt>
       <dd className={`min-w-0 truncate text-end text-slate-100 ${words ? '' : 'font-mono-num'}`}><bdi>{children}</bdi></dd>
     </div>
   );
 }
 
-/** What the chain says about the token, as plain facts. */
-function Details({ t }: { t: TonTokenPage }) {
-  const f = t.facts;
+/** A share, with a small bar beside it. */
+function Share({ pct }: { pct: number }) {
   return (
-    <section className={`${box} p-4 max-lg:order-3 sm:p-5`}>
-      <h2 className="font-bold text-white">{tr('معلومات توکن', 'Token info')}</h2>
-      {!f && <p className="mt-3 text-sm leading-6 text-slate-400">{tr('معلومات شبکه هنوز خوانده نشده است. کمی بعد دوباره ببینید.', 'The network data has not been read yet. Look again in a moment.')}</p>}
-      {f && (
-        <dl className="mt-3 divide-y divide-slate-800/70">
-          <Line label={tr('ساختن توکن نو', 'New tokens can be created')} words>{f.mintable ? tr('ممکن است', 'Yes') : tr('ممکن نیست', 'No')}</Line>
-          <Line label={tr('مالک قرارداد', 'Contract owner')} words={!f.admin}>{f.admin ? <a href={scan(f.admin)} target="_blank" rel="noopener noreferrer" className="hover:text-brand-300">{shortAddr(f.admin, 5, 4)}</a> : tr('ندارد', 'None')}</Line>
-          {f.adminPct !== null && <Line label={tr('سهم مالک', 'Held by the owner')}>{pctText(f.adminPct)}</Line>}
-          <Line label={tr('سهم ۱۰ هولدر بزرگ', 'Held by the top 10')}>{pctText(f.top10Pct)}</Line>
-          {f.lp && <Line label={tr('نقدینگی در کیف پول‌ها', 'Liquidity in wallets')}>{pctText(f.lp.wallets)}</Line>}
-          {f.lp && <Line label={tr('نقدینگی در قراردادها', 'Liquidity in contracts')}>{pctText(f.lp.contracts)}</Line>}
-          {f.lp && <Line label={tr('نقدینگی سوزانده‌شده', 'Liquidity burned')}>{pctText(f.lp.burned)}</Line>}
-        </dl>
-      )}
-      {t.checkedAt && <p className="mt-2 text-xs text-slate-500">{tr('آخرین بررسی: {0}', 'Last checked: {0}', when(t.checkedAt))}</p>}
+    <span className="inline-flex items-center gap-2.5">
+      <span aria-hidden className="h-1 w-14 overflow-hidden rounded-full bg-slate-800"><span className="block h-full rounded-full bg-brand-500" style={{ width: `${Math.min(100, pct)}%` }} /></span>
+      {pctText(pct)}
+    </span>
+  );
+}
+
+/** Everything about the token itself, as plain facts: what the chain says, and its market in proportion. */
+function Details({ t, copied, copy }: { t: TonTokenPage; copied: string; copy: (what: string, text: string) => Promise<void> }) {
+  const { facts: f, market: m, history } = t;
+  const supply = f?.totalSupply ?? m?.supply ?? null;
+  const circulating = m?.marketCap && m.fdv ? Math.min(100, (100 * m.marketCap) / m.fdv) : null;
+  const dex = [...new Set(t.pools.map((p) => DEX[p.dex] ?? p.dex))].join(', ');
+  const since = history.length > 1 ? history[0] : null;
+  const grown = since && history[history.length - 1].holders - since.holders;
+  const wallet = (a: string) => <a href={scan(a)} target="_blank" rel="noopener noreferrer" className="hover:text-brand-300">{shortAddr(a, 5, 4)}</a>;
+  const copying = (what: string, text: string, short: string) => (
+    <button type="button" onClick={() => void copy(what, text)} aria-label={`${tr('کاپی', 'Copy')}: ${text}`} className="inline-flex cursor-pointer items-center gap-1.5 hover:text-brand-300">
+      <bdi dir="ltr">{short}</bdi>
+      {copied === what ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5 text-slate-500" />}
+    </button>
+  );
+  const column = 'min-w-0 divide-y divide-slate-800/70';
+  const head = 'pb-1 text-xs font-semibold text-slate-500';
+  return (
+    <section className={`${CARD} p-3 max-lg:order-4 md:p-4`}>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 className="font-bold text-white">{tr('معلومات توکن', 'Token info')}</h2>
+        {t.checkedAt && <span className="text-xs text-slate-500">{tr('آخرین بررسی: {0}', 'Last checked: {0}', when(t.checkedAt))}</span>}
+      </div>
+      <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+        <div className="min-w-0">
+          <h3 className={head}>{tr('روی شبکه', 'On-chain')}</h3>
+          <dl className={column}>
+            <Line label={tr('توکن', 'Token')} words><span className="inline-flex items-center gap-2"><TokenIcon symbol={t.symbol} logoUrl={t.imageUrl || undefined} size={18} />{t.name}</span></Line>
+            <Line label={tr('نماد', 'Symbol')} words>{t.symbol}</Line>
+            {!t.native && <Line label={tr('آدرس', 'Address')}>{copying('info-address', t.address, shortAddr(t.address, 5, 4))}</Line>}
+            {f && <Line label={tr('مالک قرارداد', 'Contract owner')} words={!f.admin}>{f.admin ? wallet(f.admin) : tr('ندارد', 'None')}</Line>}
+            {f && <Line label={tr('ساختن توکن نو', 'New tokens can be created')} words>{f.mintable ? tr('ممکن است', 'Yes') : tr('ممکن نیست', 'No')}</Line>}
+            <Line label={tr('رقم اعشار', 'Decimals')}>{t.decimals}</Line>
+            <Line label={tr('عرضهٔ کل', 'Total supply')}>{supply === null ? '—' : Math.round(supply).toLocaleString('en-US')}</Line>
+            {supply !== null && circulating !== null && <Line label={tr('عرضهٔ در گردش', 'Circulating supply')}>{shortNumber((supply * circulating) / 100)}</Line>}
+            {f?.metadataUrl !== undefined && (
+              <Line label={tr('متادیتا', 'Metadata')} words>
+                {f.metadataUrl === null ? tr('ثبت روی شبکه', 'Stored on-chain') : /^https:\/\//.test(f.metadataUrl) ? <a href={f.metadataUrl} target="_blank" rel="noopener noreferrer nofollow" className="hover:text-brand-300">{new URL(f.metadataUrl).hostname}</a> : f.metadataUrl.slice(0, 24)}
+              </Line>
+            )}
+            {f?.codeHash && <Line label={tr('هش کد', 'Code hash')}>{copying('hash', f.codeHash, shortAddr(f.codeHash, 6, 4))}</Line>}
+            {m?.createdAt && <Line label={tr('شروع بازار', 'Market opened')} words>{when(m.createdAt)}</Line>}
+          </dl>
+        </div>
+        <div className="min-w-0">
+          <h3 className={head}>{tr('بازار', 'Market')}</h3>
+          <dl className={column}>
+            {!t.native && <Line label={tr('هولدرها', 'Holders')}>{t.holders?.toLocaleString('en-US') ?? '—'}</Line>}
+            {since && grown !== null && (
+              <div className="py-2">
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <dt className="text-slate-500">{tr('هولدرها از {0}', 'Holders since {0}', new Date(since.day).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', timeZone: 'UTC' }))}</dt>
+                  <dd className="font-mono-num text-slate-100"><bdi dir="ltr">{grown > 0 ? '+' : ''}{grown.toLocaleString('en-US')}{since.holders > 0 && ` (${changeText((100 * grown) / since.holders)})`}</bdi></dd>
+                </div>
+                <Spark values={history.map((h) => h.holders)} />
+              </div>
+            )}
+            {f && <Line label={tr('سهم ۱۰ هولدر بزرگ', 'Held by the top 10')}><Share pct={f.top10Pct} /></Line>}
+            {f && f.adminPct !== null && <Line label={tr('سهم مالک', 'Held by the owner')}><Share pct={f.adminPct} /></Line>}
+            <Line label={tr('استخرها', 'Pools')}>{t.pools.length}{dex && <span className="font-sans text-slate-400"> · {dex}</span>}</Line>
+            {m?.liquidityUsd != null && m.marketCap && <Line label={tr('نقدینگی / ارزش بازار', 'Liquidity / market cap')}>{pctText((100 * m.liquidityUsd) / m.marketCap)}</Line>}
+            {f?.lp && <Line label={tr('نقدینگی در کیف پول‌ها', 'Liquidity in wallets')}>{pctText(f.lp.wallets)}</Line>}
+            {circulating !== null && <Line label={tr('ارزش بازار / FDV', 'Market cap / FDV')}>{pctText(circulating)}</Line>}
+            {circulating !== null && <Line label={tr('در گردش', 'Circulating')}><Share pct={circulating} /></Line>}
+            {f?.creator && <Line label={tr('کیف پول سازنده', 'Creator wallet')}>{wallet(f.creator)}{f.creator === f.admin && <span className="font-sans text-xs text-slate-500"> · {tr('مالک', 'Owner')}</span>}</Line>}
+            {t.verified !== null && <Line label="Tonkeeper" words>{t.verified ? tr('تأییدشده', 'Verified') : tr('تأییدنشده', 'Unverified')}</Line>}
+          </dl>
+        </div>
+      </div>
     </section>
+  );
+}
+
+function Spark({ values }: { values: number[] }) {
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const points = values.map((v, i) => `${(100 * i) / (values.length - 1)},${high === low ? 12 : 22 - (20 * (v - low)) / (high - low)}`).join(' ');
+  return (
+    <svg aria-hidden viewBox="0 0 100 24" preserveAspectRatio="none" className="mt-2 h-6 w-full">
+      <polyline points={points} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" className="text-brand-400" />
+    </svg>
   );
 }
 
@@ -179,12 +247,12 @@ const when = (iso: string) => new Date(iso).toLocaleString(dateLocale(), { dateS
 function Numbers({ t }: { t: TonTokenPage }) {
   const m = t.market;
   return (
-    <section className={`${box} p-4 max-lg:order-3 sm:p-5`}>
+    <section className={`${CARD} p-3 max-lg:order-3 md:p-4`}>
       <h2 className="font-bold text-white">{tr('بازار', 'Market')}</h2>
       {m && (
         <dl className="mt-3 grid grid-cols-4 gap-1.5 text-center">
           {([['m5', tr('۵ دقیقه', '5m')], ['h1', tr('۱ ساعت', '1h')], ['h6', tr('۶ ساعت', '6h')], ['h24', tr('۲۴ ساعت', '24h')]] as const).map(([k, label]) => (
-            <div key={k} className="min-w-0 rounded-xl bg-white/[0.04] px-1 py-2">
+            <div key={k} className="min-w-0 rounded-lg bg-slate-900/70 px-1 py-2">
               <dt className="truncate text-[11px] text-slate-400">{label}</dt>
               <dd dir="ltr" className={`truncate font-mono-num text-xs font-semibold ${changeColor(m.change[k])}`}>{changeText(m.change[k])}</dd>
             </div>
@@ -197,8 +265,6 @@ function Numbers({ t }: { t: TonTokenPage }) {
         <Line label={tr('حجم ۲۴ ساعت', '24h volume')}>{shortUsd(m?.volume24h)}</Line>
         {!t.native && <Line label={tr('خرید / فروش ۲۴ ساعت', '24h buys / sells')}>{m ? `${m.buys24h} / ${m.sells24h}` : '—'}</Line>}
         {!t.native && <Line label={tr('هولدرها', 'Holders')}>{t.holders?.toLocaleString('en-US') ?? '—'}</Line>}
-        <Line label={tr('عرضهٔ کل', 'Total supply')}>{shortNumber(t.facts?.totalSupply ?? m?.supply)}</Line>
-        {m?.createdAt && <Line label={tr('شروع بازار', 'Market opened')} words>{new Date(m.createdAt).toLocaleDateString(dateLocale(), { dateStyle: 'medium' })}</Line>}
       </dl>
     </section>
   );
@@ -206,100 +272,50 @@ function Numbers({ t }: { t: TonTokenPage }) {
 
 /* ---------- trades, holders, pools ---------- */
 
-interface TokenTrade {
-  id: string;
-  buy: boolean;
-  amount: number;
-  price: number;
-  usd: number;
-  at: string;
-  tx: string;
-}
-/**
- * The last day's trades of the main pool, read by the browser from GeckoTerminal like the chart's candles. It knows no trades of
- * some pools (STON.fi's stable ones), so the next pool is asked then. `pools`: addresses with a comma between, the main one first.
- */
-function useTrades(token: string, pools: string): { trades: TokenTrade[] | null; failed: boolean } {
-  const [state, setState] = useState<{ trades: TokenTrade[] | null; failed: boolean }>({ trades: null, failed: false });
-  useEffect(() => {
-    if (!pools) return;
-    let stop = false;
-    const load = async () => {
-      try {
-        let found: Array<{ id: string; attributes: Record<string, string> }> = [];
-        let refused = false;
-        for (const pool of pools.split(',')) {
-          const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/ton/pools/${pool}/trades`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-          if (!r?.ok) {
-            refused = true; // its limit for one visitor; the next pool may still answer
-            continue;
-          }
-          found = ((await r.json()) as { data?: typeof found }).data ?? [];
-          if (found.length) break;
-        }
-        if (!found.length && refused) throw new Error('no answer');
-        const trades = found.slice(0, 50).map(({ id, attributes: a }) => {
-          const buy = a.to_token_address === token;
-          return {
-            id, buy, tx: a.tx_hash, at: a.block_timestamp, usd: Number(a.volume_in_usd),
-            amount: Number(buy ? a.to_token_amount : a.from_token_amount), price: Number(buy ? a.price_to_in_usd : a.price_from_in_usd),
-          };
-        });
-        if (!stop) setState({ trades, failed: false });
-      } catch {
-        if (!stop) setState((s) => ({ ...s, failed: true }));
-      }
-    };
-    void load();
-    const end = startAutoRefresh(load, 60_000);
-    return () => { stop = true; end(); };
-  }, [token, pools]);
-  return state;
-}
+/** The time of a trade today, the day too for an older one. */
+const tradeTime = (iso: string) => {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString(dateLocale(), { timeStyle: 'short' })
+    : d.toLocaleString(dateLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+};
 
 const KINDS = () => ({ pool: tr('استخر', 'Pool'), burned: tr('سوزانده‌شده', 'Burned'), contract: tr('قرارداد', 'Contract'), wallet: '' });
-const th = 'px-4 py-2.5 font-medium first:text-start text-end';
-const td = 'px-4 py-2.5 first:text-start text-end whitespace-nowrap';
+const th = 'px-1.5 first:ps-3 last:pe-3 sm:px-4 sm:first:ps-4 sm:last:pe-4 py-2.5 font-medium first:text-start text-end';
+const td = 'px-1.5 first:ps-3 last:pe-3 sm:px-4 sm:first:ps-4 sm:last:pe-4 py-2.5 max-sm:text-[13px] first:text-start text-end whitespace-nowrap';
 
 function Lists({ t }: { t: TonTokenPage }) {
   const [tab, setTab] = useState<'trades' | 'holders' | 'pools'>('trades');
-  const { trades, failed } = useTrades(t.address, [...new Set([t.market?.address, ...t.pools.map((p) => p.address)])].filter(Boolean).slice(0, 3).join(','));
-  /** nothing came, though the market counts trades: it is our source that does not know them */
-  const unknown = trades?.length === 0 && (t.market?.buys24h ?? 0) + (t.market?.sells24h ?? 0) > 0;
+  const { data, failed } = useTokens<{ trades: TokenTrade[] }>(`/api/tokens/${t.address}/trades`);
+  const trades = data?.trades;
   const empty = (text: string) => <p className="px-5 py-10 text-center text-sm text-slate-400">{text}</p>;
   const table = (head: string[], rows: React.ReactNode) => (
     <div className="max-h-[440px] overflow-auto">
       <table className="w-full text-sm">
-        <thead className="sticky top-0 bg-[#0d1424] text-xs text-slate-400"><tr>{head.map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <thead className="sticky top-0 bg-[#0f1420] text-xs text-slate-400"><tr>{head.map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody className="font-mono-num text-slate-200">{rows}</tbody>
       </table>
     </div>
   );
   const row = 'border-t border-slate-800/70';
   return (
-    <section className={`${box} min-w-0 overflow-hidden max-lg:order-4`}>
-      <div className="p-3">
-        <Segmented
-          value={tab}
-          onChange={setTab}
-          options={[
-            { id: 'trades', label: tr('معاملات', 'Trades') },
-            ...(t.native ? [] : [{ id: 'holders' as const, label: tr('هولدرها', 'Holders') }]),
-            { id: 'pools', label: tr('استخرها', 'Pools') },
-          ]}
-        />
+    <section className={`${CARD} min-w-0 overflow-hidden max-lg:order-4`}>
+      <div className="flex gap-1 border-b border-slate-800 p-1.5 text-sm font-semibold">
+        {([['trades', tr('معاملات', 'Trades')], ...(t.native ? [] : [['holders', tr('هولدرها', 'Holders')] as const]), ['pools', tr('استخرها', 'Pools')]] as const).map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`cursor-pointer rounded-md px-3 py-1.5 ${tab === id ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'}`}>{label}</button>
+        ))}
       </div>
       {tab === 'trades' && (
         trades?.length
           ? table([tr('زمان', 'Time'), tr('قیمت', 'Price'), tr('مقدار', 'Amount'), tr('ارزش', 'Value')], trades.map((x) => (
               <tr key={x.id} className={row}>
-                <td className={td}><a href={`https://tonviewer.com/transaction/${x.tx}`} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-brand-300">{new Date(x.at).toLocaleTimeString(dateLocale(), { timeStyle: 'short' })}</a></td>
+                <td className={td}><a href={`https://tonviewer.com/transaction/${x.tx}`} target="_blank" rel="noopener noreferrer" className="font-sans text-slate-400 hover:text-brand-300">{tradeTime(x.at)}</a></td>
                 <td className={`${td} ${x.buy ? 'text-emerald-400' : 'text-rose-400'}`}><span className="font-sans text-xs">{x.buy ? tr('خرید', 'Buy') : tr('فروش', 'Sell')}</span> <bdi>{priceText(x.price)}</bdi></td>
                 <td className={td}><bdi>{shortNumber(x.amount)}</bdi></td>
-                <td className={td}><bdi>{shortUsd(x.usd)}</bdi></td>
+                <td className={td}><bdi>{x.usd !== null && x.usd < 0.01 ? '<$0.01' : shortUsd(x.usd)}</bdi></td>
               </tr>
             )))
-          : empty((trades && !unknown) || !t.market ? tr('در ۲۴ ساعت گذشته معامله‌ای نشده است', 'No trades in the last 24 hours') : failed || unknown ? tr('معاملات بارگذاری نشد. کمی بعد دوباره امتحان می‌شود.', 'The trades could not be loaded. We will try again soon.') : tr('در حال بارگذاری…', 'Loading…'))
+          : empty(trades ? tr('هنوز معامله‌ای نیست', 'No trades yet') : failed !== null ? tr('معاملات بارگذاری نشد. کمی بعد دوباره امتحان می‌شود.', 'The trades could not be loaded. We will try again soon.') : tr('در حال بارگذاری…', 'Loading…'))
       )}
       {tab === 'holders' && (
         t.facts?.top.length

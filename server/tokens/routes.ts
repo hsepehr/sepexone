@@ -19,6 +19,7 @@ export function registerTokenRoutes(app: Express, deps: SecureRouteDeps): void {
     });
 
   route('get', '/api/tokens', 'Could not load the tokens', () => board.list(), 'public, max-age=15');
+  route('get', '/api/tokens/:address/trades', 'Could not load the trades', (req) => board.trades(req.params.address), 'public, max-age=15');
   route('get', '/api/tokens/:address', 'Could not load the token', (req) => board.one(req.params.address), 'public, max-age=15');
 
   route('get', '/api/admin/tokens', 'Could not load the tokens', async (req) => {

@@ -51,10 +51,29 @@ export interface TonTokenPage extends TonToken {
     top: Array<{ address: string; name: string | null; pct: number; kind: 'pool' | 'burned' | 'contract' | 'wallet' }>;
     top10Pct: number;
     lp: { wallets: number; contracts: number; burned: number } | null;
+    codeHash?: string | null;
+    /** where the name and picture are kept: null = on the chain itself */
+    metadataUrl?: string | null;
+    creator?: string | null;
   } | null;
+  /** holders, one number a day, the oldest first */
+  history: Array<{ day: string; holders: number }>;
   checkedAt: string | null;
   pools: TokenPool[];
 }
+
+export interface TokenTrade {
+  id: string;
+  buy: boolean;
+  amount: number;
+  price: number | null;
+  usd: number | null;
+  at: string;
+  tx: string;
+}
+
+/** The look of the Spot page's cards. */
+export const CARD = 'rounded-xl bg-[#0f1420]';
 
 /** Loads an address now and every minute while the page is in use; the last answer stays when a later one fails. */
 export function useTokens<T>(url: string): { data: T | null; failed: number | null } {

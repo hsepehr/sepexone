@@ -127,8 +127,8 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
   });
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-3 py-6 pb-28 sm:px-6 md:pb-10">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-[1920px] space-y-3 px-1 py-4 pb-24 md:px-3 md:pb-10">
+      <div className="flex flex-wrap items-end justify-between gap-4 max-md:px-2">
         <div className="min-w-0">
           <h1 className="text-xl font-bold text-white sm:text-2xl">{tr('توکن‌های TON', 'TON tokens')}</h1>
           <p className="mt-1 max-w-xl text-sm leading-6 text-slate-400">{tr('قیمت، نقدینگی و هولدرهای هر توکن را پیش از خرید ببینید.', 'See the price, liquidity and holders of a token before you buy it.')}</p>
@@ -141,7 +141,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
             type="search"
             aria-label={tr('جستجوی توکن', 'Search tokens')}
             placeholder={tr('نام یا آدرس توکن', 'Token name or address')}
-            className="w-full rounded-full border border-slate-800 bg-[#0d1424] py-2.5 pe-4 ps-10 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-brand-500"
+            className="w-full rounded-lg border border-slate-800 bg-[#0f1420] py-2.5 pe-4 ps-10 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-brand-500"
           />
         </label>
       </div>
@@ -153,7 +153,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
             type="button"
             aria-pressed={view === id}
             onClick={() => { setView(id); setSort(by); }}
-            className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-semibold ${view === id ? 'bg-brand-500/15 text-brand-300' : 'text-slate-400 hover:bg-white/[0.05] hover:text-white'}`}
+            className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-semibold ${view === id ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'}`}
           >
             {label}
           </button>
@@ -162,7 +162,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
 
       {failed !== null && !data && <Notice kind="error">{tr('صفحه بارگذاری نشد. کمی بعد دوباره امتحان کنید.', 'The page could not be loaded. Please try again later.')}</Notice>}
 
-      <div className="overflow-hidden rounded-[22px] border border-slate-800/90 bg-[#0d1424]/90">
+      <div className="overflow-hidden rounded-xl bg-[#0f1420]">
         {/* wider than the page: it scrolls sideways under the first column, which stays */}
         <div className="overflow-x-auto overscroll-x-contain">
           <table className="w-full min-w-max border-separate border-spacing-0 text-sm">
@@ -182,7 +182,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
             <tbody>
               {rows.map((t, i) => (
                 <tr key={t.address} onClick={() => onOpen(t.address)} className="group cursor-pointer">
-                  <td className={`${first} border-t border-t-slate-800/80 py-3 group-hover:bg-[#121a2c]`}>
+                  <td className={`${first} border-t border-t-slate-800/80 py-3 group-hover:bg-[#161c29]`}>
                     <a {...link(t)} onClickCapture={(e) => e.stopPropagation()} className="flex items-center gap-2.5 sm:gap-3"><span className="w-4 flex-none text-center font-mono-num text-xs text-slate-500 max-sm:hidden">{i + 1}</span><Name t={t} /></a>
                   </td>
                   {columns.map(([c]) => <td key={c} className="whitespace-nowrap border-t border-slate-800/80 px-3 py-3 text-end font-mono-num text-slate-300 last:pe-5 group-hover:bg-white/[0.03]"><bdi dir="ltr">{cell(t, c)}</bdi></td>)}
@@ -194,7 +194,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
         {!data && failed === null && <div aria-busy className="space-y-3 p-5">{[0, 1, 2].map((i) => <div key={i} className="h-10 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>}
         {data && !rows.length && <p className="border-slate-800/80 px-5 py-10 text-center text-sm text-slate-400 border-t">{tr('توکنی پیدا نشد', 'No tokens found')}</p>}
       </div>
-      <p className="text-xs leading-5 text-slate-500">
+      <p className="px-2 text-xs leading-5 text-slate-500 md:px-1">
         {tr('این معلومات مشورهٔ مالی نیست. بودن یک توکن در این لست به معنای امن بودن آن نیست.', 'This is information, not financial advice. Being in this list does not mean that a token is safe.')}
       </p>
     </div>
@@ -202,7 +202,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
 }
 
 /** The first column. Its own solid background: the others pass under it. */
-const first = 'sticky start-0 z-10 border-e border-e-slate-800/80 bg-[#0d1424] px-3 sm:ps-4 sm:pe-5';
+const first = 'sticky start-0 z-10 border-e border-e-slate-800/80 bg-[#0f1420] px-3 sm:ps-4 sm:pe-5';
 
 function BuysSells({ t: { market: m } }: { t: TonToken }) {
   if (!m || m.buys24h === null || m.sells24h === null) return <>—</>;
