@@ -10,6 +10,7 @@ import { GiftsView } from './components/gifts/GiftsView';
 import { PointsView } from './components/points/PointsView';
 import { SpotView } from './components/SpotView';
 import { SwapView } from './components/SwapView';
+import { TokensView } from './components/tokens/TokensView';
 import { TopBar } from './components/TopBar';
 import { AccountSheet } from './components/account/AccountSheet';
 import { ProfileView } from './components/ProfileView';
@@ -29,7 +30,7 @@ import { captureFuturesReferral } from './lib/futuresReferral';
 import { captureGiftCode } from './lib/gifts';
 import { isTelegramMiniApp } from './lib/telegram';
 
-const SECTIONS: NavSection[] = ['swap', 'spot', 'futures', 'pools', 'staking', 'points', 'gifts', 'charity', 'portfolio', 'profile', 'admin'];
+const SECTIONS: NavSection[] = ['swap', 'tokens', 'spot', 'futures', 'pools', 'staking', 'points', 'gifts', 'charity', 'portfolio', 'profile', 'admin'];
 /** Set while someone is signed in, so a reload can open Wallet before sign-in is restored. */
 const MEMBER_HINT_KEY = 'sepex_member';
 function memberHint(): boolean {
@@ -113,6 +114,7 @@ function ExchangeShell() {
         <ReceivedTransfersNotice onOpenWallet={() => setActiveSection('portfolio')} />
         {activeSection !== 'profile' && <KycNotice onOpen={() => setActiveSection('profile')} />}
         {activeSection === 'swap' && <SwapView />}
+        {activeSection === 'tokens' && <TokensView onNavigate={setActiveSection} />}
         {activeSection === 'spot' && <SpotView />}
         {activeSection === 'futures' && isTelegramMiniApp() && <TelegramBrowserNotice section="futures" />}
         {activeSection === 'futures' && (

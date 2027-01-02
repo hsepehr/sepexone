@@ -11,6 +11,7 @@ import {
   BarChart3,
   Users,
   ChartNoAxesCombined,
+  CircleDollarSign,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -181,6 +182,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
       items: [
         { id: 'swap', label: labels.nav.swap, hint: L('تبادل سریع توکن‌ها', 'Instant token swap'), icon: ArrowLeftRight },
         { id: 'spot', label: labels.nav.spot, hint: L('معامله با دفتر سفارش', 'Order book trading'), icon: BarChart3 },
+        { id: 'tokens', label: L('توکن‌های TON', 'TON tokens'), hint: L('قیمت و بررسی امنیت توکن‌ها', 'Prices and safety checks'), icon: CircleDollarSign },
         { id: 'futures', label: labels.nav.futures, hint: L('معاملات اهرمی دائمی', 'Perpetual contracts'), icon: CandlestickChart, markets: 'futures', futuresPath: PATHS.trade },
         { id: 'stocks', label: L('سهام', 'Stocks'), hint: L('سهام شرکت‌های بزرگ جهان', 'The world’s big companies'), icon: LineChart, markets: 'stocks' },
         { id: 'tradfi', label: L('ترید‌فای', 'TradFi'), hint: L('طلا، نفت و شاخص‌ها', 'Gold, oil and indices'), icon: Landmark, markets: 'tradfi' },
