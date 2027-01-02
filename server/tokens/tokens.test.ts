@@ -60,7 +60,13 @@ const deps: TokenDeps = {
     if (u.includes('/jetton/wallets')) return wallets(u.includes(POOL) ? w.lp : w.holders);
     if (u.includes('api.ston.fi')) return w.ston;
     if (u.includes('tonapi.io')) return w.tonapi;
+    if (/binance.*(24hr|windowSize)/.test(u)) return { lastPrice: '0.36', priceChangePercent: u.includes('24hr') ? '-2.6' : '0.5' };
     if (u.includes('binance')) return { price: '0.35' }; // half of what it was at the last trade
+    if (u.includes(`${GRAM}/pools`)) {
+      const p = (name: string, base: string, usd: string) => ({ attributes: { name, address: POOL, base_token_price_usd: base === GRAM ? '0.36' : '1', quote_token_price_usd: base === GRAM ? '1' : '0.36', reserve_in_usd: usd, volume_usd: { h24: '5' } }, relationships: { base_token: { data: { id: `ton_${base}` } }, dex: { data: { id: 'dedust-v2' } } } });
+      return { data: [p('TON / NOT', GRAM, '10'), p('USD₮ / TON 0.1%', NEW, '20')] };
+    }
+    if (u.endsWith(`/tokens/${GRAM}`)) return { data: { attributes: { price_usd: '0.35', market_cap_usd: '1800', fdv_usd: '3500', normalized_total_supply: '5000', total_reserve_in_usd: '42', volume_usd: { h24: '12' } }, relationships: { top_pools: { data: [{ id: `ton_${POOL}` }] } } } };
     if (u.includes('geckoterminal')) return { data: { attributes: { holders: { count: 25 } } } };
     throw new Error(`unexpected ${u}`);
   },
@@ -175,11 +181,11 @@ describe('the list', () => {
     w.now += 31 * 60_000;
     const t = (await b.list()).tokens[0];
     assert.equal(t.market, null);
-    assert.ok(!t.risk.flags.some((f) => f.code === 'no_market'));
+    assert.ok(!t.risk!.flags.some((f) => f.code === 'no_market'));
   });
   test('a token page: the first check is waited for, kept in the database, and renewed when old', async () => {
     const t = await board().one(Address.parse(PAISA).toRawString());
-    assert.equal(t.risk.level, 'high', 'our own token gets the same rules');
+    assert.equal(t.risk!.level, 'high', 'our own token gets the same rules');
     assert.equal(t.facts?.holders, 31);
     assert.equal(t.pools.length, 1);
     const masters = asked(/masters/);
@@ -196,7 +202,7 @@ describe('the list', () => {
   test('the chain is down: the page still opens, and it is not asked again at once', async () => {
     w.down = /toncenter/;
     const b = board();
-    assert.deepEqual([(await b.one(PAISA)).facts, (await b.one(PAISA)).risk.level], [null, 'unknown']);
+    assert.deepEqual([(await b.one(PAISA)).facts, (await b.one(PAISA)).risk!.level], [null, 'unknown']);
     assert.equal(asked(/masters/), 1);
   });
   test('only chosen tokens have a page', async () => {
@@ -210,13 +216,33 @@ describe('admin', () => {
     const b = board();
     await b.add(` ${Address.parse(NEW).toString({ bounceable: false })} `, 'admin');
     const t = await b.one(NEW);
-    assert.deepEqual([t.symbol, t.name, t.about.en, t.market?.liquidityUsd, t.risk.level], ['NEW', 'New token', 'What it is', 30_000, 'medium']);
+    assert.deepEqual([t.symbol, t.name, t.about.en, t.market?.liquidityUsd, t.risk!.level], ['NEW', 'New token', 'What it is', 30_000, 'medium']);
     await rejects(b.add(NEW, 'admin'), 409);
     await rejects(b.add('hello', 'admin'), 400);
-    await rejects(b.add(GRAM, 'admin'), 400);
     await rejects(b.add(eq(raw(0xdead1)), 'admin'), 404);
     w.down = /toncenter/;
     await rejects(b.add(eq(raw(0xabd)), 'admin'), 503);
+  });
+  test('GRAM, the coin of the network, has a market but no contract to check', async () => {
+    const b = board();
+    await b.add(GRAM, 'admin');
+    const t = await b.one(GRAM);
+    assert.deepEqual([t.symbol, t.native, t.risk, t.facts, t.holders, t.imageUrl], ['GRAM', true, null, null, null, 'https://asset.ston.fi/x']);
+    assert.deepEqual([t.market?.priceUsd, t.market?.change, t.market?.marketCap, t.market?.liquidityUsd, t.market?.supply, t.market?.address], [0.36, { m5: 0.5, h1: 0.5, h6: 0.5, h24: -2.6 }, 1800, 42, 5000, POOL]);
+    assert.deepEqual(t.pools.map((p) => [p.quote, p.dex, p.priceUsd]), [['USD₮', 'dedust', 0.36], ['NOT', 'dedust', 0.36]]);
+    await b.recheck(GRAM);
+    assert.equal(asked(/toncenter|tonapi/), 0);
+    assert.ok(!w.calls.some((c) => c.includes('dexscreener') && c.includes(GRAM)));
+    await rejects(b.add(GRAM, 'admin'), 409);
+    w.down = /gecko/;
+    w.now += 61_000;
+    assert.equal((await b.one(GRAM)).market?.marketCap, 1800, 'older numbers stay');
+    w.down = /binance|gecko/;
+    const other = board();
+    assert.equal((await other.one(GRAM)).market, null);
+    w.down = /gecko/;
+    w.now += 61_000;
+    assert.deepEqual([(await other.one(GRAM)).market?.priceUsd, (await other.one(GRAM)).market?.liquidityUsd], [0.36, null], 'unknown is not zero');
   });
   test('hides, moves, edits and removes', async () => {
     const b = board();

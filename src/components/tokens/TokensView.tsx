@@ -178,7 +178,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
                   <a {...link(t)} onClickCapture={(e) => e.stopPropagation()} className="flex items-center gap-3"><Name t={t} /></a>
                 </td>
                 {columns.map(([c, , hide]) => <td key={c} className={`px-3 py-3 text-end font-mono-num text-slate-300 ${hide}`}><bdi dir="ltr">{cell(t, c)}</bdi></td>)}
-                <td className="px-5 py-3 text-end"><RiskBadge level={t.risk.level} /></td>
+                <td className="px-5 py-3 text-end">{t.risk ? <RiskBadge level={t.risk.level} /> : <span className="text-slate-500">—</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -198,7 +198,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
                 <span className="mt-2.5 flex items-center justify-between gap-2 text-xs text-slate-400">
                   <span>{tr('نقدینگی', 'Liquidity')} <bdi className="font-mono-num text-slate-200">{shortUsd(t.market?.liquidityUsd)}</bdi></span>
                   <span>{tr('حجم', 'Volume')} <bdi className="font-mono-num text-slate-200">{shortUsd(t.market?.volume24h)}</bdi></span>
-                  <RiskBadge level={t.risk.level} />
+                  {t.risk && <RiskBadge level={t.risk.level} />}
                 </span>
               </a>
             </li>

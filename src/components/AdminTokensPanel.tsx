@@ -78,7 +78,7 @@ export function AdminTokensPanel({ fa }: { fa: boolean }) {
               <div className="flex min-w-[170px] flex-1 items-center gap-3">
                 <TokenIcon symbol={t.symbol} logoUrl={t.imageUrl || undefined} size={32} />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2"><bdi className="font-bold">{t.symbol}</bdi><Badge tone={tone[t.risk.level]}>{riskName(t.risk.level)}</Badge>{!t.visible && <Badge>{L('Hidden', 'پنهان')}</Badge>}</div>
+                  <div className="flex items-center gap-2"><bdi className="font-bold">{t.symbol}</bdi>{t.risk && <Badge tone={tone[t.risk.level]}>{riskName(t.risk.level)}</Badge>}{!t.visible && <Badge>{L('Hidden', 'پنهان')}</Badge>}</div>
                   <bdi className="block truncate text-xs text-slate-400">{t.name}</bdi>
                 </div>
               </div>
@@ -86,7 +86,7 @@ export function AdminTokensPanel({ fa }: { fa: boolean }) {
               <div className="text-xs text-slate-400">{L('Liquidity', 'نقدینگی')}<Num className="block text-sm text-slate-200">{shortUsd(t.market?.liquidityUsd)}</Num></div>
               <div className="text-xs text-slate-400">{L('Checked', 'بررسی‌شده')}<span className="block text-slate-200">{t.checkedAt ? shortTime(t.checkedAt, fa) : '—'}</span></div>
               <div className="flex flex-wrap gap-2">
-                <Btn kind="ghost" className={small} disabled={busy !== ''} busy={busy === `check${t.address}`} onClick={() => void run('check', { address: t.address }, L('Checked again.', 'دوباره بررسی شد.'))}>{L('Check again', 'بررسی دوباره')}</Btn>
+                {!t.native && <Btn kind="ghost" className={small} disabled={busy !== ''} busy={busy === `check${t.address}`} onClick={() => void run('check', { address: t.address }, L('Checked again.', 'دوباره بررسی شد.'))}>{L('Check again', 'بررسی دوباره')}</Btn>}
                 <Btn kind="ghost" className={small} disabled={busy !== ''} onClick={() => { setMsg(null); setEditing(t); }}>{L('Edit', 'تغییر')}</Btn>
                 <Btn kind="ghost" className={small} disabled={busy !== ''} onClick={() => void run('visible', { address: t.address, visible: !t.visible }, L('Saved.', 'ذخیره شد.'))}>{t.visible ? L('Hide', 'پنهان کردن') : L('Show', 'نشان دادن')}</Btn>
                 <Btn kind="ghost" className={small} disabled={busy !== ''} onClick={() => setRemoving(t)}>{L('Remove', 'حذف')}</Btn>

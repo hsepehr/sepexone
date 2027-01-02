@@ -331,8 +331,9 @@ export function SwapView() {
     if (chain === 'TON') {
       // "Buy" on a token page opens Swap with that token
       const buy = takeWantedSwap();
-      if (buy) setExtraAssets((xs) => [...xs, buy]);
-      setOfferAddress(DEFAULT_TON_ASSETS[0].address);
+      const gram = buy !== null && sameAddress(buy.address, TON_NATIVE); // GRAM is bought with USDT
+      if (buy && !gram) setExtraAssets((xs) => [...xs, buy]);
+      setOfferAddress(DEFAULT_TON_ASSETS[gram ? 1 : 0].address);
       setAskAddress(buy?.address ?? DEFAULT_TON_ASSETS[1].address);
     } else {
       const d = DEFAULT_EVM_ASSETS_BY_CHAIN[evmChainId];
