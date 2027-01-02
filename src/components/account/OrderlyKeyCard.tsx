@@ -214,31 +214,6 @@ export function OrderlyKeyCard() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <label className="text-slate-400 shrink-0">Broker ID:</label>
-        <input
-          type="text"
-          value={brokerIdInput}
-          onChange={(e) => setBrokerIdInput(e.target.value)}
-          placeholder="paisa"
-          className="w-36 px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white font-mono-num focus:outline-none focus:border-brand-500"
-        />
-        {(['paisa'] as const).map((preset) => (
-          <button
-            key={preset}
-            type="button"
-            onClick={() => setBrokerIdInput(preset)}
-            className={`px-2 py-1 rounded border font-mono-num cursor-pointer ${
-              brokerIdInput === preset
-                ? 'bg-brand-600/20 border-brand-500 text-brand-300'
-                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-            }`}
-          >
-            {preset}
-          </button>
-        ))}
-      </div>
-
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <button
           type="button"

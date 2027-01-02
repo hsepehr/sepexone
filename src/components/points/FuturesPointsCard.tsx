@@ -10,7 +10,7 @@ const fmt = (n: number) => (n > 0 && n < 0.01 ? '<0.01' : n.toLocaleString('en-U
 /** Orderly's own points for futures, kept apart from Sepex points. Nothing is shown while Orderly runs no campaign. */
 export function FuturesPointsCard({ onTrade }: { onTrade: () => void }) {
   const { evmAddress, setAuthModalOpen } = useAuthBridge();
-  const [stage, setStage] = useState<{ id: number; name: string } | null>(null);
+  const [stage, setStage] = useState<{ id: number } | null>(null);
   const [mine, setMine] = useState<{ wallet: string; points: FuturesPoints | null } | null>(null);
 
   useEffect(() => {
@@ -38,7 +38,6 @@ export function FuturesPointsCard({ onTrade }: { onTrade: () => void }) {
         {tr('پوینت فیوچرز', 'Futures points')}
       </h2>
       <div className={`${inner} space-y-3`}>
-        <div className="text-xs text-slate-400" dir="auto">{stage.name}</div>
         {evmAddress && (
           <dl className="grid grid-cols-3 gap-2">
             {[
