@@ -7,7 +7,7 @@ import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
 import { Address } from '@ton/core';
 import pg from 'pg';
 import { runMigrations } from '../ledger/migrate.ts';
-import { checkOnChain, FACTS_MS, linkOf, riskOf, TokenBoard, type Facts, type Market, type TokenDeps, type TokenError } from './tokens.ts';
+import { checkOnChain, FACTS_MS, linkOf, riskOf, TokenBoard, tradesOf, type Facts, type Market, type TokenDeps, type TokenError } from './tokens.ts';
 
 const url = process.env.TEST_DATABASE_URL || '';
 if (!url || /prod/i.test(url)) {
@@ -33,6 +33,9 @@ interface World {
   admin: string | null;
   tonapi: object | null;
   ston: object;
+  /** STON.fi's pools of a token against GRAM */
+  quiet: object[];
+  swaps: object[];
   holders: Array<[string, string, string[]]>;
   lp: Array<[string, string, string[]]>;
 }
@@ -58,6 +61,10 @@ const deps: TokenDeps = {
       return { jetton_masters: [{ total_supply: '1000000000000', mintable: true, admin_address: w.admin, jetton_content: { symbol: 'NEW', name: 'New token', decimals: '9', image: 'http://plain.example/a.png', description: 'What it is' } }] };
     }
     if (u.includes('/jetton/wallets')) return wallets(u.includes(POOL) ? w.lp : w.holders);
+    if (u.includes('/pools/by_market/')) return { pool_list: w.quiet };
+    if (u.includes('/actions?')) return { actions: w.swaps };
+    if (u.includes('/transactions?')) return { transactions: [{ now: 1_790_000_000, in_msg: { source: ADMIN } }] };
+    if (u.includes('/klines')) return u.includes('1d') ? [[86_400_000, '', '', '', '0.5'], [1_799_000_000_000, '', '', '', '9']] : [[1_799_000_000_000, '', '', '', '0.3']];
     if (u.includes('api.ston.fi')) return w.ston;
     if (u.includes('tonapi.io')) return w.tonapi;
     if (/binance.*(24hr|windowSize)/.test(u)) return { lastPrice: '0.36', priceChangePercent: u.includes('24hr') ? '-2.6' : '0.5' };
@@ -93,6 +100,7 @@ beforeEach(async () => {
     now: 1_800_000_000_000, down: null, calls: [], admin: ADMIN,
     pairs: { [PAISA]: [pair(PAISA, 97)], [ANTS]: [pair(ANTS, 470)], [NEW]: [pair(NEW, 90, { pairAddress: eq(raw(0x901)) }), pair(NEW, 60_000)] },
     tonapi: { holders_count: 31, verification: 'whitelist' },
+    quiet: [], swaps: [],
     ston: { asset: { symbol: 'NEW', display_name: 'New token', image_url: 'https://asset.ston.fi/x', tags: ['asset:liquidity:no'] } },
     holders: [
       [ADMIN, '400000000000', ['wallet_v5r1']],
@@ -103,7 +111,7 @@ beforeEach(async () => {
     ],
     lp: [[raw(0x22), '750', ['nft_item']], [ADMIN, '250', ['wallet_v4r2']]],
   };
-  await pool.query("DELETE FROM ton_tokens WHERE updated_by <> 'migration'; UPDATE ton_tokens SET facts = NULL, facts_at = NULL, visible = true");
+  await pool.query("DELETE FROM ton_tokens WHERE updated_by <> 'migration'; UPDATE ton_tokens SET facts = NULL, facts_at = NULL, visible = true; DELETE FROM ton_token_holders");
 });
 
 describe('risk', () => {
@@ -219,6 +227,60 @@ describe('the list', () => {
     const b = board();
     assert.deepEqual([(await b.one(PAISA)).facts, (await b.one(PAISA)).risk!.level], [null, 'unknown']);
     assert.equal(asked(/masters/), 1);
+  });
+  test('a token that DexScreener forgot after a quiet day keeps its price, from STON.fi', async () => {
+    w.pairs = {};
+    w.quiet = [
+      { address: eq(raw(0x901)), reserve0: '1', reserve1: '1', token0_address: GRAM, lp_total_supply_usd: '9000', tags: ['pool:type:weighted_constant_product'] },
+      { address: POOL, reserve0: '5000000000000', reserve1: '10000000000', token0_address: ANTS, lp_total_supply_usd: '458', tags: ['pool:type:constant_product'] },
+    ];
+    const t = await board().one(ANTS);
+    assert.deepEqual([t.market?.address, t.market?.priceGram, t.market?.priceUsd, t.market?.liquidityUsd, t.market?.change.h24, t.market?.buys24h], [POOL, 0.002, 0.0007, 458, 0, 0]);
+    assert.equal(t.market?.createdAt, new Date(1_790_000_000_000).toISOString());
+    assert.deepEqual(t.pools.map((p) => p.address), [POOL]);
+    w.quiet = [];
+    assert.equal((await board().one(ANTS)).market, null, 'no pool anywhere');
+  });
+  test('trades come from the chain, one request a minute for everybody', async () => {
+    const swap = (o: object, at = 1_799_990_000) => ({ success: true, start_utime: at, action_id: 'a', transactions: ['q80='], details: { asset_in: null, asset_out: Address.parse(PAISA).toRawString(), dex_incoming_transfer: { amount: '2000000000' }, dex_outgoing_transfer: { amount: '4000000000' }, peer_swaps: [], ...o } });
+    w.swaps = [swap({}), { ...swap({}), success: false }, swap({ asset_in: Address.parse(PAISA).toRawString(), asset_out: null }, 100_000)];
+    const b = board();
+    const [{ trades }] = await Promise.all([b.trades(PAISA), b.trades(PAISA), b.trades(PAISA)]);
+    assert.equal(asked(/actions/), 1);
+    assert.ok(w.calls.some((c) => c.includes(`account=${POOL}`)));
+    assert.deepEqual(trades.map((x) => [x.buy, x.amount, x.usd, x.price, x.tx]), [[true, 4, 0.6, 0.15, 'abcd'], [false, 2, 2, 1, 'abcd']], "GRAM's price at the time: by the hour, before that by the day");
+    w.down = /toncenter/;
+    w.now += 61_000;
+    await assert.rejects(b.trades(PAISA));
+    await rejects(b.trades(NEW), 404);
+  });
+  test("STON.fi's wrapped GRAM counts as GRAM", () => {
+    const USDT = 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
+    const a = { success: true, start_utime: 1, details: { asset_in: Address.parse(USDT).toRawString(), asset_out: Address.parse('EQCM3B12QK1e4yZSf8GtBRT0aLMNyEsBc_DhVfRRtOEffLez').toRawString(), dex_incoming_transfer: { amount: '2000000' }, dex_outgoing_transfer: { amount: '4000000000' } } };
+    const gram = tradesOf({ actions: [a] }, GRAM, 9, () => 0.4)[0];
+    assert.deepEqual([gram.buy, gram.amount, gram.usd, gram.price], [true, 4, 2, 0.5]);
+    const usdt = tradesOf({ actions: [a] }, USDT, 6, () => 0.5)[0];
+    assert.deepEqual([usdt.buy, usdt.amount, usdt.usd], [false, 2, 2]);
+  });
+  test('of a swap through several pools only the step with this token counts', () => {
+    const other = raw(0x55);
+    const hop = { success: true, start_utime: 1, details: { asset_in: null, asset_out: other, peer_swaps: [{ asset_in: null, amount_in: '1000000000', asset_out: Address.parse(NEW).toRawString(), amount_out: '500' }, { asset_in: Address.parse(NEW).toRawString(), amount_in: '500', asset_out: other, amount_out: '7' }] } };
+    const [t] = tradesOf({ actions: [hop] }, NEW, 2, () => 3);
+    assert.deepEqual([t.buy, t.amount, t.usd], [true, 5, 3]);
+    const [u] = tradesOf({ actions: [hop] }, eq(other), 0, () => 3);
+    assert.deepEqual([u.buy, u.amount, u.usd, u.price], [true, 7, null, null], 'paid with something that has no known price');
+  });
+  test('facts kept before the newer ones existed are read again, and holders are kept by the day', async () => {
+    await board().one(PAISA);
+    await pool.query(`UPDATE ton_tokens SET facts = facts - 'codeHash' - 'creator' WHERE address = $1`, [PAISA]);
+    w.now += 86_400_000;
+    w.tonapi = { holders_count: 40 };
+    const b = board();
+    assert.equal((await b.one(PAISA)).facts?.codeHash, undefined, 'nobody waits for it');
+    while ((await b.one(PAISA)).facts?.codeHash === undefined) await new Promise((r) => setTimeout(r, 5));
+    const t = await b.one(PAISA);
+    assert.ok(t.facts?.creator?.startsWith('UQ') && t.facts.codeHash !== undefined);
+    assert.deepEqual(t.history.map((h) => h.holders), [31, 40]);
   });
   test('only chosen tokens have a page', async () => {
     await rejects(board().one(NEW), 404);
