@@ -91,9 +91,9 @@ export async function futuresMarkets(): Promise<FuturesMarket[]> {
 }
 
 /** Markets up in 24 hours, the biggest rise first. */
-export const gainers = (list: FuturesMarket[]) => list.filter((m) => m.change > 0).sort((a, b) => b.change - a.change);
+export const gainers = <T extends { change: number | null }>(list: T[]) => list.filter((m) => m.change! > 0).sort((a, b) => b.change! - a.change!);
 /** Markets down in 24 hours, the biggest fall first. */
-export const losers = (list: FuturesMarket[]) => list.filter((m) => m.change < 0).sort((a, b) => a.change - b.change);
+export const losers = <T extends { change: number | null }>(list: T[]) => list.filter((m) => m.change! < 0).sort((a, b) => a.change! - b.change!);
 
 /** Markets starred in Futures. The futures SDK keeps them in this browser and starts with ETH and BTC. */
 export function favoriteSymbols(): string[] {

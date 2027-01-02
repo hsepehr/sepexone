@@ -4,6 +4,7 @@ import { useAuthBridge } from '../context/AuthBridgeContext';
 import { authedGet, authedPost } from '../firebase';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useAutoRefresh, useIdle } from '../lib/autoRefresh';
+import { onSpotMarketPicked, pickedSpotMarket } from '../lib/menuMarkets';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
 import { loadTradingView } from '../lib/tradingview';
 import { dayStats, type ChartFeed } from './spot/chartData';
@@ -109,7 +110,7 @@ export const pdOf = (x: Market) => x.priceDecimals ?? x.quoteDecimals;
 /** decimals that turn price x base units into quote units */
 export const pbdOf = (x: Market) => x.baseDecimals + pdOf(x) - x.quoteDecimals;
 
-function marketChange(x: Market, priceUnits?: string | null): number | null {
+export function marketChange(x: Market, priceUnits?: string | null): number | null {
   const p = priceUnits ?? x.price;
   if (x.market24h && x.market24h.open > 0 && p) return ((Number(p) / 10 ** pdOf(x) - x.market24h.open) / x.market24h.open) * 100;
   return changePct(x.ticker);
@@ -143,7 +144,7 @@ export function SpotView() {
   const L = tr;
 
   const [markets, setMarkets] = useState<Market[]>(savedMarkets);
-  const [symbol, setSymbol] = useState(() => linkedMarket() || markets[0]?.symbol || '');
+  const [symbol, setSymbol] = useState(() => pickedSpotMarket() || linkedMarket() || markets[0]?.symbol || '');
   /** 24 h figures worked out here, for pairs the server has none for yet */
   const [ownStats, setOwnStats] = useState<Record<string, Market['market24h']>>({});
   const [book, setBook] = useState<{ bids: Level[]; asks: Level[] }>({ bids: [], asks: [] });
@@ -157,6 +158,15 @@ export function SpotView() {
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
+  // a pair chosen in the Trade menu while this page is open
+  useEffect(
+    () =>
+      onSpotMarketPicked((s) => {
+        setSymbol(s);
+        setPickerOpen(false);
+      }),
+    [],
+  );
   // the phone layout is a different page arrangement
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const meta = useAssetMeta();

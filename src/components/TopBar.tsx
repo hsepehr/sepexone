@@ -27,6 +27,8 @@ import { LanguageMenu } from './LanguageMenu';
 import { MarketLogos, MarketMenu, type MarketView } from './futures/MarketMenu';
 import { PATHS, tabOf } from './futures/futuresPaths';
 import { pickFuturesMarket, setFuturesPath, useFuturesPath } from '../lib/futuresMarket';
+import { pickSpotMarket } from '../lib/menuMarkets';
+import { tokenUrl } from '../lib/tonTokens';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
 
@@ -116,7 +118,7 @@ interface MenuItem {
   icon: React.ComponentType<{ className?: string }>;
   /** the page inside Futures that this entry opens */
   futuresPath?: string;
-  /** the futures markets shown beside this entry */
+  /** the markets shown beside this entry */
   markets?: MarketView;
 }
 
@@ -154,9 +156,10 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
   // close the open menu on a page change, Escape, or a click outside the desktop nav
   useEffect(() => setOpenMenu(null), [activeSection]);
   useEffect(() => {
-    setMarketView('futures');
+    // the list of the page that is open, when it has one
+    setMarketView(activeSection === 'spot' || activeSection === 'tokens' ? activeSection : 'futures');
     setSheetView(null);
-  }, [openMenu]);
+  }, [openMenu, activeSection]);
   useEffect(() => {
     if (!openMenu) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenMenu(null);
@@ -188,8 +191,8 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
       icon: CandlestickChart,
       items: [
         { id: 'swap', section: sections.spot, label: labels.nav.swap, hint: L('تبادل سریع توکن‌ها', 'Instant token swap'), icon: ArrowLeftRight },
-        { id: 'spot', section: sections.spot, label: labels.nav.spot, hint: L('معامله با دفتر سفارش', 'Order book trading'), icon: BarChart3 },
-        { id: 'tokens', section: sections.spot, label: L('توکن‌های TON', 'TON tokens'), hint: L('قیمت و مشخصات توکن‌ها', 'Prices and token details'), icon: CircleDollarSign },
+        { id: 'spot', section: sections.spot, label: labels.nav.spot, hint: L('معامله با دفتر سفارش', 'Order book trading'), icon: BarChart3, markets: 'spot' },
+        { id: 'tokens', section: sections.spot, label: L('توکن‌های TON', 'TON tokens'), hint: L('قیمت و مشخصات توکن‌ها', 'Prices and token details'), icon: CircleDollarSign, markets: 'tokens' },
         { id: 'futures', section: sections.futures, label: labels.nav.futures, hint: L('معاملات اهرمی دائمی', 'Perpetual contracts'), icon: CandlestickChart, markets: 'futures', futuresPath: PATHS.trade },
         { id: 'stocks', section: sections.futures, label: L('سهام', 'Stocks'), hint: L('سهام شرکت‌های بزرگ جهان', 'The world’s big companies'), icon: LineChart, markets: 'stocks' },
         { id: 'tradfi', section: sections.futures, label: L('ترید‌فای', 'TradFi'), hint: L('طلا، نفت و شاخص‌ها', 'Gold, oil and indices'), icon: Landmark, markets: 'tradfi' },
@@ -228,9 +231,18 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
     setOpenMenu(null);
     onSelectSection(item.id as NavSection);
   };
-  const pickMarket = (symbol: string) => {
+  const pickMarket = (view: MarketView) => (id: string) => {
     setOpenMenu(null);
-    pickFuturesMarket(symbol);
+    if (view === 'spot') {
+      pickSpotMarket(id);
+      return onSelectSection('spot');
+    }
+    if (view === 'tokens') {
+      window.history.pushState(null, '', tokenUrl(id));
+      window.dispatchEvent(new PopStateEvent('popstate')); // a TON tokens page that is open reads the address again
+      return onSelectSection('tokens');
+    }
+    pickFuturesMarket(id);
     onSelectSection('futures');
   };
   const homeSection: NavSection = accountKind === 'member' ? 'portfolio' : 'swap';
@@ -303,7 +315,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
                           )}
                         />
                       </div>
-                      <MarketMenu key={marketView} view={marketView} onPick={pickMarket} className="flex-1 bg-black/20 p-3" />
+                      <MarketMenu key={marketView} view={marketView} onPick={pickMarket(marketView)} className="flex-1 bg-black/20 p-3" />
                     </div>
                   )}
                   {open && g !== 'trade' && (
@@ -396,7 +408,7 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
               </button>
             </div>
             {sheetView ? (
-              <MarketMenu key={sheetView} view={sheetView} onPick={pickMarket} className="h-[min(440px,60dvh)]" />
+              <MarketMenu key={sheetView} view={sheetView} onPick={pickMarket(sheetView)} className="h-[min(440px,60dvh)]" />
             ) : (
               // the same rows as the desktop menus; a short screen scrolls them
               <div className="max-h-[calc(100dvh-12.5rem-env(safe-area-inset-bottom))] overflow-y-auto">
