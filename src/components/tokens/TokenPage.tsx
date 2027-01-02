@@ -243,12 +243,17 @@ function useTrades(token: string, pools: string): { trades: TokenTrade[] | null;
     const load = async () => {
       try {
         let found: Array<{ id: string; attributes: Record<string, string> }> = [];
+        let refused = false;
         for (const pool of pools.split(',')) {
-          const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/ton/pools/${pool}/trades`, { signal: AbortSignal.timeout(10_000) });
-          if (!r.ok) throw new Error(String(r.status));
+          const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/ton/pools/${pool}/trades`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+          if (!r?.ok) {
+            refused = true; // its limit for one visitor; the next pool may still answer
+            continue;
+          }
           found = ((await r.json()) as { data?: typeof found }).data ?? [];
           if (found.length) break;
         }
+        if (!found.length && refused) throw new Error('no answer');
         const trades = found.slice(0, 50).map(({ id, attributes: a }) => {
           const buy = a.to_token_address === token;
           return {
