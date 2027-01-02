@@ -38,6 +38,21 @@ function tabsOf(view: MarketView): Tab[] {
 
 const inView = (view: MarketView) => (m: FuturesMarket) => (view === 'futures' ? !m.group : view === 'stocks' ? m.group === 'stocks' : !!m.group);
 
+/** The three busiest markets of a kind, as small overlapping logos. TradFi shows one of each group, without stocks: they have their own entry. */
+export function MarketLogos({ view }: { view: MarketView }) {
+  const { markets } = useFuturesMarkets();
+  const top = markets
+    ?.filter((m) => inView(view)(m) && (view !== 'tradfi' || m.group !== 'stocks'))
+    .sort((a, b) => b.volume - a.volume)
+    .filter((m, i, all) => view !== 'tradfi' || all.findIndex((x) => x.group === m.group) === i)
+    .slice(0, 3);
+  return (
+    <span aria-hidden className="flex shrink-0 -space-x-1.5">
+      {top?.map((m) => <Logo key={m.logo} market={m} className="h-[18px] w-[18px] text-[9px] ring-2 ring-[#0d1322]" />)}
+    </span>
+  );
+}
+
 /** Futures markets of one kind with category tabs, search and live prices. Mount with key={view}: each kind starts at "All". */
 export function MarketMenu({ view, onPick, className = '' }: { view: MarketView; onPick: (symbol: string) => void; className?: string }) {
   const { markets, failed } = useFuturesMarkets();
@@ -67,7 +82,7 @@ export function MarketMenu({ view, onPick, className = '' }: { view: MarketView;
           </button>
         ))}
       </div>
-      <label className="flex shrink-0 items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 focus-within:border-brand-500/60">
+      <label className="flex shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 focus-within:border-brand-500/60">
         <Search className="h-4 w-4 shrink-0 text-slate-500" />
         <input
           value={query}
@@ -78,6 +93,10 @@ export function MarketMenu({ view, onPick, className = '' }: { view: MarketView;
           className="h-10 min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-slate-500 md:text-sm"
         />
       </label>
+      <div className="flex shrink-0 justify-between px-2 text-[11px] font-normal text-slate-400">
+        <span>{tr('مارکت / حجم', 'Market / Volume')}</span>
+        <span>{tr('قیمت / ۲۴ ساعت', 'Price / 24h')}</span>
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {shown?.map((m) => <Row key={m.symbol} market={m} onPick={onPick} />)}
         {shown?.length === 0 && <Note>{tr('مارکتی پیدا نشد.', 'No market found.')}</Note>}
@@ -89,7 +108,7 @@ export function MarketMenu({ view, onPick, className = '' }: { view: MarketView;
 
 function Row({ market: m, onPick }: { market: FuturesMarket; onPick: (symbol: string) => void }) {
   return (
-    <button type="button" onClick={() => onPick(m.symbol)} className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-start transition-colors hover:bg-slate-800/70">
+    <button type="button" onClick={() => onPick(m.symbol)} className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-start transition-colors hover:bg-white/[0.06]">
       <Logo key={m.logo} market={m} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
@@ -112,10 +131,10 @@ function Row({ market: m, onPick }: { market: FuturesMarket; onPick: (symbol: st
   );
 }
 
-function Logo({ market }: { market: FuturesMarket }) {
+function Logo({ market, className = 'h-7 w-7 text-[11px]' }: { market: FuturesMarket; className?: string }) {
   const [broken, setBroken] = useState(false);
-  if (broken) return <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-800 text-[11px] font-bold text-slate-300">{market.ticker[0]}</span>;
-  return <img src={market.logo} alt="" width={28} height={28} loading="lazy" onError={() => setBroken(true)} className="h-7 w-7 shrink-0 rounded-full" />;
+  if (broken) return <span className={`grid shrink-0 place-items-center rounded-full bg-slate-800 font-bold text-slate-300 ${className}`}>{market.ticker[0]}</span>;
+  return <img src={market.logo} alt="" width={28} height={28} loading="lazy" onError={() => setBroken(true)} className={`shrink-0 rounded-full ${className}`} />;
 }
 
 const Note = ({ children }: { children: React.ReactNode }) => <p className="px-2 py-8 text-center text-sm font-normal text-slate-400">{children}</p>;
