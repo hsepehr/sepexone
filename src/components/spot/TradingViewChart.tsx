@@ -7,7 +7,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CHART_BG, loadTradingView, TRADINGVIEW_LIBRARY_PATH, type TvWidget } from '../../lib/tradingview';
 import { startAutoRefresh } from '../../lib/autoRefresh';
-import { INTERVAL_SEC, pairBars, type Bar, type ChartFeed, type Interval } from './chartData';
+import { INTERVAL_SEC, pairBars, preloadBars, type Bar, type ChartFeed, type Interval } from './chartData';
 import { ChartToolbar, SPOT_RESOLUTIONS } from './ChartToolbar';
 import { SpotChart } from './SpotChart';
 import { TradingViewAttribution } from './TradingViewAttribution';
@@ -216,6 +216,8 @@ export function TradingViewChart({
   const wanted = useRef(market.symbol);
   wanted.current = market.symbol;
   const [failed, setFailed] = useState(false);
+  /** TradingView has drawn its candles; until then the simple chart shows the same ones */
+  const [drawn, setDrawn] = useState(false);
   const [resolution, setResolution] = useState(savedInterval);
   const [chartType, setChartType] = useState(savedChartType);
 
@@ -232,6 +234,9 @@ export function TradingViewChart({
   useEffect(() => {
     if (!box.current) return;
     let cancelled = false;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    const iv = RESOLUTIONS[savedInterval()];
+    if (iv) preloadBars(market.symbol, market.feed, iv);
     loadTradingView()
       .then((TV) => {
         if (cancelled || !box.current) return;
@@ -296,6 +301,14 @@ export function TradingViewChart({
         };
         whenReady(() => {
           ready.current = true;
+          const show = () => !cancelled && setDrawn(true);
+          try {
+            // true: the candles are there already, and the callback does not come
+            if (w.activeChart().dataReady(show)) show();
+          } catch {
+            show(); // older library
+          }
+          fallback = setTimeout(show, 4000); // a pair without candles
           // keep the chosen timeframe and chart type for the next visit
           try {
             w.activeChart().onIntervalChanged().subscribe(null, (i) => {
@@ -326,6 +339,7 @@ export function TradingViewChart({
       .catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
+      clearTimeout(fallback);
       ready.current = false;
       widget.current?.remove();
       widget.current = null;
@@ -343,6 +357,9 @@ export function TradingViewChart({
       shown.current = market.symbol;
     }
   }, [market.symbol]);
+
+  // candles only: another chart type or timeframe would jump when TradingView takes over
+  const previewOf = chartType === CANDLES ? RESOLUTIONS[resolution] : undefined;
 
   const withChart = (act: (chart: ReturnType<TvWidget['activeChart']>) => void) => {
     if (widget.current && ready.current) act(widget.current.activeChart());
@@ -363,7 +380,14 @@ export function TradingViewChart({
         {failed ? (
           <SpotChart market={market} priceDp={priceDp} livePrice={livePrice} />
         ) : (
-          <div ref={box} className="absolute inset-0" />
+          <>
+            <div ref={box} className="absolute inset-0" />
+            {!drawn && previewOf && (
+              <div className="pointer-events-none absolute inset-0 z-10" style={{ background: CHART_BG }}>
+                <SpotChart market={market} priceDp={priceDp} livePrice={livePrice} preview={previewOf} />
+              </div>
+            )}
+          </>
         )}
       </div>
       <TradingViewAttribution />

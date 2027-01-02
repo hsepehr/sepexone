@@ -28,7 +28,18 @@ const DOWN = '#f43f5e';
  * Simple candlestick chart (TradingView lightweight-charts), used when the Advanced Charts library is not
  * installed. Candles are fetched by the browser from the outside market the pair follows (chartData.ts).
  */
-export function SpotChart({ market, priceDp, livePrice }: { market: ChartMarket; priceDp: number; livePrice: number | null }) {
+export function SpotChart({
+  market,
+  priceDp,
+  livePrice,
+  preview,
+}: {
+  market: ChartMarket;
+  priceDp: number;
+  livePrice: number | null;
+  /** only the candles of this timeframe, without buttons: shown while TradingView's chart is still loading */
+  preview?: Interval;
+}) {
   const symbol = market.symbol;
   const feed = useRef(market.feed);
   feed.current = market.feed;
@@ -39,7 +50,7 @@ export function SpotChart({ market, priceDp, livePrice }: { market: ChartMarket;
   const candles = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const volume = useRef<ISeriesApi<'Histogram'> | null>(null);
   const last = useRef<Bar | null>(null);
-  const [interval, setIntervalName] = useState<Interval>('15m');
+  const [interval, setIntervalName] = useState<Interval>(preview ?? '15m');
   const [empty, setEmpty] = useState(false);
   const fitted = useRef('');
 
@@ -117,13 +128,19 @@ export function SpotChart({ market, priceDp, livePrice }: { market: ChartMarket;
       }
     };
     void load();
+    if (preview) {
+      return () => {
+        stop = true;
+      };
+    }
     const dex = !!feed.current && [feed.current.base, feed.current.quote].some((l) => l.kind === 'dex');
     const stopRefresh = startAutoRefresh(load, Math.max(REFRESH_MS[interval], dex ? DEX_MIN_MS : 0));
     return () => {
       stop = true;
       stopRefresh();
     };
-  }, [symbol, interval]);
+    // a preview that started before the price came is drawn again with it (from the candles already loaded)
+  }, [symbol, interval, preview, !!preview && livePrice !== null]);
 
   // move the last candle with the live price between refreshes
   useEffect(() => {
@@ -137,7 +154,7 @@ export function SpotChart({ market, priceDp, livePrice }: { market: ChartMarket;
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-1 border-b border-slate-800 px-2 py-1.5 text-xs" dir="ltr">
+      {!preview && <div className="flex items-center gap-1 border-b border-slate-800 px-2 py-1.5 text-xs" dir="ltr">
         {INTERVALS.map((iv) => (
           <button
             key={iv}
@@ -147,10 +164,10 @@ export function SpotChart({ market, priceDp, livePrice }: { market: ChartMarket;
             {iv}
           </button>
         ))}
-      </div>
+      </div>}
       <div className="relative min-h-[300px] flex-1">
         <div ref={box} className="absolute inset-0" />
-        {empty && (
+        {empty && !preview && (
           <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">
             {tr('هنوز داده‌ای برای چارت نیست', 'No chart data yet')}
           </div>

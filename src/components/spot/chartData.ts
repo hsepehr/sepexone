@@ -106,19 +106,44 @@ async function binanceBars(leg: Extract<ChartLeg, { kind: 'binance' }>, iv: Inte
   return [];
 }
 
-/** The pool GeckoTerminal draws for a token (see pickGeckoPool), looked up once per visit. */
-const poolOf = new Map<string, Promise<{ address: string; inGram: boolean }>>();
+interface DexPool {
+  address: string;
+  inGram: boolean;
+}
+/** The pool GeckoTerminal draws for a token (see pickGeckoPool), looked up once a day: one request less per chart. */
+const poolOf = new Map<string, Promise<DexPool>>();
+const POOL_KEY = 'sepex_chart_pool:';
+const POOL_MS = 24 * 3600_000;
+
+function savedPool(key: string): DexPool | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(POOL_KEY + key) || 'null') as (DexPool & { at: number }) | null;
+    return p && typeof p.address === 'string' && Date.now() - p.at < POOL_MS ? { address: p.address, inGram: !!p.inGram } : null;
+  } catch {
+    return null;
+  }
+}
+function savePool(key: string, pool: DexPool) {
+  try {
+    localStorage.setItem(POOL_KEY + key, JSON.stringify({ ...pool, at: Date.now() }));
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 function dexPool(leg: Extract<ChartLeg, { kind: 'dex' }>) {
   const key = `${leg.network}:${leg.address}`;
   let p = poolOf.get(key);
   if (!p) {
     p = (async () => {
+      const saved = savedPool(key);
+      if (saved) return saved;
       const d = (await getJson(`${GECKO}/networks/${leg.network}/tokens/${encodeURIComponent(leg.address)}/pools?page=1`, {
         headers: { accept: 'application/json' },
       })) as GeckoPools;
       const pool = pickGeckoPool(d, leg.network);
       if (!pool) throw new Error(`No DEX pool for ${leg.code}`);
+      savePool(key, pool);
       return pool;
     })();
     p.catch(() => poolOf.delete(key));
@@ -188,6 +213,46 @@ export interface PairQuery {
   livePrice?: number | null;
 }
 
+type Outside = { base: Leg; quote: Leg; candles: Candle[] };
+
+async function outsideCandles(feed: ChartFeed, iv: Interval, toSec: number, count: number): Promise<Outside> {
+  const [base, quote] = await Promise.all([chartLeg(feed.base, iv, toSec, count), chartLeg(feed.quote, iv, toSec, count)]);
+  return { base, quote, candles: await pairCandles(base, quote, () => binanceBars(GRAM, iv, toSec, count)) };
+}
+
+/** Enough for the first screen of a wide chart, so the library asks only once. */
+const FIRST_COUNT = 360;
+/** The newest candles loaded ahead are used this long; later ones come from the regular refresh. */
+const FIRST_MS = 15_000;
+const firstLoads = new Map<string, { at: number; toSec: number; data: Promise<Outside> }>();
+
+/**
+ * Starts loading the newest candles of a pair before the chart library asks for them (it needs a few seconds to start
+ * on a phone). pairBars uses the same answer, so this is no extra request.
+ */
+function firstLoad(symbol: string, feed: ChartFeed, iv: Interval) {
+  const key = `${symbol}:${iv}`;
+  const hit = firstLoads.get(key);
+  if (hit && Date.now() - hit.at < FIRST_MS) return hit;
+  const toSec = Math.floor(Date.now() / 1000) + INTERVAL_SEC[iv];
+  const load = { at: Date.now(), toSec, data: outsideCandles(feed, iv, toSec, FIRST_COUNT) };
+  load.data.catch(() => firstLoads.get(key) === load && firstLoads.delete(key));
+  firstLoads.set(key, load);
+  return load;
+}
+export function preloadBars(symbol: string, feed: ChartFeed | null, iv: Interval) {
+  if (feed) firstLoad(symbol, feed, iv);
+}
+
+/** 24 h open / high / low of a pair from its hourly candles, for when the server has none yet (after an update). */
+export async function dayStats(symbol: string, feed: ChartFeed): Promise<{ open: number; high: number; low: number; close: number } | null> {
+  const now = Math.floor(Date.now() / 1000);
+  const { candles } = await outsideCandles(feed, '1h', now + 3600, 26);
+  const day = candles.filter((c) => c.t + 3600 > now - 86400 && c.t <= now);
+  if (day.length < 2) return null;
+  return { open: day[0].o, high: Math.max(...day.map((c) => c.h)), low: Math.min(...day.map((c) => c.l)), close: day[day.length - 1].c };
+}
+
 /**
  * Candles of a pair, oldest first. `source` says where they came from:
  * binance | stonfi | dex | server. An empty list with source 'none' means no history before toSec.
@@ -196,11 +261,11 @@ export async function pairBars(q: PairQuery): Promise<{ bars: Bar[]; source: str
   const live = q.toSec * 1000 > Date.now() - INTERVAL_SEC[q.interval] * 1000;
   if (q.feed) {
     try {
-      const [b, c] = await Promise.all([
-        chartLeg(q.feed.base, q.interval, q.toSec, q.count),
-        chartLeg(q.feed.quote, q.interval, q.toSec, q.count),
-      ]);
-      let candles = await pairCandles(b, c, () => binanceBars(GRAM, q.interval, q.toSec, q.count));
+      // the first screen; the small refreshes of the newest candle (count 3) always ask again
+      const first = live && q.count > 3 && q.count <= FIRST_COUNT ? firstLoad(q.symbol, q.feed, q.interval) : null;
+      const got = await (first ? first.data : outsideCandles(q.feed, q.interval, q.toSec, q.count));
+      const { base: b, quote: c } = got;
+      let candles = got.candles;
       if (live && q.livePrice && candles.length) {
         candles = withLivePrice(settleSinceLastTrade(candles, b, c, q.livePrice), q.livePrice, INTERVAL_SEC[q.interval]);
       }
