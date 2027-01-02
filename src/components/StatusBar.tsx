@@ -4,7 +4,7 @@ import { useDismiss } from '../hooks/useDismiss';
 import { useFuturesMarkets } from '../hooks/useFuturesMarkets';
 import { useLatency } from '../hooks/useLatency';
 import { tr } from '../i18n';
-import { favoriteSymbols, gainers, losers, type FuturesMarket } from '../lib/futuresMarkets';
+import { favoriteSymbols, gainers, losers, marketPrice, type FuturesMarket } from '../lib/futuresMarkets';
 
 const TICKERS = ['hide', 'favorites', 'gainers', 'losers', 'volume'] as const;
 type Ticker = (typeof TICKERS)[number];
@@ -33,7 +33,7 @@ function pick(ticker: Ticker, list: FuturesMarket[]): FuturesMarket[] {
   return starred.flatMap((s) => list.find((m) => m.symbol === s) ?? []);
 }
 
-/** Thin bar at the bottom of the trading pages on computers: the connection, and futures markets with their 24h change. */
+/** Thin bar at the bottom of the trading pages on computers: the connection, and futures markets with their live price and 24h change. */
 export function StatusBar({ page, onPickMarket }: { page: 'spot' | 'futures'; onPickMarket: (symbol: string) => void }) {
   const { markets } = useFuturesMarkets();
   const [ticker, setTicker] = useState(savedTicker);
@@ -62,6 +62,7 @@ export function StatusBar({ page, onPickMarket }: { page: 'spot' | 'futures'; on
             className="flex h-full cursor-pointer items-center gap-1.5 whitespace-nowrap text-slate-200 transition-colors hover:text-white"
           >
             <span className="font-semibold">{m.ticker}</span>
+            <span className="font-mono-num text-slate-400">{marketPrice(m.price)}</span>
             <span className={`font-mono-num ${m.change > 0 ? 'text-emerald-400' : m.change < 0 ? 'text-rose-400' : 'text-slate-500'}`}>
               {m.change > 0 ? '+' : ''}
               {m.change.toFixed(2)}%
