@@ -20,6 +20,11 @@ const MARKETS = {
   indices: [['S&P 500', 'PERP_SPX500_USDC'], ['Nasdaq 100', 'PERP_NAS100_USDC']],
 };
 const NETWORKS = ['TON', 'BNB Chain', 'Ethereum', 'Base', 'Arbitrum', 'Optimism', 'Polygon', 'Avalanche'];
+/** Example order books, one from each network Spot takes deposits on. A level is [price, bar width in %, amount]. */
+const BOOKS = [
+  { pair: 'GRAM/USDT', network: 'TON', price: '0.6700', asks: [['0.6740', 66, '792'], ['0.6727', 48, '528'], ['0.6713', 26, '286']], bids: [['0.6687', 34, '374'], ['0.6673', 55, '605'], ['0.6660', 70, '880']] },
+  { pair: 'BNB/USDT', network: 'BNB Chain', price: '449.20', asks: [['451.90', 64, '3.20'], ['451.00', 40, '2.00'], ['450.10', 30, '1.50']], bids: [['448.30', 28, '1.40'], ['447.40', 50, '2.50'], ['446.50', 70, '3.80']] },
+];
 /** An hour-by-hour example, drawn until the live candles arrive: [open, high, low, close]. */
 const SAMPLE = [[50835,51097,50631,50968],[50968,51120,50728,51076],[51076,51393,51044,51300],[51300,51408,51085,51371],[51371,51377,50931,50940],[50940,51300,50808,51222],[51222,51257,50945,50945],[50945,51078,50623,50830],[50830,50986,50682,50830],[50830,51104,50804,51013],[51013,51019,50798,50952],[50952,51008,50770,50906],[50906,51155,50435,50701],[50701,50749,49580,49581],[49581,49712,48707,49097],[49097,49238,48962,49104],[49104,49173,48993,49068],[49068,49346,49054,49274],[49274,49275,49100,49218],[49218,49416,49119,49352],[49352,49654,49334,49530],[49530,49530,49152,49318],[49318,49411,49128,49186],[49186,49258,49023,49113],[49113,49283,49087,49264],[49264,49347,49145,49158],[49158,49203,49046,49085],[49085,49166,49055,49105],[49105,49385,49105,49332],[49332,49399,49248,49346],[49346,49386,49313,49332],[49332,49546,49332,49485]];
 
@@ -46,7 +51,8 @@ export function page({ lang, t: raw, appUrl, siteUrl, files }) {
 <div><h3>${t[`${id}T`]}</h3><p>${t[`${id}P`]}</p><a class="more" href="${app(id)}">${t[`${id}Go`]}</a></div>
 ${visual}
 </article>`;
-  const book = (price, width, side) => `<div class="level ${side}"><i style="width:${width}%"></i><span>${price}</span><span>${(width * 11).toLocaleString('en-US')}</span></div>`;
+  const level = ([price, width, amount], side) => `<div class="level ${side}"><i style="width:${width}%"></i><span>${price}</span><span>${amount}</span></div>`;
+  const book = ({ pair, network, price, asks, bids }) => `<div><div class="level head"><b>${pair}</b><span>${network}</span></div>${asks.map((x) => level(x, 'ask')).join('')}<strong>${price}</strong>${bids.map((x) => level(x, 'bid')).join('')}</div>`;
   const item = (id) => `<div class="item"><h3>${t[`${id}T`]}</h3><p>${t[`${id}P`]}</p></div>`;
   const qa = (i, open) => `<details${open ? ' open' : ''}><summary>${t[`q${i}`]}</summary><p>${t[`a${i}`]}</p></details>`;
   const col = (title, links) => `<div><b>${title}</b>${links.map(([label, href]) => `<a href="${href}">${label}</a>`).join('')}</div>`;
@@ -109,7 +115,7 @@ ${kinds.map((k, i) => `<div role="tabpanel" id="list-${k}" aria-labelledby="tab-
 <section id="trade"><div class="wrap stack">
 <h2>${t.tradeT}</h2>
 ${way('swap', `<div class="panel pale"><div class="cell"><span>${t.send}</span><b dir="ltr">100 USDT</b></div><div class="cell"><span>${t.receive}</span><b dir="ltr">ETH</b></div><div class="chips">${NETWORKS.map((n) => `<span dir="ltr">${n}</span>`).join('')}</div></div>`)}
-${way('spot', `<div class="panel book" dir="ltr" role="img" aria-label="${t.bookAlt}"><div class="level head"><span>GRAM/USDT · <bdi>${t.example}</bdi></span><span>GRAM</span></div>${book('0.6740', 72, 'ask')}${book('0.6727', 48, 'ask')}${book('0.6713', 26, 'ask')}<strong>0.6700</strong>${book('0.6687', 34, 'bid')}${book('0.6673', 55, 'bid')}${book('0.6660', 80, 'bid')}</div>`)}
+${way('spot', `<div class="panel book" dir="ltr" role="img" aria-label="${t.bookAlt}"><p dir="auto">${t.example}</p><div class="books">${BOOKS.map(book).join('')}</div></div>`)}
 ${way('p2p', `<ol class="panel pale steps">${[1, 2, 3].map((i) => `<li><b>${t[`p2pS${i}`]}</b><span>${t[`p2pD${i}`]}</span></li>`).join('')}</ol>`)}
 </div></section>
 

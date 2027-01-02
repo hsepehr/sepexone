@@ -42,7 +42,7 @@
   "spotT": "Spot : achetez et vendez à votre prix",
   "spotP": "Placez des ordres limités ou au marché, suivez le carnet d'ordres et étudiez le graphique TradingView. Le montant et les frais s'affichent avant la confirmation.",
   "spotGo": "Ouvrir Spot",
-  "bookAlt": "Exemple de carnet d'ordres GRAM/USDT",
+  "bookAlt": "Exemple de carnet d'ordres GRAM/USDT (TON), BNB/USDT (BNB Chain)",
   "p2pT": "P2P : tradez avec votre monnaie locale",
   "p2pP": "Vous achetez ou vendez à un autre utilisateur, et l'argent passe directement entre vous deux. En cas de litige, le support examine la discussion et les preuves.",
   "p2pGo": "Ouvrir P2P",

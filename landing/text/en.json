@@ -14,7 +14,7 @@
   "live": "Live price and 24-hour change.", "offline": "Live prices cannot be reached right now.", "loading": "Loading live prices…",
   "tradeT": "A simple way for every kind of trade",
   "swapT": "Swap: change one token for another", "swapP": "You give one token and get another, from your own wallet. You can also swap directly between seven EVM networks without going to another site.", "swapGo": "Open Swap", "send": "You send", "receive": "You receive",
-  "spotT": "Spot: buy and sell at your price", "spotP": "Place limit or market orders, watch the order book and study the TradingView chart. You see the amount and the fee before you confirm.", "spotGo": "Open Spot", "bookAlt": "Example of the GRAM/USDT order book",
+  "spotT": "Spot: buy and sell at your price", "spotP": "Place limit or market orders, watch the order book and study the TradingView chart. You see the amount and the fee before you confirm.", "spotGo": "Open Spot", "bookAlt": "Example of the GRAM/USDT (TON), BNB/USDT (BNB Chain) order book",
   "p2pT": "P2P: trade with your local money", "p2pP": "You buy from or sell to another user, and the money goes straight between the two of you. In a dispute, support checks the chat and the evidence.", "p2pGo": "Open P2P",
   "p2pS1": "The seller's crypto is locked", "p2pD1": "Nobody can touch it until the order ends.", "p2pS2": "The buyer sends the money", "p2pD2": "Straight to the seller's bank account or mobile wallet.", "p2pS3": "The seller confirms", "p2pD3": "The crypto is released to the buyer.",
   "custodyT": "Where is your money kept?", "custodyP": "Sepex has two parts. Know which one you are using before you start.",
