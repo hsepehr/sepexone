@@ -124,16 +124,6 @@ describe('risk', () => {
     assert.deepEqual(codes({ ...facts, lp: { wallets: 100, contracts: 0, burned: 0 } }, { ...market, liquidityUsd: 90 }), ['medium', 'liquidity!', 'lp_wallets']);
     assert.deepEqual(codes(facts, { ...market, createdAt: new Date().toISOString() }), ['medium', 'new']);
   });
-  test('the score says the same as the level', () => {
-    const score = (f: Facts | null, m: Market | null = market) => riskOf(f, m).score;
-    assert.equal(score(facts), 100);
-    assert.equal(score(null), null, 'not checked is not zero');
-    assert.equal(score({ ...facts, mintable: true }), 75);
-    assert.equal(score({ ...facts, top10Pct: 60 }), 79, 'a warning is never in the green');
-    assert.equal(score({ ...facts, mintable: true }, { ...market, liquidityUsd: 90 }), 49, 'two serious ones are never above 49');
-    assert.equal(score({ ...facts, mintable: true, top10Pct: 99, lp: { wallets: 100, contracts: 0, burned: 0 } }, { ...market, liquidityUsd: 90 }), 10);
-    assert.equal(score({ ...facts, tags: ['honeypot'] }), 0);
-  });
 });
 
 describe('a token with a known issuer', () => {

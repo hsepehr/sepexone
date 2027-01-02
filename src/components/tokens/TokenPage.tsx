@@ -1,17 +1,17 @@
-/** One TON token: price, chart, trades, holders, pools and every risk we can read from the chain. */
+/** One TON token: price, chart, trades, holders, pools and what the chain says about it. */
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowLeftRight, BarChart3, Check, CircleCheck, Copy, ExternalLink, Globe, Info, Send, Share2, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, BarChart3, Check, Copy, ExternalLink, Globe, Send, Share2 } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { currentLanguage, dateLocale, tr } from '../../i18n';
 import { startAutoRefresh } from '../../lib/autoRefresh';
-import { changeColor, changeText, DEX, pctText, priceDigits, priceText, riskText, shortNumber, shortUsd, tokenUrl, useTokens, wantSwap, type TonTokenPage } from '../../lib/tonTokens';
+import { changeColor, changeText, DEX, pctText, priceDigits, priceText, shortNumber, shortUsd, tokenUrl, useTokens, wantSwap, type TonTokenPage } from '../../lib/tonTokens';
 import type { NavSection } from '../../types/exchange';
 import { shortAddr } from '../account/AccountBits';
 import { Notice, Segmented } from '../portfolio/Sheet';
 import type { ChartMarket } from '../spot/TradingViewChart';
 import { TradingViewChart } from '../spot/TradingViewChart';
 import { TokenIcon } from '../swap/TokenIcon';
-import { RiskBadge, Verified } from './TokensView';
+import { Verified } from './TokensView';
 
 const box = 'rounded-[22px] border border-slate-800/90 bg-[#0d1424]/90';
 const scan = (address: string) => `https://tonviewer.com/${address}`;
@@ -76,7 +76,7 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
           <div className="flex min-w-0 items-center gap-3">
             <TokenIcon symbol={t.symbol} logoUrl={t.imageUrl || undefined} size={48} />
             <div className="min-w-0">
-              <h1 className="flex items-center gap-1.5 text-xl font-bold text-white"><bdi className="truncate">{t.symbol}</bdi><Verified show={t.verified} />{t.risk && <RiskBadge level={t.risk.level} />}</h1>
+              <h1 className="flex items-center gap-1.5 text-xl font-bold text-white"><bdi className="truncate">{t.symbol}</bdi><Verified show={t.verified} /></h1>
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
                 <bdi>{t.name}</bdi>
                 {/* GRAM has no contract: money sent to its address is lost */}
@@ -94,12 +94,12 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
             {m?.priceGram != null && <div className="text-xs text-slate-400">{priceText(m.priceGram, '')} GRAM</div>}
           </div>
           <div className="flex w-full items-center gap-2 sm:ms-auto sm:w-auto">
-            <button type="button" disabled={!m} onClick={() => { wantSwap(t); onNavigate('swap'); }} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" disabled={!m} onClick={() => { wantSwap(t); onNavigate('swap'); }} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand-600 px-3 py-2.5 sm:px-5 text-sm font-semibold text-white hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-40">
               <ArrowLeftRight className="h-4 w-4" />
               {tr('خرید با سواپ', 'Buy with Swap')}
             </button>
             {t.spotMarket && (
-              <button type="button" onClick={openSpot} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white/[0.07] px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/[0.12]">
+              <button type="button" onClick={openSpot} className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white/[0.07] px-3 py-2.5 sm:px-5 text-sm font-semibold text-white hover:bg-white/[0.12]">
                 <BarChart3 className="h-4 w-4" />
                 {tr('معامله در اسپات', 'Trade on Spot')}
               </button>
@@ -110,7 +110,7 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
       </header>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* phones have one column: the risks, the chart, the numbers, the trades, the text */}
+        {/* phones have one column: the chart, the numbers, the trades, the text */}
         <div className="min-w-0 max-lg:contents lg:space-y-4">
           {m && chart && (
             <section aria-label={tr('چارت', 'Chart')} className={`${box} h-[360px] min-w-0 overflow-hidden max-lg:order-2 sm:h-[440px]`}>
@@ -120,8 +120,8 @@ export function TokenPage({ address, onBack, onNavigate }: { address: string; on
           <Lists t={t} />
         </div>
         <div className="min-w-0 max-lg:contents lg:space-y-4">
-          {t.risk && <Safety t={t} risk={t.risk} />}
           <Numbers t={t} />
+          {!t.native && <Details t={t} />}
           {(about || links.length > 0) && <section className={`${box} space-y-3 p-4 max-lg:order-5 sm:p-5`}>
             {about && <p dir="auto" className="whitespace-pre-line break-words text-sm leading-6 text-slate-300">{about}</p>}
             {links.length > 0 && <div className="flex flex-wrap gap-2">
@@ -151,28 +151,12 @@ function Line({ label, words, children }: { label: string; /** words or a date, 
   );
 }
 
-function Safety({ t, risk }: { t: TonTokenPage; risk: NonNullable<TonTokenPage['risk']> }) {
+/** What the chain says about the token, as plain facts. */
+function Details({ t }: { t: TonTokenPage }) {
   const f = t.facts;
   return (
-    <section className={`${box} p-4 max-lg:order-1 sm:p-5`}>
-      <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-white">{tr('بررسی امنیت', 'Safety check')}</h2><span className="flex items-center gap-2">{risk.score !== null && <bdi dir="ltr" className="font-mono-num text-xs text-slate-400">{risk.score}/100</bdi>}<RiskBadge level={risk.level} /></span></div>
-      {risk.flags.length > 0 && (
-        <ul className="mt-3 space-y-2">
-          {risk.flags.map((x) => (
-            <li key={x.code} className={`flex items-start gap-2 rounded-xl px-3 py-2 text-sm leading-6 ${x.serious ? 'bg-rose-500/10 text-rose-200' : 'bg-amber-400/10 text-amber-200'}`}>
-              <TriangleAlert className="mt-1 h-4 w-4 flex-none" />
-              {riskText(x)}
-            </li>
-          ))}
-        </ul>
-      )}
-      {risk.level === 'low' && <p className="mt-3 flex items-start gap-2 text-sm leading-6 text-emerald-200"><CircleCheck className="mt-1 h-4 w-4 flex-none" />{tr('در بررسی‌های ما هشداری پیدا نشد.', 'Our checks found no warnings.')}</p>}
-      {risk.issuer && (
-        <p className="mt-3 flex items-start gap-2 rounded-xl bg-white/[0.05] px-3 py-2 text-sm leading-6 text-slate-300">
-          <Info className="mt-1 h-4 w-4 flex-none text-brand-400" />
-          {tr('این توکن را {0} صادر می‌کند. {0} می‌تواند توکن نو بسازد و یک کیف پول را مسدود کند. این برای توکنی که صادرکنندهٔ شناخته‌شده دارد عادی است؛ پس این و کیف پول‌های بزرگ آن هشدار حساب نمی‌شود.', '{0} issues this token. It can create new tokens and freeze a wallet. That is normal for a token with a known issuer, so this and its large wallets are not counted as warnings.', risk.issuer)}
-        </p>
-      )}
+    <section className={`${box} p-4 max-lg:order-3 sm:p-5`}>
+      <h2 className="font-bold text-white">{tr('معلومات توکن', 'Token info')}</h2>
       {!f && <p className="mt-3 text-sm leading-6 text-slate-400">{tr('معلومات شبکه هنوز خوانده نشده است. کمی بعد دوباره ببینید.', 'The network data has not been read yet. Look again in a moment.')}</p>}
       {f && (
         <dl className="mt-3 divide-y divide-slate-800/70">
