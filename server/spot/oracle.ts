@@ -91,6 +91,28 @@ const defaultFetch: Fetcher = async (url, init) => {
 };
 let getJson: Fetcher = defaultFetch;
 
+/**
+ * GeckoTerminal allows about 30 calls a minute. After a deploy every DEX pair needs its history at once; without this
+ * queue most of those calls were refused, and their retries kept the limit used up, so the 24 h change stayed blank.
+ * A few calls go out at once, the rest every GECKO_GAP_MS; after a refusal all of them wait.
+ */
+const GECKO_GAP_MS = 2_500;
+const GECKO_BURST = 6;
+const GECKO_PAUSE_MS = 20_000;
+let geckoNext = 0;
+async function geckoJson(url: string): Promise<unknown> {
+  if (getJson !== defaultFetch) return getJson(url, { headers: GECKO_HEADERS });
+  geckoNext = Math.max(geckoNext, Date.now() - (GECKO_BURST - 1) * GECKO_GAP_MS) + GECKO_GAP_MS;
+  const wait = geckoNext - GECKO_GAP_MS - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  try {
+    return await getJson(url, { headers: GECKO_HEADERS });
+  } catch (err) {
+    if (/answered 429/.test((err as Error).message)) geckoNext = Math.max(geckoNext, Date.now() + GECKO_PAUSE_MS);
+    throw err;
+  }
+}
+
 /** Tests: replace the HTTP layer and/or the USD price function. */
 export function setOracleFetch(f: Fetcher | null) {
   getJson = f ?? defaultFetch;
@@ -555,9 +577,7 @@ async function dexPool(a: OracleAsset) {
   const addr = a.contract_address!.trim();
   let pa = poolAddr.get(addr);
   if (!pa || Date.now() - pa.at > 6 * 3600_000) {
-    const d = (await getJson(`https://api.geckoterminal.com/api/v2/networks/${net}/tokens/${encodeURIComponent(addr)}/pools?page=1`, {
-      headers: GECKO_HEADERS,
-    })) as GeckoPools;
+    const d = (await geckoJson(`https://api.geckoterminal.com/api/v2/networks/${net}/tokens/${encodeURIComponent(addr)}/pools?page=1`)) as GeckoPools;
     pa = { at: Date.now(), pool: pickGeckoPool(d, net) };
     poolAddr.set(addr, pa);
   }
@@ -569,9 +589,8 @@ async function dexPool(a: OracleAsset) {
 async function dexCandles(a: OracleAsset, interval: string, limit: number): Promise<Candle[]> {
   const { net, addr, pool } = await dexPool(a);
   const [tf, agg] = GT_TF[interval];
-  const d = (await getJson(
+  const d = (await geckoJson(
     `https://api.geckoterminal.com/api/v2/networks/${net}/pools/${encodeURIComponent(pool.address)}/ohlcv/${tf}?aggregate=${agg}&limit=${Math.min(1000, limit)}&currency=${pool.inGram ? 'token' : 'usd'}&token=${encodeURIComponent(addr)}`,
-    { headers: GECKO_HEADERS },
   )) as { data?: { attributes?: { ohlcv_list?: unknown[][] } } };
   return (d.data?.attributes?.ohlcv_list || []).map((r) => toCandle(r, false)).filter((x): x is Candle => !!x).sort((x, y) => x.t - y.t);
 }
@@ -591,12 +610,15 @@ async function coinCandles(a: OracleAsset, interval: string, limit: number): Pro
 
 /** Candles up to this old are shown at once while newer ones load, so a slow source never blanks the 24 h figures. */
 const CANDLES_STALE_MS = 10 * 60_000;
+/** Hourly candles (the 24 h figures) move little in an hour, and the newest one is set to the live price anyway. */
+const HOURLY_STALE_MS = 60 * 60_000;
+const HOURLY_TTL_MS = 5 * 60_000;
 
 /** load(), cached per asset and interval; the last answer is kept while the source is slow or down. */
 async function cachedCandles(key: string, interval: string, load: () => Promise<Candle[]>): Promise<Candle[]> {
-  const ttl = interval === '1m' ? 20_000 : 60_000;
+  const ttl = interval === '1m' ? 20_000 : interval === '1h' ? HOURLY_TTL_MS : 60_000;
   const hit = candleCache.get(key);
-  const usable = !!hit?.data.length && Date.now() - hit.loadedAt < CANDLES_STALE_MS;
+  const usable = !!hit?.data.length && Date.now() - hit.loadedAt < (interval === '1h' ? HOURLY_STALE_MS : CANDLES_STALE_MS);
   if (hit?.p) return usable ? hit.data : hit.p;
   if (hit && Date.now() - hit.at < ttl) return hit.data;
   const old = { at: hit?.at ?? 0, loadedAt: hit?.loadedAt ?? 0, data: hit?.data ?? [] };
@@ -625,7 +647,11 @@ async function candleLeg(a: OracleAsset, interval: string, limit: number): Promi
   const sec = INTERVAL_SEC[interval];
   const fill = (c: Candle[]) => fillGaps(c, sec, Date.now() / 1000, limit);
   const key = `${a.chain}:${a.contract_address?.trim() || a.code}:${interval}:${limit}`;
-  if (isNative(a)) return { unit: 'usd', candles: fill(await cachedCandles(key, interval, () => coinCandles(a, interval, limit))) };
+  // BTCB, WBNB, ...: the coin's own exchange candles, as in the browser's chart (chartLeg below)
+  const major = a.chain === 'BSC' && !isNative(a) ? BSC_MAJORS[a.contract_address!.trim().toLowerCase()] : undefined;
+  if (isNative(a) || major) {
+    return { unit: 'usd', candles: fill(await cachedCandles(key, interval, () => coinCandles(major ? { ...a, code: major } : a, interval, limit))) };
+  }
   const c = await cachedCandles(key, interval, () => dexCandles(a, interval, limit));
   const { pool } = await dexPool(a);
   return { unit: pool.inGram ? 'gram' : 'usd', candles: fill(c), lastTrade: c[c.length - 1]?.t };

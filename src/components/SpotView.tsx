@@ -5,7 +5,9 @@ import { authedGet, authedPost } from '../firebase';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useAutoRefresh, useIdle } from '../lib/autoRefresh';
 import { formatUnits, parseUnits, toInput } from '../lib/units';
-import type { ChartFeed } from './spot/chartData';
+import { loadTradingView } from '../lib/tradingview';
+import { dayStats, type ChartFeed } from './spot/chartData';
+import { savedMarkets, saveMarkets } from './spot/marketsCache';
 import { OrderBook } from './spot/OrderBook';
 import { ImpactLimit, pctText, useImpactLimit } from './spot/ImpactLimit';
 import { OrderDetailSheet, orderStatus } from './spot/OrderDetailSheet';
@@ -140,8 +142,10 @@ export function SpotView() {
   const { user, setAuthModalOpen } = useAuthBridge();
   const L = tr;
 
-  const [markets, setMarkets] = useState<Market[]>([]);
-  const [symbol, setSymbol] = useState(linkedMarket);
+  const [markets, setMarkets] = useState<Market[]>(savedMarkets);
+  const [symbol, setSymbol] = useState(() => linkedMarket() || markets[0]?.symbol || '');
+  /** 24 h figures worked out here, for pairs the server has none for yet */
+  const [ownStats, setOwnStats] = useState<Record<string, Market['market24h']>>({});
   const [book, setBook] = useState<{ bids: Level[]; asks: Level[] }>({ bids: [], asks: [] });
   const [trades, setTrades] = useState<PublicTrade[]>([]);
   const [balances, setBalances] = useState<Record<string, bigint>>({});
@@ -194,7 +198,10 @@ export function SpotView() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const m = useMemo(() => markets.find((x) => x.symbol === symbol) || null, [markets, symbol]);
+  const m = useMemo(() => {
+    const x = markets.find((y) => y.symbol === symbol);
+    return x ? { ...x, market24h: x.market24h ?? ownStats[symbol] ?? null } : null;
+  }, [markets, symbol, ownStats]);
   const priceDp = m ? stepDecimals(m.priceTick, pdOf(m)) : 6;
   const qtyDp = m ? stepDecimals(m.qtyStep, m.baseDecimals) : 4;
   const fp = (v: string | null | undefined) => (m ? formatUnits(v, pdOf(m), priceDp) : '-');
@@ -208,7 +215,9 @@ export function SpotView() {
       if (!r.ok) throw new Error(d.error || 'error');
       // every pair the admin lists is shown, for its price too; the order form says when nobody trades it yet
       const list: Market[] = d.markets || [];
-      setMarkets(list);
+      // right after a server update some 24 h figures are not there yet: keep the ones already shown
+      setMarkets((prev) => list.map((x) => (x.market24h ? x : { ...x, market24h: prev.find((p) => p.symbol === x.symbol)?.market24h ?? null })));
+      saveMarkets(list);
       setSymbol((s) => (list.some((x) => x.symbol === s) ? s : list[0]?.symbol || ''));
       setLoadError('');
     } catch (err) {
@@ -257,6 +266,8 @@ export function SpotView() {
 
   useEffect(() => {
     void loadMarkets();
+    // the chart library is the biggest download here: start it now, not after the pair list has come
+    loadTradingView().catch(() => undefined);
   }, [loadMarkets]);
   useAutoRefresh(loadMarkets, MARKETS_POLL_MS);
 
@@ -460,6 +471,24 @@ export function SpotView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [m?.symbol, JSON.stringify(m?.chart ?? null)],
   );
+
+  // no 24 h figures from the server (it restarts empty after an update): work them out from the pair's own candles
+  const statsFeed = m && m.price && !m.market24h ? m.chart : null;
+  useEffect(() => {
+    if (!statsFeed) return;
+    let stop = false;
+    // the server often has them by its next answer
+    const id = setTimeout(() => {
+      dayStats(symbol, statsFeed)
+        .then((s) => !stop && s && setOwnStats((all) => ({ ...all, [symbol]: s })))
+        .catch(() => undefined);
+    }, 2500);
+    return () => {
+      stop = true;
+      clearTimeout(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, !!statsFeed]);
 
   if (loadError && !markets.length) {
     return (

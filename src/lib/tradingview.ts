@@ -18,6 +18,7 @@ export interface TvWidget {
   activeChart(): {
     setSymbol(symbol: string, cb?: () => void): void;
     setResolution(resolution: string): void;
+    dataReady(cb: () => void): boolean;
     chartType(): number;
     setChartType(type: number): void;
     onChartTypeChanged(): { subscribe(owner: null, cb: (type: number) => void): void };

@@ -210,7 +210,8 @@ export function registerSpotRoutes(app: Express, deps: SecureRouteDeps): void {
             const routed = p?.routeMarket ? await withTimeout(routedHousePools(getPool(), m.symbol), 6000) : null;
             const [live, stats, chart] = await Promise.all([
               p?.routeMarket ? null : withTimeout(livePrice(m.symbol, getPool(), { display: true }), 4000),
-              withTimeout(stats24h(m.symbol), 4000),
+              // never hold the whole page for these: when they come later, the next refresh (10 s) has them
+              withTimeout(stats24h(m.symbol), 800),
               chartFeed(m.symbol).catch(() => null),
             ]);
             const house = p?.routeMarket ? routed : housePools(p, live, m.price_base_decimals);

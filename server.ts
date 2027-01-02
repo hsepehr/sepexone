@@ -11,6 +11,7 @@ import { getFirestore as getAdminFirestore, type Firestore as AdminFirestore } f
 import { registerSecureRoutes } from './server/secureRoutes.ts';
 import { initLedger, registerLedgerRoutes } from './server/ledger/routes.ts';
 import { fail, registerPaymentRoutes } from './server/payments/routes.ts';
+import { precompressed } from './server/precompressed.ts';
 import { marketsChanged } from './server/spot/marketCache.ts';
 import { registerSpotRoutes } from './server/spot/routes.ts';
 import { registerCrossChainRoutes } from './server/swap/crossChain.ts';
@@ -2237,6 +2238,7 @@ export async function createApp() {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.setHeader('Pragma', 'no-cache');
     };
+    app.use('/assets', precompressed(path.join(distDir, 'assets'), () => 'public, max-age=31536000, immutable'));
     app.use(
       '/assets',
       express.static(path.join(distDir, 'assets'), { immutable: true, maxAge: '1y', fallthrough: true }),
@@ -2250,7 +2252,19 @@ export async function createApp() {
     // start when the build could not (scripts/fetch-charting-library.mjs). Served from this origin, as the
     // library requires; a missing file is a 404, never the HTML page.
     const tvDir = path.join(distDir, 'charting_library');
-    app.use('/charting_library', express.static(tvDir, { maxAge: '1d', fallthrough: true }));
+    // files in bundles/ have a content hash in their name, so browsers keep them; the few others are asked for again daily
+    const tvCache = (p: string) => (/^\/bundles\/.+\.[0-9a-f]{16,}\.(js|css)$/.test(p) ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
+    app.use('/charting_library', precompressed(tvDir, tvCache));
+    app.use(
+      '/charting_library',
+      express.static(tvDir, {
+        fallthrough: true,
+        cacheControl: false,
+        setHeaders: (res, filePath) => {
+          res.setHeader('Cache-Control', tvCache(filePath.slice(tvDir.length)));
+        },
+      }),
+    );
     app.use('/charting_library', (_req: Request, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       res.status(404).type('text/plain').send('Not found');
