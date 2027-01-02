@@ -95,6 +95,9 @@ summary::-webkit-details-marker{display:none}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
 .chips span{padding:4px 13px;border-radius:10px;background:var(--card);font-size:15px;font-weight:600}
 .book{background:var(--panel);color:#FFF}
+.book p{margin:0 0 14px;max-width:none;color:var(--soft);font-size:14px;text-align:center}
+.books{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:24px}
+@media(max-width:479px){.books .head+.level,.books .level:last-child{display:none}}
 .level{position:relative;display:flex;justify-content:space-between;padding:5px 12px;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .level span{position:relative;color:var(--soft)}
 .level i{position:absolute;inset:2px 0 2px auto;border-radius:4px}
