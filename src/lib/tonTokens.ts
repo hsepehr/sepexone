@@ -5,11 +5,6 @@ import { tr } from '../i18n';
 import { useAutoRefresh } from './autoRefresh';
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'unknown';
-export interface RiskFlag {
-  code: 'blacklisted' | 'fake' | 'honeypot' | 'suspicious' | 'taxable' | 'mintable' | 'top10' | 'liquidity' | 'no_market' | 'lp_wallets' | 'new';
-  serious: boolean;
-  value?: number;
-}
 export interface TokenPool {
   address: string;
   dex: string;
@@ -42,9 +37,8 @@ export interface TonToken {
         createdAt: string | null;
       })
     | null;
-  top10Pct: number | null;
-  mintable: boolean | null;
-  risk: { level: RiskLevel; flags: RiskFlag[]; /** 0 to 100 */ score: number | null; /** the known company behind it, whose powers do not count as warnings */ issuer?: string } | null;
+  /** shown in the admin panel only */
+  risk: { level: RiskLevel } | null;
 }
 export interface TonTokenPage extends TonToken {
   about: { fa: string; en: string };
@@ -100,24 +94,6 @@ export const changeColor = (n: number | null | undefined) => (!n ? 'text-slate-4
 
 export const riskName = (l: RiskLevel) =>
   l === 'high' ? tr('پرخطر', 'High risk') : l === 'medium' ? tr('احتیاط', 'Caution') : l === 'low' ? tr('کم‌خطر', 'Low risk') : tr('بررسی‌نشده', 'Not checked');
-/** Keeps $5 and 90% in order inside a right-to-left sentence. */
-const ltr = (s: string) => `\u2066${s}\u2069`;
-export function riskText({ code, value = 0 }: RiskFlag): string {
-  switch (code) {
-    case 'blacklisted': return tr('در لست سیاه است', 'It is on a blacklist');
-    case 'fake': return tr('STON.fi آن را توکن جعلی نشان داده است', 'STON.fi marks it as a fake token');
-    case 'honeypot': return tr('STON.fi هشدار می‌دهد که ممکن است فروخته نشود', 'STON.fi warns that it may not be possible to sell it');
-    case 'suspicious': return tr('STON.fi آن را مشکوک نشان داده است', 'STON.fi marks it as suspicious');
-    case 'taxable': return tr('از هر انتقال مالیه کم می‌شود', 'A tax is taken from every transfer');
-    case 'mintable': return tr('مالک هنوز می‌تواند توکن نو بسازد', 'The owner can still create new tokens');
-    case 'top10': return tr('۱۰ کیف پول بزرگ {0} از کل توکن را دارند', 'The 10 biggest wallets hold {0} of the supply', ltr(pctText(value)));
-    case 'liquidity': return tr('نقدینگی فقط {0} است؛ معاملهٔ کلان قیمت را زیاد تغییر می‌دهد', 'Liquidity is only {0}, so a large trade moves the price a lot', ltr(shortUsd(value)));
-    case 'no_market': return tr('استخری برای خرید و فروش آن پیدا نشد', 'No pool was found to trade it');
-    case 'lp_wallets': return tr('{0} از نقدینگی در کیف پول‌های عادی است و هر وقت می‌تواند برداشته شود', '{0} of the liquidity is in ordinary wallets and can be taken out at any time', ltr(pctText(value)));
-    case 'new': return tr('از شروع بازار آن کمتر از ۷ روز گذشته است', 'Its market is less than 7 days old');
-  }
-}
-
 /* ---------- addresses of the pages ---------- */
 
 export const tokenUrl = (address: string) => `/?section=tokens&token=${address}`;
