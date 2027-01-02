@@ -42,7 +42,9 @@ export interface TonToken {
         createdAt: string | null;
       })
     | null;
-  risk: { level: RiskLevel; flags: RiskFlag[] } | null;
+  top10Pct: number | null;
+  mintable: boolean | null;
+  risk: { level: RiskLevel; flags: RiskFlag[]; /** 0 to 100 */ score: number | null; /** the known company behind it, whose powers do not count as warnings */ issuer?: string } | null;
 }
 export interface TonTokenPage extends TonToken {
   about: { fa: string; en: string };
@@ -84,6 +86,13 @@ export const priceDigits = (n: number | null) => (!n || n >= 1 ? 4 : Math.min(12
 export const shortNumber = (n: number | null | undefined) =>
   n === null || n === undefined ? '—' : n.toLocaleString('en-US', n >= 1000 ? { notation: 'compact', maximumFractionDigits: 2 } : { maximumFractionDigits: 2 });
 export const shortUsd = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `$${shortNumber(n)}`);
+export const DEX: Record<string, string> = { stonfi: 'STON.fi', dedust: 'DeDust', tonco: 'TONCO' };
+/** How long ago, in one short unit: 8d, 5mo, 2y. */
+export function ageText(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const days = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
+  return days < 60 ? tr('{0} روز', '{0}d', days) : days < 730 ? tr('{0} ماه', '{0}mo', Math.floor(days / 30.44)) : tr('{0} سال', '{0}y', Math.floor(days / 365.25));
+}
 export const pctText = (n: number) => `${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
 export const changeText = (n: number | null | undefined) =>
   n === null || n === undefined ? '—' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;

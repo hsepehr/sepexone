@@ -14,7 +14,8 @@
  * Everybody gets the same answer from memory, so more visitors do not mean more requests: the market is asked at most once a
  * minute and facts every FACTS_MS. The list itself is read from the database once and again after an admin changes it.
  *
- * The risk shown is worked out by `riskOf` alone. There is no way to hide or soften it for one token, ours included.
+ * The risk shown is worked out by `riskOf` alone. An admin has no way to hide or soften it for one token, ours included.
+ * The one exception is a token whose value comes from a known issuer, see ISSUED, and its page says so.
  */
 import { Address } from '@ton/core';
 import type pg from 'pg';
@@ -83,6 +84,10 @@ export interface Risk {
   /** unknown: the chain has not been checked yet */
   level: 'low' | 'medium' | 'high' | 'unknown';
   flags: Array<{ code: RiskCode; serious: boolean; value?: number }>;
+  /** 0 to 100 for the list, from the same flags: under 50 is high, under 80 is medium. null = unknown */
+  score: number | null;
+  /** the known company behind this token, whose powers were not counted as warnings */
+  issuer?: string;
 }
 
 interface Row {
@@ -189,7 +194,8 @@ function toMarket(p: DexPair, gramUsd: number | null): Market {
     liquidityUsd: today(pool.liquidityUsd),
     priceGram,
     change: { m5: change('m5'), h1: change('h1'), h6: change('h6'), h24: change('h24') },
-    marketCap: today(num(p.marketCap)),
+    // of a token that lives on other networks too (USD₮), only what is on TON: never more than the price times the supply here
+    marketCap: today(p.fdv && p.marketCap ? Math.min(p.marketCap, p.fdv) : num(p.marketCap)),
     fdv: today(num(p.fdv)),
     buys24h: p.txns?.h24?.buys ?? 0,
     sells24h: p.txns?.h24?.sells ?? 0,
@@ -362,10 +368,26 @@ export async function checkOnChain(address: string, pool: string | null, deps: T
 /* risk                                                                 */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Tokens that a known company issues and redeems for real money. Creating new ones, very large wallets and liquidity that can be
+ * taken out are how such a token works: it is not worth what its pool on TON says. They are shown but do not count as warnings;
+ * every other rule does. Matched by contract address, never by name or symbol, so a copy gets nothing from it.
+ */
+const ISSUED: Record<string, string> = {
+  EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs: 'Tether', // USD₮, the address in TON's own documentation
+};
+/** What a flag takes from the score: [serious, not serious]. */
+const COST: Record<RiskCode, [number, number]> = {
+  blacklisted: [100, 100], fake: [100, 100], honeypot: [100, 100], suspicious: [30, 30], taxable: [30, 30], mintable: [25, 25],
+  top10: [30, 15], liquidity: [25, 10], no_market: [25, 25], lp_wallets: [10, 10], new: [10, 10],
+};
+const ISSUER_POWERS: RiskCode[] = ['mintable', 'top10', 'lp_wallets'];
+
 /** `market`: null = it has no pool, undefined = the market could not be read, which says nothing about the token. */
-export function riskOf(facts: Facts | null, market: Market | null | undefined, now = Date.now()): Risk {
+export function riskOf(facts: Facts | null, market: Market | null | undefined, now = Date.now(), address = ''): Risk {
+  const issuer = Object.hasOwn(ISSUED, address) ? ISSUED[address] : undefined;
   const flags: Risk['flags'] = [];
-  const add = (code: RiskCode, serious: boolean, value?: number) => flags.push({ code, serious, ...(value !== undefined && { value }) });
+  const add = (code: RiskCode, serious: boolean, value?: number) => !(issuer && ISSUER_POWERS.includes(code)) && flags.push({ code, serious, ...(value !== undefined && { value }) });
   const has = (t: string) => facts?.tags.includes(t) ?? false;
   for (const t of ['blacklisted', 'fake', 'honeypot', 'suspicious', 'taxable'] as const) if (has(t)) add(t, true);
   if (facts?.mintable) add('mintable', true);
@@ -376,7 +398,9 @@ export function riskOf(facts: Facts | null, market: Market | null | undefined, n
   if (market?.createdAt && now - Date.parse(market.createdAt) < 7 * 86_400_000) add('new', false);
   const serious = flags.filter((f) => f.serious).length;
   const level = has('blacklisted') || has('fake') || has('honeypot') || serious >= 2 ? 'high' : !facts || market === undefined ? 'unknown' : flags.length ? 'medium' : 'low';
-  return { level, flags };
+  const left = Math.max(0, 100 - flags.reduce((n, f) => n + COST[f.code][f.serious ? 0 : 1], 0));
+  const score = level === 'unknown' ? null : Math.min(left, level === 'high' ? 49 : level === 'medium' ? 79 : 100);
+  return { level, flags, score, ...(issuer && { issuer }) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -524,7 +548,8 @@ export class TokenBoard {
       native: r.address === GRAM,
       holders: r.facts?.holders ?? null, verified: r.facts?.verified ?? null,
       market: market ?? null,
-      risk: r.address === GRAM ? null : riskOf(r.facts, market, this.deps.now()),
+      top10Pct: r.facts?.top10Pct ?? null, mintable: r.facts?.mintable ?? null,
+      risk: r.address === GRAM ? null : riskOf(r.facts, market, this.deps.now(), r.address),
     };
   }
 
