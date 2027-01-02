@@ -24,9 +24,11 @@ import {
   X,
 } from 'lucide-react';
 import { LanguageMenu } from './LanguageMenu';
-import { MarketMenu, type MarketView } from './futures/MarketMenu';
+import { MarketLogos, MarketMenu, type MarketView } from './futures/MarketMenu';
 import { PATHS, tabOf } from './futures/futuresPaths';
 import { pickFuturesMarket, setFuturesPath, useFuturesPath } from '../lib/futuresMarket';
+import { pickSpotMarket } from '../lib/menuMarkets';
+import { tokenUrl } from '../lib/tonTokens';
 import { useAuthBridge } from '../context/AuthBridgeContext';
 import { t } from '../i18n/translations';
 
@@ -111,12 +113,12 @@ interface MenuItem {
   id: NavSection | 'markets' | 'rewards' | 'stocks' | 'tradfi';
   label: string;
   hint: string;
+  /** the heading it stands under */
+  section: string;
   icon: React.ComponentType<{ className?: string }>;
   /** the page inside Futures that this entry opens */
   futuresPath?: string;
-  /** not in the menus on phones */
-  desktopOnly?: boolean;
-  /** the futures markets shown beside this entry */
+  /** the markets shown beside this entry */
   markets?: MarketView;
 }
 
@@ -154,9 +156,10 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
   // close the open menu on a page change, Escape, or a click outside the desktop nav
   useEffect(() => setOpenMenu(null), [activeSection]);
   useEffect(() => {
-    setMarketView('futures');
+    // the list of the page that is open, when it has one
+    setMarketView(activeSection === 'spot' || activeSection === 'tokens' ? activeSection : 'futures');
     setSheetView(null);
-  }, [openMenu]);
+  }, [openMenu, activeSection]);
   useEffect(() => {
     if (!openMenu) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenMenu(null);
@@ -175,30 +178,37 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
   }, [openMenu]);
 
   const marketLabel = L('مارکت', 'Market');
+  const sections = {
+    spot: L('سواپ و اسپات', 'Swap and spot'),
+    futures: L('بازارهای فیوچرز', 'Futures markets'),
+    yield: L('سود از دارایی', 'Yield'),
+    rewards: L('پوینت و دعوت', 'Points and invites'),
+    giving: L('تحفه و خیریه', 'Gifts and charity'),
+  };
   const groups: Record<MenuGroup, { label: string; icon: React.ComponentType<{ className?: string }>; items: MenuItem[] }> = {
     trade: {
       label: L('ترید', 'Trade'),
       icon: CandlestickChart,
       items: [
-        { id: 'swap', label: labels.nav.swap, hint: L('تبادل سریع توکن‌ها', 'Instant token swap'), icon: ArrowLeftRight },
-        { id: 'spot', label: labels.nav.spot, hint: L('معامله با دفتر سفارش', 'Order book trading'), icon: BarChart3 },
-        { id: 'tokens', label: L('توکن‌های TON', 'TON tokens'), hint: L('قیمت و بررسی امنیت توکن‌ها', 'Prices and safety checks'), icon: CircleDollarSign },
-        { id: 'futures', label: labels.nav.futures, hint: L('معاملات اهرمی دائمی', 'Perpetual contracts'), icon: CandlestickChart, markets: 'futures', futuresPath: PATHS.trade },
-        { id: 'stocks', label: L('سهام', 'Stocks'), hint: L('سهام شرکت‌های بزرگ جهان', 'The world’s big companies'), icon: LineChart, markets: 'stocks' },
-        { id: 'tradfi', label: L('ترید‌فای', 'TradFi'), hint: L('طلا، نفت و شاخص‌ها', 'Gold, oil and indices'), icon: Landmark, markets: 'tradfi' },
-        { id: 'markets', label: marketLabel, hint: L('قیمت همهٔ بازارهای فیوچرز', 'Prices of all futures markets'), icon: ChartNoAxesCombined, futuresPath: PATHS.markets },
+        { id: 'swap', section: sections.spot, label: labels.nav.swap, hint: L('تبادل سریع توکن‌ها', 'Instant token swap'), icon: ArrowLeftRight },
+        { id: 'spot', section: sections.spot, label: labels.nav.spot, hint: L('معامله با دفتر سفارش', 'Order book trading'), icon: BarChart3, markets: 'spot' },
+        { id: 'tokens', section: sections.spot, label: L('توکن‌های TON', 'TON tokens'), hint: L('قیمت و مشخصات توکن‌ها', 'Prices and token details'), icon: CircleDollarSign, markets: 'tokens' },
+        { id: 'futures', section: sections.futures, label: labels.nav.futures, hint: L('معاملات اهرمی دائمی', 'Perpetual contracts'), icon: CandlestickChart, markets: 'futures', futuresPath: PATHS.trade },
+        { id: 'stocks', section: sections.futures, label: L('سهام', 'Stocks'), hint: L('سهام شرکت‌های بزرگ جهان', 'The world’s big companies'), icon: LineChart, markets: 'stocks' },
+        { id: 'tradfi', section: sections.futures, label: L('ترید‌فای', 'TradFi'), hint: L('طلا، نفت و شاخص‌ها', 'Gold, oil and indices'), icon: Landmark, markets: 'tradfi' },
+        { id: 'markets', section: sections.futures, label: marketLabel, hint: L('قیمت همهٔ بازارهای فیوچرز', 'Prices of all futures markets'), icon: ChartNoAxesCombined, futuresPath: PATHS.markets },
       ],
     },
     earn: {
       label: L('درآمد', 'Earn'),
       icon: Sprout,
       items: [
-        { id: 'pools', label: L('استخر', 'Pool'), hint: L('تأمین نقدینگی و کارمزد', 'Provide liquidity, earn fees'), icon: Droplets },
-        { id: 'staking', label: labels.nav.staking, hint: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), icon: Coins },
-        { id: 'points', label: L('پوینت', 'Points'), hint: L('پوینت معامله و تسک‌ها', 'Points for trades and tasks'), icon: Sparkles },
-        { id: 'gifts', label: giftName(), hint: L('تحفهٔ توکن با کد', 'Token gifts with a code'), icon: Gift },
-        { id: 'charity', label: L('خیریه', 'Charity'), hint: L('کمک به نیازمندان، شفاف', 'Help people in need, openly'), icon: HandHeart },
-        { id: 'rewards', label: L('ریوارد', 'Rewards'), hint: L('دعوت دوستان و کمیسیون فیوچرز', 'Futures commission for invites'), icon: Percent, futuresPath: PATHS.affiliate, desktopOnly: true },
+        { id: 'pools', section: sections.yield, label: L('استخر', 'Pool'), hint: L('تأمین نقدینگی و کارمزد', 'Provide liquidity, earn fees'), icon: Droplets },
+        { id: 'staking', section: sections.yield, label: labels.nav.staking, hint: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), icon: Coins },
+        { id: 'points', section: sections.rewards, label: L('پوینت', 'Points'), hint: L('پوینت معامله و تسک‌ها', 'Points for trades and tasks'), icon: Sparkles },
+        { id: 'rewards', section: sections.rewards, label: L('ریوارد', 'Rewards'), hint: L('دعوت دوستان و کمیسیون فیوچرز', 'Futures commission for invites'), icon: Percent, futuresPath: PATHS.affiliate },
+        { id: 'gifts', section: sections.giving, label: giftName(), hint: L('تحفهٔ توکن با کد', 'Token gifts with a code'), icon: Gift },
+        { id: 'charity', section: sections.giving, label: L('خیریه', 'Charity'), hint: L('کمک به نیازمندان، شفاف', 'Help people in need, openly'), icon: HandHeart },
       ],
     },
   };
@@ -221,9 +231,18 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
     setOpenMenu(null);
     onSelectSection(item.id as NavSection);
   };
-  const pickMarket = (symbol: string) => {
+  const pickMarket = (view: MarketView) => (id: string) => {
     setOpenMenu(null);
-    pickFuturesMarket(symbol);
+    if (view === 'spot') {
+      pickSpotMarket(id);
+      return onSelectSection('spot');
+    }
+    if (view === 'tokens') {
+      window.history.pushState(null, '', tokenUrl(id));
+      window.dispatchEvent(new PopStateEvent('popstate')); // a TON tokens page that is open reads the address again
+      return onSelectSection('tokens');
+    }
+    pickFuturesMarket(id);
     onSelectSection('futures');
   };
   const homeSection: NavSection = accountKind === 'member' ? 'portfolio' : 'swap';
@@ -279,28 +298,29 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
                     <div
                       role="dialog"
                       aria-label={group.label}
-                      className="absolute inset-x-0 top-full mx-auto mt-1 flex h-[min(560px,calc(100vh-5.5rem))] w-[720px] max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-800 bg-[#111827] shadow-2xl shadow-black/50"
+                      className={`absolute inset-x-0 top-full mx-auto mt-2 flex h-[min(584px,calc(100vh-5.5rem))] w-[800px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl ${PANEL}`}
                     >
-                      <div className="w-[272px] shrink-0 overflow-y-auto border-e border-slate-800 p-2">
-                        {group.items.map((item) => (
-                          <MenuRow
-                            key={item.id}
-                            item={item}
-                            active={isActive(item)}
-                            shown={item.markets === marketView}
-                            onPick={() => pickItem(item)}
-                            onPoint={item.markets && (() => setMarketView(item.markets!))}
-                          />
-                        ))}
+                      <div className="w-[300px] shrink-0 overflow-y-auto border-e border-white/[0.07] p-2.5">
+                        <MenuSections
+                          items={group.items}
+                          row={(item) => (
+                            <MenuRow
+                              key={item.id}
+                              item={item}
+                              active={isActive(item)}
+                              shown={item.markets === marketView}
+                              onPick={() => pickItem(item)}
+                              onPoint={item.markets && (() => setMarketView(item.markets!))}
+                            />
+                          )}
+                        />
                       </div>
-                      <MarketMenu key={marketView} view={marketView} onPick={pickMarket} className="flex-1 p-3" />
+                      <MarketMenu key={marketView} view={marketView} onPick={pickMarket(marketView)} className="flex-1 bg-black/20 p-3" />
                     </div>
                   )}
                   {open && g !== 'trade' && (
-                    <div role="menu" className="absolute top-full mt-3 start-0 w-72 rounded-2xl border border-slate-800 bg-[#111827] p-2 shadow-2xl shadow-black/50">
-                      {group.items.map((item) => (
-                        <MenuRow key={item.id} item={item} active={isActive(item)} onPick={() => pickItem(item)} />
-                      ))}
+                    <div role="menu" className={`absolute start-1/2 top-full mt-6 w-[580px] -translate-x-1/2 rounded-2xl p-2.5 rtl:translate-x-1/2 ${PANEL}`}>
+                      <MenuSections wide items={group.items} row={(item) => <MenuRow key={item.id} item={item} active={isActive(item)} onPick={() => pickItem(item)} />} />
                     </div>
                   )}
                 </div>
@@ -372,48 +392,30 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
             data-nav-sheet
             role={sheetView ? 'dialog' : 'menu'}
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] rounded-3xl border border-slate-800 bg-[#111827] p-3 shadow-2xl shadow-black/60"
+            className={`absolute inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] rounded-3xl p-2.5 ${PANEL}`}
           >
-            <div className="flex items-center justify-between px-1 pb-2">
+            <div className="flex items-center justify-between ps-2.5 pe-1 pb-1">
               {sheetView ? (
                 <button type="button" onClick={() => setSheetView(null)} className="flex min-h-8 cursor-pointer items-center gap-1 text-sm font-semibold text-white">
                   <ChevronLeft className="h-4 w-4 text-slate-400 rtl:rotate-180" />
                   {groups.trade.items.find((i) => i.markets === sheetView)?.label}
                 </button>
               ) : (
-                <span className="text-sm font-semibold text-white">{groups[openMenu].label}</span>
+                <span className="text-base font-bold text-white">{groups[openMenu].label}</span>
               )}
               <button type="button" onClick={() => setOpenMenu(null)} aria-label={L('بستن', 'Close')} className="grid place-items-center w-8 h-8 rounded-full text-slate-400 hover:text-white hover:bg-slate-800">
                 <X className="w-4 h-4" />
               </button>
             </div>
             {sheetView ? (
-              <MarketMenu key={sheetView} view={sheetView} onPick={pickMarket} className="h-[min(440px,60dvh)]" />
+              <MarketMenu key={sheetView} view={sheetView} onPick={pickMarket(sheetView)} className="h-[min(440px,60dvh)]" />
             ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {groups[openMenu].items.filter((i) => !i.desktopOnly).map((item) => {
-                  const Icon = item.icon;
-                  const active = isActive(item);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => pickItem(item)}
-                      className={`relative flex flex-col items-start gap-2 rounded-2xl border p-3 text-start transition-colors ${
-                        active
-                          ? 'border-brand-500/60 bg-brand-500/10'
-                          : 'border-slate-800 bg-slate-900 hover:border-slate-600'
-                      }`}
-                    >
-                      <span className={`grid place-items-center w-9 h-9 rounded-xl ${active ? 'bg-brand-500/20 text-brand-300' : 'bg-slate-800 text-slate-300'}`}>
-                        <Icon className="w-[18px] h-[18px]" />
-                      </span>
-                      <span className="text-sm font-semibold text-white">{item.label}</span>
-                      <span className="text-[11px] leading-snug text-slate-400">{item.hint}</span>
-                    </button>
-                  );
-                })}
+              // the same rows as the desktop menus; a short screen scrolls them
+              <div className="max-h-[calc(100dvh-12.5rem-env(safe-area-inset-bottom))] overflow-y-auto">
+                <MenuSections
+                  items={groups[openMenu].items}
+                  row={(item) => <MenuRow key={item.id} item={item} active={isActive(item)} arrow={item.id === 'stocks' || item.id === 'tradfi'} onPick={() => pickItem(item)} />}
+                />
               </div>
             )}
           </div>
@@ -434,8 +436,8 @@ export function TopBar({ activeSection, onSelectSection }: TopBarProps) {
             key={g}
             icon={groups[g].icon}
             label={groups[g].label}
-            // on phones the other pages of Futures are in its own menu button, so Trade stands for all of Futures
-            active={openMenu ? openMenu === g : futures ? g === 'trade' : activeGroup === g}
+            // Futures pages that are in neither menu (Portfolio, …) count as Trade
+            active={openMenu ? openMenu === g : (activeGroup ?? (futures ? 'trade' : null)) === g}
             caret
             onClick={() => setOpenMenu(openMenu === g ? null : g)}
           />
@@ -476,12 +478,27 @@ function DeskLink({
   );
 }
 
+/** The surface of the Trade and Earn menus: a hairline edge, a soft blue light from the top, and a short entrance. */
+const PANEL =
+  'border border-white/10 bg-[#0d1322] bg-[radial-gradient(120%_70%_at_50%_0%,rgb(0_136_255/0.13),transparent_70%)] shadow-2xl shadow-black/70 transition-opacity duration-150 starting:opacity-0 motion-reduce:transition-none';
+
+/** The entries under their headings; `wide` puts the entries of a heading side by side. */
+function MenuSections({ items, row, wide }: { items: MenuItem[]; row: (item: MenuItem) => React.ReactNode; wide?: boolean }) {
+  return [...new Set(items.map((i) => i.section))].map((section) => (
+    <div key={section} role="group" aria-label={section} className="not-first:mt-2 not-first:border-t not-first:border-white/[0.07] not-first:pt-2">
+      <p className="px-2.5 pb-1 pt-1 text-xs font-medium text-slate-400">{section}</p>
+      <div className={wide ? 'grid grid-cols-2 gap-1' : ''}>{items.filter((i) => i.section === section).map(row)}</div>
+    </div>
+  ));
+}
+
 const POINT_MS = 120;
 
 function MenuRow({
   item,
   active,
   shown,
+  arrow = Boolean(item.markets),
   onPick,
   onPoint,
 }: {
@@ -489,6 +506,8 @@ function MenuRow({
   active: boolean;
   /** its market list is the one beside the menu */
   shown?: boolean;
+  /** picking it opens a list, not a page */
+  arrow?: boolean;
   onPick: () => void;
   /** the mouse rests on the entry, or the keyboard reaches it */
   onPoint?: () => void;
@@ -505,18 +524,27 @@ function MenuRow({
       onFocus={onPoint}
       onPointerEnter={onPoint && (() => (timer.current = setTimeout(onPoint, POINT_MS)))}
       onPointerLeave={() => clearTimeout(timer.current)}
-      className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-start transition-colors ${
-        active ? 'bg-brand-500/10' : shown ? 'bg-slate-800/70 cursor-pointer' : 'hover:bg-slate-800/70 cursor-pointer'
+      className={`group flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-start outline-none ring-inset transition-colors focus-visible:ring-2 focus-visible:ring-brand-400 ${
+        active ? 'bg-brand-500/15' : shown ? 'bg-white/[0.07]' : 'hover:bg-white/[0.05]'
       }`}
     >
-      <span className={`grid place-items-center w-9 h-9 shrink-0 rounded-xl ${active ? 'bg-brand-500/20 text-brand-300' : 'bg-slate-800 text-slate-300'}`}>
-        <Icon className="w-[18px] h-[18px]" />
+      <span
+        className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border transition-colors ${
+          active
+            ? 'border-brand-400 bg-brand-500 text-white'
+            : `border-brand-400/20 bg-linear-to-b from-brand-500/25 to-brand-500/5 group-hover:border-brand-400/60 group-hover:text-white ${shown ? 'border-brand-400/60 text-white' : 'text-brand-300'}`
+        }`}
+      >
+        <Icon className="h-5 w-5" />
       </span>
-      <span className="flex-1 min-w-0">
-        <span className={`block text-sm font-semibold ${active ? 'text-brand-300' : 'text-white'}`}>{item.label}</span>
-        <span className="block text-xs font-normal text-slate-400 truncate">{item.hint}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className={`truncate text-sm font-semibold ${active ? 'text-brand-200' : 'text-white'}`}>{item.label}</span>
+          {item.markets && <MarketLogos view={item.markets} />}
+        </span>
+        <span className="block truncate text-xs font-normal text-slate-400">{item.hint}</span>
       </span>
-      {item.markets && <ChevronRight className={`h-4 w-4 shrink-0 rtl:rotate-180 ${shown ? 'text-slate-200' : 'text-slate-600'}`} />}
+      {arrow && <ChevronRight className={`h-4 w-4 shrink-0 rtl:rotate-180 ${shown ? 'text-brand-300' : 'text-slate-500'}`} />}
     </button>
   );
 }
