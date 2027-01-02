@@ -309,7 +309,7 @@ export function ProfileView({ onNavigate }: { onNavigate: (s: NavSection) => voi
 
   const rewards = [
     { id: 'points' as const, icon: Sparkles, title: L('پوینت', 'Points'), text: L('پوینت معامله و تسک‌ها', 'Points for trades and tasks'), soon: false },
-    { id: 'staking' as const, icon: Coins, title: L('استیکینگ', 'Staking'), text: L('PAISA استیک کنید و سود بگیرید', 'Stake PAISA and earn'), soon: false },
+    { id: 'staking' as const, icon: Coins, title: L('استیکینگ', 'Staking'), text: L('توکن استیک کنید و سود بگیرید', 'Stake tokens and earn'), soon: false },
     { id: 'charity' as const, icon: HandHeart, title: L('خیریه', 'Charity'), text: L('کمک به نیازمندان، شفاف', 'Help people in need, openly'), soon: false },
   ];
 
