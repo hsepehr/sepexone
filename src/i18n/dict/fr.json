@@ -1481,8 +1481,7 @@
  "Buy with Swap": "Acheter avec Swap",
  "Trade on Spot": "Trader sur Spot",
  "This is information, not financial advice. Being in this list does not mean that a token is safe.": "Ces informations ne sont pas un conseil financier. La présence d'un token dans cette liste ne signifie pas qu'il est sûr.",
- "Safety check": "Contrôle de sécurité",
- "{0} issues this token. It can create new tokens and freeze a wallet. That is normal for a token with a known issuer, so this and its large wallets are not counted as warnings.": "{0} émet ce jeton. Il peut créer de nouveaux jetons et geler un portefeuille. C'est normal pour un jeton dont l'émetteur est connu : ni cela ni ses gros portefeuilles ne comptent comme avertissements.",
+ "Token info": "Infos du jeton",
  "{0}d": "{0} j",
  "{0}mo": "{0} mois",
  "{0}y": "{0} an",
@@ -1491,8 +1490,7 @@
  "Mkt cap / holder": "Capitalisation / détenteur",
  "Age": "Âge",
  "Security": "Sécurité",
- "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created. The reasons are on the page of each token.": "Sécurité : une note sur 100, la part des 10 plus gros portefeuilles et un cadenas fermé quand aucun nouveau jeton ne peut être créé. Les raisons sont sur la page de chaque jeton.",
- "Our checks found no warnings.": "Nos contrôles n'ont trouvé aucun avertissement.",
+ "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created.": "Sécurité : une note sur 100, la part des 10 plus gros portefeuilles et un cadenas fermé quand aucun nouveau jeton ne peut être créé.",
  "The network data has not been read yet. Look again in a moment.": "Les données du réseau n'ont pas encore été lues. Revenez dans un instant.",
  "New tokens can be created": "Création de nouveaux tokens possible",
  "Yes": "Oui",
@@ -1519,7 +1517,7 @@
  "Owner": "Propriétaire",
  "Verified on TonAPI": "Vérifié sur TonAPI",
  "Most traded": "Les plus échangés",
- "See the price, liquidity, holders and risks of a token before you buy it.": "Consultez le prix, la liquidité, les détenteurs et les risques d'un token avant de l'acheter.",
+ "See the price, liquidity and holders of a token before you buy it.": "Consultez le prix, la liquidité et les détenteurs d'un jeton avant de l'acheter.",
  "Token name or address": "Nom ou adresse du token",
  "Risk": "Risque"
 }

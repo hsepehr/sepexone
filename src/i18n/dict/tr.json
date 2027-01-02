@@ -1481,8 +1481,7 @@
  "Buy with Swap": "Swap ile al",
  "Trade on Spot": "Spot'ta işlem yap",
  "This is information, not financial advice. Being in this list does not mean that a token is safe.": "Bu bilgidir, yatırım tavsiyesi değildir. Bir tokenin bu listede olması güvenli olduğu anlamına gelmez.",
- "Safety check": "Güvenlik kontrolü",
- "{0} issues this token. It can create new tokens and freeze a wallet. That is normal for a token with a known issuer, so this and its large wallets are not counted as warnings.": "Bu tokenı {0} çıkarır. Yeni token oluşturabilir ve bir cüzdanı dondurabilir. Bu, bilinen bir ihraççısı olan token için normaldir; bu yüzden bu durum ve büyük cüzdanları uyarı sayılmaz.",
+ "Token info": "Token bilgileri",
  "{0}d": "{0} g",
  "{0}mo": "{0} ay",
  "{0}y": "{0} yıl",
@@ -1491,8 +1490,7 @@
  "Mkt cap / holder": "Piyasa değeri / sahip",
  "Age": "Yaş",
  "Security": "Güvenlik",
- "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created. The reasons are on the page of each token.": "Güvenlik: 100 üzerinden puan, en büyük 10 cüzdanın payı ve yeni token oluşturulamıyorsa kapalı kilit. Nedenler her tokenın sayfasındadır.",
- "Our checks found no warnings.": "Kontrollerimiz uyarı bulmadı.",
+ "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created.": "Güvenlik: 100 üzerinden puan, en büyük 10 cüzdanın payı ve yeni token oluşturulamıyorsa kapalı kilit.",
  "The network data has not been read yet. Look again in a moment.": "Ağ verileri henüz okunmadı. Birazdan tekrar bakın.",
  "New tokens can be created": "Yeni token oluşturulabilir",
  "Yes": "Evet",
@@ -1519,7 +1517,7 @@
  "Owner": "Sahip",
  "Verified on TonAPI": "TonAPI'de doğrulandı",
  "Most traded": "En çok işlem görenler",
- "See the price, liquidity, holders and risks of a token before you buy it.": "Bir token almadan önce fiyatını, likiditesini, sahiplerini ve risklerini görün.",
+ "See the price, liquidity and holders of a token before you buy it.": "Satın almadan önce tokenın fiyatını, likiditesini ve sahiplerini görün.",
  "Token name or address": "Token adı veya adresi",
  "Risk": "Risk"
 }

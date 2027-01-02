@@ -1,8 +1,8 @@
 /** TON tokens: the list of the tokens Sepex chose. A token opens its own page, which has an address of its own. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, BadgeCheck, LockKeyhole, LockKeyholeOpen, Search, Shield, ShieldAlert, ShieldCheck, ShieldQuestion, Users } from 'lucide-react';
+import { ArrowDown, BadgeCheck, LockKeyhole, LockKeyholeOpen, Search, Shield, Users } from 'lucide-react';
 import { tr } from '../../i18n';
-import { ageText, changeColor, changeText, DEX, linkedToken, pctText, priceText, riskText, riskName, shortNumber, shortUsd, tokenUrl, useTokens, type RiskLevel, type TonToken } from '../../lib/tonTokens';
+import { ageText, changeColor, changeText, DEX, linkedToken, pctText, priceText, riskText, shortNumber, shortUsd, tokenUrl, useTokens, type RiskLevel, type TonToken } from '../../lib/tonTokens';
 import type { NavSection } from '../../types/exchange';
 import { Notice } from '../portfolio/Sheet';
 import { TokenIcon } from '../swap/TokenIcon';
@@ -38,21 +38,12 @@ export function TokensView({ onNavigate }: { onNavigate: (s: NavSection) => void
   return token ? <TokenPage key={token} address={token} onBack={back} onNavigate={onNavigate} /> : <TokenList onOpen={open} />;
 }
 
-const RISK: Record<RiskLevel, [React.ComponentType<{ className?: string }>, string]> = {
-  low: [ShieldCheck, 'bg-emerald-400/10 text-emerald-300'],
-  medium: [ShieldAlert, 'bg-amber-400/10 text-amber-300'],
-  high: [ShieldAlert, 'bg-rose-500/10 text-rose-300'],
-  unknown: [ShieldQuestion, 'bg-white/[0.06] text-slate-400'],
+const SCORE_COLOR: Record<RiskLevel, string> = {
+  low: 'bg-emerald-400/10 text-emerald-300',
+  medium: 'bg-amber-400/10 text-amber-300',
+  high: 'bg-rose-500/10 text-rose-300',
+  unknown: 'bg-white/[0.06] text-slate-400',
 };
-export function RiskBadge({ level }: { level: RiskLevel }) {
-  const [Icon, color] = RISK[level];
-  return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${color}`}>
-      <Icon className="h-3.5 w-3.5" />
-      {riskName(level)}
-    </span>
-  );
-}
 export function Verified({ show }: { show: boolean | null }) {
   return show ? <BadgeCheck role="img" aria-label={tr('تأییدشده در TonAPI', 'Verified on TonAPI')} className="h-4 w-4 flex-none text-brand-400" /> : null;
 }
@@ -149,7 +140,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-xl font-bold text-white sm:text-2xl">{tr('توکن‌های TON', 'TON tokens')}</h1>
-          <p className="mt-1 max-w-xl text-sm leading-6 text-slate-400">{tr('قیمت، نقدینگی، هولدرها و خطرهای هر توکن را پیش از خرید ببینید.', 'See the price, liquidity, holders and risks of a token before you buy it.')}</p>
+          <p className="mt-1 max-w-xl text-sm leading-6 text-slate-400">{tr('قیمت، نقدینگی و هولدرهای هر توکن را پیش از خرید ببینید.', 'See the price, liquidity and holders of a token before you buy it.')}</p>
         </div>
         <label className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -213,7 +204,7 @@ function TokenList({ onOpen }: { onOpen: (address: string) => void }) {
         {data && !rows.length && <p className="border-slate-800/80 px-5 py-10 text-center text-sm text-slate-400 border-t">{tr('توکنی پیدا نشد', 'No tokens found')}</p>}
       </div>
       <p className="text-xs leading-5 text-slate-500">
-        {tr('امنیت: نمره از ۱۰۰، سهم ۱۰ کیف پول بزرگ، و قفل بسته وقتی که دیگر توکن نو ساخته نمی‌شود. دلیل‌ها در صفحهٔ هر توکن است.', 'Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created. The reasons are on the page of each token.')}
+        {tr('امنیت: نمره از ۱۰۰، سهم ۱۰ کیف پول بزرگ، و قفل بسته وقتی که دیگر توکن نو ساخته نمی‌شود.', 'Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created.')}
         <br />
         {tr('این معلومات مشورهٔ مالی نیست. بودن یک توکن در این لست به معنای امن بودن آن نیست.', 'This is information, not financial advice. Being in this list does not mean that a token is safe.')}
       </p>
@@ -235,7 +226,7 @@ function BuysSells({ t: { market: m } }: { t: TonToken }) {
   );
 }
 
-/** The safety check in numbers. What is behind them is on the token's page. */
+/** The safety check in numbers. */
 function Security({ t: { risk, top10Pct, mintable } }: { t: TonToken }) {
   if (!risk || risk.score === null) return <>—</>;
   const Lock = mintable ? LockKeyholeOpen : LockKeyhole;
@@ -244,7 +235,7 @@ function Security({ t: { risk, top10Pct, mintable } }: { t: TonToken }) {
   const warn = (bad: boolean) => (bad && !risk.issuer ? 'text-rose-300' : 'text-slate-400');
   return (
     <span className="inline-flex items-center gap-2.5">
-      <span title={risk.flags.map(riskText).join('\n') || undefined} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold ${RISK[risk.level][1]}`}><Shield className="h-3 w-3" />{risk.score}</span>
+      <span title={risk.flags.map(riskText).join('\n') || undefined} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold ${SCORE_COLOR[risk.level]}`}><Shield className="h-3 w-3" />{risk.score}</span>
       {top10Pct !== null && <span title={tr('سهم ۱۰ هولدر بزرگ', 'Held by the top 10')} className={`inline-flex items-center gap-1 text-xs ${warn(top10Pct >= 50)}`}><Users className="h-3 w-3" />{pctText(Math.floor(top10Pct))}</span>}
       {mintable !== null && <span role="img" title={canMint} aria-label={canMint} className={mintable ? warn(true) : 'text-emerald-300'}><Lock className="h-3.5 w-3.5" /></span>}
     </span>

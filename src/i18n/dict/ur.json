@@ -1481,8 +1481,7 @@
  "Buy with Swap": "سواپ سے خریدیں",
  "Trade on Spot": "اسپاٹ پر ٹریڈ کریں",
  "This is information, not financial advice. Being in this list does not mean that a token is safe.": "یہ معلومات ہیں، مالی مشورہ نہیں۔ اس فہرست میں ہونے کا مطلب یہ نہیں کہ ٹوکن محفوظ ہے۔",
- "Safety check": "حفاظتی جانچ",
- "{0} issues this token. It can create new tokens and freeze a wallet. That is normal for a token with a known issuer, so this and its large wallets are not counted as warnings.": "یہ ٹوکن {0} جاری کرتا ہے۔ وہ نئے ٹوکن بنا سکتا ہے اور کسی والٹ کو منجمد کر سکتا ہے۔ معروف جاری کنندہ والے ٹوکن کے لیے یہ معمول کی بات ہے، اس لیے یہ اور اس کے بڑے والٹ انتباہ شمار نہیں ہوتے۔",
+ "Token info": "ٹوکن کی معلومات",
  "{0}d": "{0} دن",
  "{0}mo": "{0} ماہ",
  "{0}y": "{0} سال",
@@ -1491,8 +1490,7 @@
  "Mkt cap / holder": "مارکیٹ کیپ / ہولڈر",
  "Age": "عمر",
  "Security": "سیکیورٹی",
- "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created. The reasons are on the page of each token.": "سیکیورٹی: 100 میں سے اسکور، 10 بڑے والٹس کا حصہ، اور بند تالا جب نئے ٹوکن نہیں بن سکتے۔ وجوہات ہر ٹوکن کے صفحے پر ہیں۔",
- "Our checks found no warnings.": "ہماری جانچ میں کوئی انتباہ نہیں ملا۔",
+ "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created.": "سیکیورٹی: 100 میں سے اسکور، 10 بڑے والٹس کا حصہ، اور بند تالا جب نئے ٹوکن نہیں بن سکتے۔",
  "The network data has not been read yet. Look again in a moment.": "نیٹ ورک کا ڈیٹا ابھی نہیں پڑھا گیا۔ تھوڑی دیر بعد دوبارہ دیکھیں۔",
  "New tokens can be created": "نئے ٹوکن بن سکتے ہیں",
  "Yes": "ہاں",
@@ -1519,7 +1517,7 @@
  "Owner": "مالک",
  "Verified on TonAPI": "TonAPI پر تصدیق شدہ",
  "Most traded": "سب سے زیادہ ٹریڈ ہونے والے",
- "See the price, liquidity, holders and risks of a token before you buy it.": "خریدنے سے پہلے ٹوکن کی قیمت، لیکویڈیٹی، ہولڈرز اور خطرات دیکھیں۔",
+ "See the price, liquidity and holders of a token before you buy it.": "خریدنے سے پہلے ٹوکن کی قیمت، لیکویڈیٹی اور ہولڈرز دیکھیں۔",
  "Token name or address": "ٹوکن کا نام یا پتہ",
  "Risk": "خطرہ"
 }

@@ -1481,8 +1481,7 @@
  "Buy with Swap": "الشراء عبر المبادلة",
  "Trade on Spot": "التداول في السوق الفوري",
  "This is information, not financial advice. Being in this list does not mean that a token is safe.": "هذه معلومات وليست نصيحة مالية. وجود توكن في هذه القائمة لا يعني أنه آمن.",
- "Safety check": "فحص الأمان",
- "{0} issues this token. It can create new tokens and freeze a wallet. That is normal for a token with a known issuer, so this and its large wallets are not counted as warnings.": "تصدر {0} هذا الرمز، ويمكنها إنشاء رموز جديدة وتجميد محفظة. هذا طبيعي لرمز له جهة إصدار معروفة، لذلك لا نحتسب ذلك ولا محافظه الكبيرة كتحذيرات.",
+ "Token info": "معلومات الرمز",
  "{0}d": "{0} ي",
  "{0}mo": "{0} ش",
  "{0}y": "{0} سنة",
@@ -1491,8 +1490,7 @@
  "Mkt cap / holder": "القيمة السوقية / حامل",
  "Age": "العمر",
  "Security": "الأمان",
- "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created. The reasons are on the page of each token.": "الأمان: درجة من 100، وحصة أكبر 10 محافظ، وقفل مغلق عندما لا يمكن إنشاء رموز جديدة. الأسباب في صفحة كل رمز.",
- "Our checks found no warnings.": "لم تجد فحوصنا أي تحذيرات.",
+ "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created.": "الأمان: درجة من 100، وحصة أكبر 10 محافظ، وقفل مغلق عندما لا يمكن إنشاء رموز جديدة.",
  "The network data has not been read yet. Look again in a moment.": "لم تُقرأ بيانات الشبكة بعد. عد بعد قليل.",
  "New tokens can be created": "يمكن إنشاء توكنات جديدة",
  "Yes": "نعم",
@@ -1519,7 +1517,7 @@
  "Owner": "المالك",
  "Verified on TonAPI": "موثّق في TonAPI",
  "Most traded": "الأكثر تداولاً",
- "See the price, liquidity, holders and risks of a token before you buy it.": "اطّلع على سعر التوكن وسيولته وحامليه ومخاطره قبل شرائه.",
+ "See the price, liquidity and holders of a token before you buy it.": "اطّلع على سعر التوكن وسيولته وحامليه قبل شرائه.",
  "Token name or address": "اسم التوكن أو عنوانه",
  "Risk": "المخاطرة"
 }

@@ -1481,8 +1481,7 @@
  "Buy with Swap": "Comprar con Swap",
  "Trade on Spot": "Operar en Spot",
  "This is information, not financial advice. Being in this list does not mean that a token is safe.": "Esto es información, no asesoramiento financiero. Que un token esté en esta lista no significa que sea seguro.",
- "Safety check": "Control de seguridad",
- "{0} issues this token. It can create new tokens and freeze a wallet. That is normal for a token with a known issuer, so this and its large wallets are not counted as warnings.": "{0} emite este token. Puede crear tokens nuevos y congelar una billetera. Es normal en un token con un emisor conocido, así que ni esto ni sus billeteras grandes cuentan como advertencias.",
+ "Token info": "Datos del token",
  "{0}d": "{0} d",
  "{0}mo": "{0} m",
  "{0}y": "{0} a",
@@ -1491,8 +1490,7 @@
  "Mkt cap / holder": "Cap. / titular",
  "Age": "Antigüedad",
  "Security": "Seguridad",
- "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created. The reasons are on the page of each token.": "Seguridad: una nota sobre 100, la parte de las 10 billeteras más grandes y un candado cerrado cuando no se pueden crear tokens nuevos. Los motivos están en la página de cada token.",
- "Our checks found no warnings.": "Nuestros controles no encontraron advertencias.",
+ "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created.": "Seguridad: una nota sobre 100, la parte de las 10 billeteras más grandes y un candado cerrado cuando no se pueden crear tokens nuevos.",
  "The network data has not been read yet. Look again in a moment.": "Los datos de la red aún no se han leído. Vuelve en un momento.",
  "New tokens can be created": "Se pueden crear tokens nuevos",
  "Yes": "Sí",
@@ -1519,7 +1517,7 @@
  "Owner": "Propietario",
  "Verified on TonAPI": "Verificado en TonAPI",
  "Most traded": "Más negociados",
- "See the price, liquidity, holders and risks of a token before you buy it.": "Mira el precio, la liquidez, los titulares y los riesgos de un token antes de comprarlo.",
+ "See the price, liquidity and holders of a token before you buy it.": "Mira el precio, la liquidez y los titulares de un token antes de comprarlo.",
  "Token name or address": "Nombre o dirección del token",
  "Risk": "Riesgo"
 }

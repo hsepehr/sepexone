@@ -1876,8 +1876,7 @@
  "Buy with Swap": "په سواپ وپېرئ",
  "Trade on Spot": "په سپاټ کې معامله",
  "This is information, not financial advice. Being in this list does not mean that a token is safe.": "دا معلومات دي، مالي مشوره نه ده. په دې لست کې شتون دا مانا نه لري چې ټوکن خوندي دی.",
- "Safety check": "د خوندیتوب کتنه",
- "{0} issues this token. It can create new tokens and freeze a wallet. That is normal for a token with a known issuer, so this and its large wallets are not counted as warnings.": "دا ټوکن {0} صادروي. {0} کولی شي نوي ټوکنونه جوړ کړي او یو والټ کنګل کړي. دا د هغه ټوکن لپاره عادي ده چې پېژندل شوی صادروونکی لري، نو دا او د هغه لوی والټونه خبرداری نه ګڼل کېږي.",
+ "Token info": "د ټوکن معلومات",
  "{0}d": "{0} ورځې",
  "{0}mo": "{0} میاشتې",
  "{0}y": "{0} کاله",
@@ -1886,8 +1885,7 @@
  "Mkt cap / holder": "بازار ارزښت / هولډر",
  "Age": "عمر",
  "Security": "امنیت",
- "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created. The reasons are on the page of each token.": "امنیت: له ۱۰۰ څخه نمره، د ۱۰ لویو والټونو ونډه، او تړلی قلف کله چې نوي ټوکنونه نه شي جوړېدای. دلیلونه د هر ټوکن په پاڼه کې دي.",
- "Our checks found no warnings.": "زموږ په کتنو کې خبرداری ونه موندل شو.",
+ "Security: a score out of 100, the share of the 10 biggest wallets, and a closed lock when no new tokens can be created.": "امنیت: له ۱۰۰ څخه نمره، د ۱۰ لویو والټونو ونډه، او تړلی قلف کله چې نوي ټوکنونه نه شي جوړېدای.",
  "The network data has not been read yet. Look again in a moment.": "د شبکې معلومات لا نه دي لوستل شوي. لږ وروسته بیا وګورئ.",
  "New tokens can be created": "نوي ټوکنونه جوړېدای شي",
  "Yes": "هو",
@@ -1914,7 +1912,7 @@
  "Owner": "مالک",
  "Verified on TonAPI": "په TonAPI کې تایید شوی",
  "Most traded": "تر ټولو ډېرې معاملې",
- "See the price, liquidity, holders and risks of a token before you buy it.": "له پېرلو مخکې د ټوکن بیه، نقدینګي، هولډران او خطرونه وګورئ.",
+ "See the price, liquidity and holders of a token before you buy it.": "له پېرلو مخکې د ټوکن بیه، نقدینګي او هولډران وګورئ.",
  "Token name or address": "د ټوکن نوم یا پته",
  "Risk": "خطر"
 }
