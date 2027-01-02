@@ -8,7 +8,6 @@ import { formatUnits } from '../lib/units';
 import { card, inner, PoolFacts, PoolPicker, rateText, RewardList, StakeForm, StakeRow, useStaking, type RewardLine } from './staking/PoolStaking';
 import { TokenIcon } from './swap/TokenIcon';
 import { DetailRows } from './portfolio/AssetChips';
-import { useAssetMeta } from './portfolio/assetMeta';
 import { Notice, PrimaryButton, Segmented } from './portfolio/Sheet';
 import { tr } from '../i18n';
 
@@ -119,7 +118,6 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
 
   // --- Pools of all tokens, staked from the exchange balance ---
   const staking = useStaking();
-  const meta = useAssetMeta();
   const [picked, setPicked] = useState('');
   const pools = (staking.pools ?? []).filter((p) => p.active || staking.stakes.some((s) => s.asset === p.asset && s.status === 'active'));
   const pool = pools.find((p) => p.asset === picked) ?? pools[0];
@@ -399,9 +397,8 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
             />
             <div className="relative flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                {tab === 'vault' && pool && <TokenIcon symbol={pool.asset} logoUrl={meta.logo(pool.asset)} size={44} />}
                 <div>
-                  <h1 className="text-xl font-bold text-white">{tab === 'vault' && pool ? L('استیکینگ {0}', '{0} Staking', pool.asset) : L('استیکینگ', 'Staking')}</h1>
+                  <h1 className="text-xl font-bold text-white">{L('استیکینگ', 'Staking')}</h1>
                   <p className="text-xs text-slate-400">{L('از حساب صرافی استیک کنید و هر روز سود بگیرید', 'Stake from your exchange account and earn every day')}</p>
                 </div>
               </div>
@@ -427,7 +424,7 @@ export function StakingView({ onDeposit }: { onDeposit: () => void }) {
                 <div className="relative mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
                     { k: L('بازده سالانه تا', 'APR up to'), v: rates.length ? rateText(Math.max(...rates)) : '—', cls: 'text-emerald-400' },
-                    { k: L('کل استیک‌شده', 'Total staked'), v: fmtNum(staking.stakedIn(pool), 0), cls: 'text-white' },
+                    { k: L('کل استیک‌شده', 'Total staked'), v: `${fmtNum(staking.stakedIn(pool), 0)} ${pool.asset}`, cls: 'text-white' },
                     { k: L('در استیک شما', 'Your stake'), v: myStaked, cls: 'text-white' },
                     { k: L('کل سود شما', 'Total earned'), v: myEarned, cls: 'text-emerald-300' },
                   ].map((x) => (

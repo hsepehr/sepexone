@@ -232,8 +232,8 @@ export function PointsView({ onNavigate }: { onNavigate: (s: NavSection) => void
 
           <p className="rounded-2xl border border-brand-500/20 bg-brand-500/[0.06] p-3.5 text-sm leading-7 text-slate-200">
             {tr(
-              'پوینت‌ها برای رتبه‌بندی فصل {0} ({1} روزه) جمع می‌شوند. در پایان فصل ممکن است بر اساس بخشی از کارمزدهای واقعی جمع‌شده، به تخفیف کارمزد (Fee Voucher) یا توکن PAISA تبدیل شوند. پوینت با تتر یا پول نقد عوض نمی‌شود.',
-              'Points count for the ranking of season {0} ({1} days). When the season ends they may be turned into fee discounts (Fee Voucher) or PAISA tokens, based on a part of the fees really collected. Points are not exchanged for USDT or cash.',
+              'پوینت‌ها برای رتبه‌بندی فصل {0} ({1} روزه) جمع می‌شوند. در پایان فصل ممکن است بر اساس بخشی از کارمزدهای واقعی جمع‌شده، به تخفیف کارمزد (Fee Voucher) یا توکن تبدیل شوند. پوینت با تتر یا پول نقد عوض نمی‌شود.',
+              'Points count for the ranking of season {0} ({1} days). When the season ends they may be turned into fee discounts (Fee Voucher) or tokens, based on a part of the fees really collected. Points are not exchanged for USDT or cash.',
               number,
               totalDays,
             )}

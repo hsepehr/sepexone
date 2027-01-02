@@ -13,10 +13,10 @@ const get = async <T>(path: string): Promise<T[]> => {
 };
 
 /** The campaign that is running now; null when there is none. */
-export async function futuresStage(): Promise<{ id: number; name: string } | null> {
-  const rows = await get<{ stage_id: number; stage_name: string; status: string }>(`stages?broker_id=${ORDERLY_BROKER_ID}`);
+export async function futuresStage(): Promise<{ id: number } | null> {
+  const rows = await get<{ stage_id: number; status: string }>(`stages?broker_id=${ORDERLY_BROKER_ID}`);
   const s = rows.find((x) => x.status === 'active');
-  return s ? { id: s.stage_id, name: s.stage_name } : null;
+  return s ? { id: s.stage_id } : null;
 }
 
 export interface FuturesPoints {

@@ -220,8 +220,8 @@ export const LEGAL: Record<LegalPageId, LegalDoc> = {
         h: { fa: 'توکن‌های کوچک و نقدینگی کم', en: 'Small tokens and low liquidity' },
         p: [
           {
-            fa: 'توکن‌هایی مانند PAISA و ANTS بازار کوچکی دارند. یک معاملهٔ نسبتاً کوچک می‌تواند قیمت را زیاد تغییر دهد و ممکن است نتوانید هر وقت خواستید یا با قیمت دلخواه بفروشید.',
-            en: 'Tokens such as PAISA and ANTS have small markets. A fairly small trade can move the price a lot, and you may not be able to sell when you want or at the price you want.',
+            fa: 'بعضی از توکن‌های لیست‌شده بازار کوچکی دارند. یک معاملهٔ نسبتاً کوچک می‌تواند قیمت را زیاد تغییر دهد و ممکن است نتوانید هر وقت خواستید یا با قیمت دلخواه بفروشید.',
+            en: 'Some listed tokens have small markets. A fairly small trade can move the price a lot, and you may not be able to sell when you want or at the price you want.',
           },
           {
             fa: 'Sepex ممکن است با پروژهٔ یک توکن لیست‌شده ارتباط داشته باشد یا خودش آن توکن را نگه دارد.',
