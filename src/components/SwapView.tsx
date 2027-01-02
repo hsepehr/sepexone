@@ -22,6 +22,7 @@ import {
   type SwapAsset,
 } from './swap/tokens';
 import { tr, trTable } from '../i18n';
+import { takeWantedSwap } from '../lib/tonTokens';
 import { swapPoints } from '../lib/swapPoints';
 
 interface Quote {
@@ -328,8 +329,11 @@ export function SwapView() {
   // Reset pair when switching network.
   useEffect(() => {
     if (chain === 'TON') {
+      // "Buy" on a token page opens Swap with that token
+      const buy = takeWantedSwap();
+      if (buy) setExtraAssets((xs) => [...xs, buy]);
       setOfferAddress(DEFAULT_TON_ASSETS[0].address);
-      setAskAddress(DEFAULT_TON_ASSETS[1].address);
+      setAskAddress(buy?.address ?? DEFAULT_TON_ASSETS[1].address);
     } else {
       const d = DEFAULT_EVM_ASSETS_BY_CHAIN[evmChainId];
       setOfferAddress(d[0].address);

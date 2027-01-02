@@ -7,7 +7,7 @@ import { Btn, cx, Num, useL } from '../../p2p/ui';
 
 export type Section =
   | 'overview' | 'treasury' | 'transactions' | 'withdrawals' | 'kyc' | 'listings' | 'users' | 'messages'
-  | 'wallets' | 'markets' | 'staking' | 'projects' | 'transfers' | 'swap' | 'cards' | 'points' | 'gifts' | 'charity';
+  | 'wallets' | 'markets' | 'staking' | 'projects' | 'transfers' | 'swap' | 'cards' | 'points' | 'gifts' | 'charity' | 'tokens';
 
 export interface Party {
   uid: string;

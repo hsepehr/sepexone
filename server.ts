@@ -28,6 +28,7 @@ import { registerAdminConsoleRoutes } from './server/admin/routes.ts';
 import { registerStakingRoutes } from './server/staking/routes.ts';
 import { registerGiftRoutes } from './server/gifts/routes.ts';
 import { registerCharityRoutes } from './server/charity/routes.ts';
+import { registerTokenRoutes } from './server/tokens/routes.ts';
 import { registerPointsRoutes } from './server/points/routes.ts';
 import { runDailyStaking } from './server/staking/epoch.ts';
 import { getSwapFeeConfig } from './server/swap/config.ts';
@@ -391,6 +392,7 @@ export async function createApp() {
   registerPointsRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerGiftRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   registerCharityRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
+  registerTokenRoutes(app, { getAdminFirestoreDb, fetchJsonWithTimeout });
   await initLedger();
 
   // Real TON + ALL Jetton Wallet Balances via Toncenter v2/v3 + TonAPI + STON.fi asset enrichment

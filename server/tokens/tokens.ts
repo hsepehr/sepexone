@@ -1,0 +1,603 @@
+/**
+ * TON tokens: the jettons an admin chose, with their market and what the chain says about them.
+ *
+ * Where it comes from, all without a paid plan:
+ *   market   DexScreener: price, changes, volume, liquidity, pools. One request answers for 30 tokens. Its dollar price stands
+ *            still since the last trade, so for pools against GRAM it is worked out from GRAM's price now (Binance), as in the chart.
+ *   facts    Toncenter: supply, can the admin still mint, the biggest holders, who holds the liquidity (LP) tokens.
+ *            TonAPI: how many holders, and if it is on the verified list. GeckoTerminal counts holders when TonAPI can't.
+ *            STON.fi: picture, and warning tags (fake, honeypot, blacklisted, tax).
+ * The chart and the list of trades are read by the visitor's browser (src/components/tokens), not here.
+ *
+ * Everybody gets the same answer from memory, so more visitors do not mean more requests: the market is asked at most once a
+ * minute and facts every FACTS_MS. The list itself is read from the database once and again after an admin changes it.
+ *
+ * The risk shown is worked out by `riskOf` alone. There is no way to hide or soften it for one token, ours included.
+ */
+import { Address } from '@ton/core';
+import type pg from 'pg';
+import { getPool } from '../ledger/db.ts';
+
+const MARKET_MS = 60_000;
+/** A market that could not be read again is still shown this long, then it is left empty. */
+const MARKET_KEEP_MS = 30 * 60_000;
+export const FACTS_MS = 6 * 60 * 60_000;
+/** After a failed check, wait this long before asking again. */
+const RETRY_MS = 2 * 60_000;
+const ROWS_MS = 60 * 60_000;
+const MAX_TOKENS = 200;
+const DEX_BATCH = 30;
+const GRAM = 'EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c';
+
+type Db = pg.Pool | pg.PoolClient;
+
+export class TokenError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export type HolderKind = 'pool' | 'burned' | 'contract' | 'wallet';
+export interface Facts {
+  /** whole tokens */
+  totalSupply: number;
+  mintable: boolean;
+  admin: string | null;
+  /** share of the supply in the admin's wallet, when it is among the biggest holders */
+  adminPct: number | null;
+  holders: number | null;
+  verified: boolean | null;
+  top: Array<{ address: string; name: string | null; pct: number; kind: HolderKind }>;
+  /** share of the ten biggest holders, pools and burned tokens left out */
+  top10Pct: number;
+  /** who holds the liquidity of the main pool, in percent. null = could not be read */
+  lp: { wallets: number; contracts: number; burned: number } | null;
+  tags: string[];
+}
+export interface Pool {
+  address: string;
+  dex: string;
+  quote: string;
+  priceUsd: number | null;
+  volume24h: number;
+  liquidityUsd: number;
+}
+export interface Market extends Pool {
+  priceGram: number | null;
+  change: { m5: number | null; h1: number | null; h6: number | null; h24: number | null };
+  marketCap: number | null;
+  fdv: number | null;
+  buys24h: number;
+  sells24h: number;
+  createdAt: string | null;
+}
+
+export type RiskCode = 'blacklisted' | 'fake' | 'honeypot' | 'suspicious' | 'taxable' | 'mintable' | 'top10' | 'liquidity' | 'no_market' | 'lp_wallets' | 'new';
+export interface Risk {
+  /** unknown: the chain has not been checked yet */
+  level: 'low' | 'medium' | 'high' | 'unknown';
+  flags: Array<{ code: RiskCode; serious: boolean; value?: number }>;
+}
+
+interface Row {
+  address: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  imageUrl: string;
+  aboutFa: string;
+  aboutEn: string;
+  website: string;
+  telegram: string;
+  twitter: string;
+  visible: boolean;
+  facts: Facts | null;
+  factsAt: Date | null;
+  spotMarket: string | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* outside sources                                                      */
+/* ------------------------------------------------------------------ */
+
+export interface TokenDeps {
+  /** the JSON at an address; throws when it does not answer with one. 404 gives null. */
+  json(url: string): Promise<unknown>;
+  now(): number;
+}
+
+const keyFor = (host: string): Record<string, string> => {
+  const toncenter = (process.env.TONCENTER_API_KEY || '').trim();
+  const tonapi = (process.env.TONAPI_KEY || '').trim();
+  if (host === 'toncenter.com' && toncenter) return { 'X-API-Key': toncenter };
+  if (host === 'tonapi.io' && tonapi) return { Authorization: `Bearer ${tonapi}` };
+  return {};
+};
+/** Toncenter answers one request a second without a key. */
+let toncenterNext = 0;
+export const defaultTokenDeps: TokenDeps = {
+  now: Date.now,
+  async json(url) {
+    const { hostname } = new URL(url);
+    if (hostname === 'toncenter.com' && !process.env.TONCENTER_API_KEY) {
+      const at = Math.max(Date.now(), toncenterNext);
+      toncenterNext = at + 1100;
+      await new Promise((r) => setTimeout(r, at - Date.now()));
+    }
+    const r = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/json', ...keyFor(hostname) } });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`${hostname} answered ${r.status}`);
+    return r.json();
+  },
+};
+
+const num = (v: unknown): number | null => {
+  const n = typeof v === 'string' && v.trim() === '' ? NaN : Number(v ?? NaN);
+  return Number.isFinite(n) ? n : null;
+};
+const friendly = (a: unknown): string | null => {
+  try {
+    return Address.parse(String(a)).toString({ bounceable: true, urlSafe: true });
+  } catch {
+    return null;
+  }
+};
+/** The way wallets show a person's address (UQ…). */
+const walletForm = (a: string) => Address.parse(a).toString({ bounceable: false, urlSafe: true });
+
+interface DexPair {
+  chainId?: string;
+  dexId?: string;
+  pairAddress?: string;
+  baseToken?: { address?: string };
+  quoteToken?: { address?: string; symbol?: string };
+  priceNative?: string;
+  priceUsd?: string;
+  txns?: Record<string, { buys?: number; sells?: number }>;
+  volume?: Record<string, number>;
+  priceChange?: Record<string, number>;
+  liquidity?: { usd?: number };
+  fdv?: number;
+  marketCap?: number;
+  pairCreatedAt?: number;
+}
+
+const toPool = (p: DexPair): Pool => ({
+  address: friendly(p.pairAddress) ?? String(p.pairAddress),
+  dex: String(p.dexId ?? ''),
+  quote: String(p.quoteToken?.symbol ?? ''),
+  priceUsd: num(p.priceUsd),
+  volume24h: num(p.volume?.h24) ?? 0,
+  liquidityUsd: num(p.liquidity?.usd) ?? 0,
+});
+function toMarket(p: DexPair, gramUsd: number | null): Market {
+  // DexScreener leaves a change out when it does not know it. With no trades in that time the price did not move.
+  const change = (k: string) => num(p.priceChange?.[k]) ?? ((p.txns?.[k]?.buys ?? 0) + (p.txns?.[k]?.sells ?? 0) === 0 ? 0 : null);
+  const pool = toPool(p);
+  const priceGram = friendly(p.quoteToken?.address) === GRAM ? num(p.priceNative) : null;
+  const k = priceGram && gramUsd && pool.priceUsd ? (priceGram * gramUsd) / pool.priceUsd : 1;
+  const today = (n: number | null) => n === null ? null : n * k;
+  return {
+    ...pool,
+    priceUsd: today(pool.priceUsd),
+    liquidityUsd: pool.liquidityUsd * k,
+    priceGram,
+    change: { m5: change('m5'), h1: change('h1'), h6: change('h6'), h24: change('h24') },
+    marketCap: today(num(p.marketCap)),
+    fdv: today(num(p.fdv)),
+    buys24h: p.txns?.h24?.buys ?? 0,
+    sells24h: p.txns?.h24?.sells ?? 0,
+    createdAt: p.pairCreatedAt ? new Date(p.pairCreatedAt).toISOString() : null,
+  };
+}
+/** The pools where this token is the one being priced, the deepest first. */
+const pairsOf = (all: unknown, address: string): DexPair[] =>
+  (Array.isArray(all) ? (all as DexPair[]) : [])
+    .filter((p) => p.chainId === 'ton' && p.pairAddress && friendly(p.baseToken?.address) === address)
+    .sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
+
+/* ------------------------------------------------------------------ */
+/* facts from the chain                                                 */
+/* ------------------------------------------------------------------ */
+
+interface JettonWallets {
+  jetton_wallets?: Array<{ owner?: string; balance?: string }>;
+  address_book?: Record<string, { interfaces?: string[] | null; domain?: string | null }>;
+}
+interface JettonMasters {
+  jetton_masters?: Array<{ address?: string; total_supply?: string; mintable?: boolean; admin_address?: string | null; jetton_content?: Record<string, string> }>;
+  metadata?: Record<string, { token_info?: Array<{ symbol?: string; name?: string; image?: string; description?: string; extra?: { decimals?: string } }> }>;
+}
+
+const TC = 'https://toncenter.com/api/v3/jetton';
+/** Addresses nobody has a key for. */
+const BURNED = new Set(['0'.repeat(64), 'f'.repeat(64), `${'0'.repeat(60)}dead`]);
+
+function kindOf(owner: string, interfaces: string[]): HolderKind {
+  if (BURNED.has(owner.split(':')[1]?.toLowerCase() ?? '')) return 'burned';
+  if (interfaces.some((i) => /router|vault|pool/.test(i))) return 'pool';
+  // an address with no contract on it yet is a wallet that never sent anything
+  return !interfaces.length || interfaces.some((i) => i.startsWith('wallet')) ? 'wallet' : 'contract';
+}
+/** Percent with two decimals, from big whole numbers. */
+const pctOf = (part: bigint, whole: bigint) => (whole > 0n ? Number((part * 1_000_000n) / whole) / 10_000 : 0);
+
+async function holdersOf(jetton: string, limit: number, deps: TokenDeps) {
+  const d = (await deps.json(`${TC}/wallets?jetton_address=${jetton}&exclude_zero_balance=true&limit=${limit}&sort=desc`)) as JettonWallets | null;
+  if (!d?.jetton_wallets) throw new Error('no holders in the answer');
+  return d.jetton_wallets.filter((w) => w.owner && /^\d+$/.test(w.balance ?? '') && w.balance !== '0').map((w) => {
+    const book = d.address_book?.[w.owner!];
+    return { owner: w.owner!, balance: BigInt(w.balance!), name: book?.domain ?? null, kind: kindOf(w.owner!, book?.interfaces ?? []) };
+  });
+}
+
+async function masterOf(address: string, deps: TokenDeps) {
+  const d = (await deps.json(`${TC}/masters?address=${address}&limit=1`)) as JettonMasters | null;
+  const m = d?.jetton_masters?.[0];
+  if (!m) return null;
+  const meta = Object.values(d?.metadata ?? {})[0]?.token_info?.[0];
+  const decimals = Number(m.jetton_content?.decimals ?? meta?.extra?.decimals ?? 9);
+  return {
+    supply: BigInt(/^\d+$/.test(m.total_supply ?? '') ? m.total_supply! : '0'),
+    // without an owner nobody can use the mint function
+    admin: m.admin_address && !BURNED.has(m.admin_address.split(':')[1]?.toLowerCase()) ? m.admin_address : null,
+    mintable: m.mintable !== false,
+    symbol: String(m.jetton_content?.symbol || meta?.symbol || ''),
+    name: String(m.jetton_content?.name || meta?.name || ''),
+    image: String(m.jetton_content?.image || meta?.image || ''),
+    about: String(m.jetton_content?.description || meta?.description || ''),
+    decimals: Number.isInteger(decimals) && decimals >= 0 && decimals <= 30 ? decimals : 9,
+  };
+}
+
+interface Checked {
+  facts: Facts;
+  symbol: string;
+  name: string;
+  decimals: number;
+  imageUrl: string;
+  about: string;
+}
+/**
+ * null when there is no jetton at this address. What a side source did not answer now stays as in `old`.
+ * Throws when the chain could not be read, or STON.fi's warnings never were: a token must not look safer than it was checked.
+ */
+export async function checkOnChain(address: string, pool: string | null, deps: TokenDeps, old: Facts | null = null): Promise<Checked | null> {
+  const soft = <T,>(p: Promise<T>) => p.catch((e: Error) => (console.warn(`[tokens] ${address}: ${e.message}`), null));
+  const [master, holders, ston, tonapi, lpHolders] = await Promise.all([
+    masterOf(address, deps),
+    holdersOf(address, 30, deps),
+    (old ? soft(deps.json(`https://api.ston.fi/v1/assets/${address}`)) : deps.json(`https://api.ston.fi/v1/assets/${address}`)) as Promise<{ asset?: { symbol?: string; display_name?: string; image_url?: string; decimals?: number; tags?: string[]; blacklisted?: boolean; taxable?: boolean } } | null>,
+    soft(deps.json(`https://tonapi.io/v2/jettons/${address}`)) as Promise<{ holders_count?: number; verification?: string } | null>,
+    pool ? soft(holdersOf(pool, 100, deps)) : null,
+  ]);
+  if (!master) return null;
+  let count = num(tonapi?.holders_count);
+  if (count === null) {
+    const g = (await soft(deps.json(`https://api.geckoterminal.com/api/v2/networks/ton/tokens/${address}/info`))) as { data?: { attributes?: { holders?: { count?: number } } } } | null;
+    count = num(g?.data?.attributes?.holders?.count);
+  }
+
+  const people = holders.filter((h) => h.kind !== 'pool' && h.kind !== 'burned');
+  const sum = (list: Array<{ balance: bigint }>) => list.reduce((s, h) => s + h.balance, 0n);
+  let lp: Facts['lp'] = null;
+  if (lpHolders?.length) {
+    const all = sum(lpHolders);
+    const share = (kinds: HolderKind[]) => pctOf(sum(lpHolders.filter((h) => kinds.includes(h.kind))), all);
+    lp = { wallets: share(['wallet']), contracts: share(['contract', 'pool']), burned: share(['burned']) };
+  }
+  const a = ston?.asset;
+  const tags = new Set((a?.tags ?? old?.tags ?? []).map((t) => String(t).replace(/^asset:/, '')));
+  if (a?.blacklisted || tonapi?.verification === 'blacklist') tags.add('blacklisted');
+  if (a?.taxable) tags.add('taxable');
+  return {
+    symbol: (a?.symbol || master.symbol).slice(0, 32),
+    name: (a?.display_name || master.name || a?.symbol || master.symbol).slice(0, 64),
+    decimals: master.decimals,
+    imageUrl: [a?.image_url, master.image].find((u) => u && /^https:\/\/\S{1,500}$/.test(u)) ?? '',
+    about: master.about.slice(0, 1000),
+    facts: {
+      totalSupply: Number(master.supply) / 10 ** master.decimals,
+      mintable: master.mintable && master.admin !== null,
+      admin: master.admin && walletForm(master.admin),
+      adminPct: master.admin ? pctOf(sum(holders.filter((h) => h.owner === master.admin)), master.supply) || null : null,
+      holders: count ?? old?.holders ?? null,
+      verified: tonapi?.verification ? tonapi.verification === 'whitelist' : old?.verified ?? null,
+      top: holders.slice(0, 10).map((h) => ({ address: h.kind === 'wallet' ? walletForm(h.owner) : friendly(h.owner)!, name: h.name, pct: pctOf(h.balance, master.supply), kind: h.kind })),
+      top10Pct: pctOf(sum(people.slice(0, 10)), master.supply),
+      lp: lp ?? old?.lp ?? null,
+      tags: [...tags].filter((t) => ['blacklisted', 'fake', 'honeypot', 'suspicious', 'taxable'].includes(t)),
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* risk                                                                 */
+/* ------------------------------------------------------------------ */
+
+/** `market`: null = it has no pool, undefined = the market could not be read, which says nothing about the token. */
+export function riskOf(facts: Facts | null, market: Market | null | undefined, now = Date.now()): Risk {
+  const flags: Risk['flags'] = [];
+  const add = (code: RiskCode, serious: boolean, value?: number) => flags.push({ code, serious, ...(value !== undefined && { value }) });
+  const has = (t: string) => facts?.tags.includes(t) ?? false;
+  for (const t of ['blacklisted', 'fake', 'honeypot', 'suspicious', 'taxable'] as const) if (has(t)) add(t, true);
+  if (facts?.mintable) add('mintable', true);
+  if (facts && facts.top10Pct >= 50) add('top10', facts.top10Pct >= 80, facts.top10Pct);
+  if (market === null) add('no_market', true);
+  if (market && market.liquidityUsd < 20_000) add('liquidity', market.liquidityUsd < 5_000, market.liquidityUsd);
+  if (facts?.lp && facts.lp.wallets >= 50) add('lp_wallets', false, facts.lp.wallets);
+  if (market?.createdAt && now - Date.parse(market.createdAt) < 7 * 86_400_000) add('new', false);
+  const serious = flags.filter((f) => f.serious).length;
+  const level = has('blacklisted') || has('fake') || has('honeypot') || serious >= 2 ? 'high' : !facts || market === undefined ? 'unknown' : flags.length ? 'medium' : 'low';
+  return { level, flags };
+}
+
+/* ------------------------------------------------------------------ */
+/* the service                                                          */
+/* ------------------------------------------------------------------ */
+
+const COLUMNS = `t.address, t.symbol, t.name, t.decimals, t.image_url AS "imageUrl", t.about_fa AS "aboutFa", t.about_en AS "aboutEn", t.website, t.telegram, t.twitter,
+  t.visible, t.facts, t.facts_at AS "factsAt"`;
+const SPOT = `SELECT m.symbol, a.contract_address AS address FROM markets m JOIN assets a ON a.code = m.base_asset
+  WHERE a.chain = 'TON' AND a.contract_address IS NOT NULL AND a.is_active AND a.delisted_at IS NULL AND m.status = 'active'
+  ORDER BY m.quote_asset <> 'USDT', m.symbol`;
+
+const LINKS = {
+  website: { hosts: null, base: 'https://' },
+  telegram: { hosts: ['t.me', 'telegram.me'], base: 'https://t.me/' },
+  twitter: { hosts: ['x.com', 'twitter.com', 'www.x.com', 'www.twitter.com'], base: 'https://x.com/' },
+} as const;
+/** A whole link, or for Telegram and X also just the @name. Only https links to the right place get through. */
+export function linkOf(kind: keyof typeof LINKS, v: unknown): string {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  const { hosts, base } = LINKS[kind];
+  const bad = () => new TokenError(400, `The ${kind} link is not right`);
+  const name = /^@?(\w{3,40})$/.exec(s);
+  let u: URL;
+  try {
+    u = new URL(hosts && name ? base + name[1] : /^[a-z][a-z\d+.-]*:/i.test(s) ? s.replace(/^http:/i, 'https:') : `https://${s}`);
+  } catch {
+    throw bad();
+  }
+  if (u.protocol !== 'https:' || u.username || !u.hostname.includes('.') || (hosts && !(hosts as readonly string[]).includes(u.hostname)) || u.href.length > 200) throw bad();
+  return u.href;
+}
+const textOf = (v: unknown, max: number) => {
+  const s = String(v ?? '').replace(/[^\P{C}\n\u200c\u200d]/gu, '').trim();
+  if (s.length > max) throw new TokenError(400, `At most ${max} characters`);
+  return s;
+};
+
+export class TokenBoard {
+  private readonly pool: () => pg.Pool;
+  private readonly deps: TokenDeps;
+  private rows: { at: number; value: Promise<Row[]> } | null = null;
+  private marketOf = new Map<string, { at: number; market: Market | null }>();
+  private marketsAt = 0;
+  private marketsBusy: Promise<void> | null = null;
+  private poolsOf = new Map<string, { at: number; value: Promise<Pool[]> }>();
+  private checking = new Map<string, Promise<void>>();
+  private failedAt = new Map<string, number>();
+
+  constructor(pool: () => pg.Pool = getPool, deps: TokenDeps = defaultTokenDeps) {
+    this.pool = pool;
+    this.deps = deps;
+  }
+
+  private load(): Promise<Row[]> {
+    const now = this.deps.now();
+    if (this.rows && now - this.rows.at < ROWS_MS) return this.rows.value;
+    const value = (async () => {
+      const { rows } = await this.pool().query<Row>(`SELECT ${COLUMNS} FROM ton_tokens t ORDER BY t.position, t.created_at, t.address`);
+      const spot = (await this.pool().query<{ symbol: string; address: string }>(SPOT)).rows;
+      return rows.map((r) => ({ ...r, spotMarket: spot.find((s) => friendly(s.address) === r.address)?.symbol ?? null }));
+    })();
+    const mine = { at: now, value };
+    this.rows = mine;
+    value.catch(() => { if (this.rows === mine) this.rows = null; });
+    return value;
+  }
+
+  /** Brings every token's market up to date, at most once a minute for everybody together. */
+  private async refreshMarkets(rows: Row[]): Promise<void> {
+    const now = this.deps.now();
+    const fresh = now - this.marketsAt < MARKET_MS && rows.every((r) => this.marketOf.has(r.address) || this.failedAt.has(`m:${r.address}`));
+    if (fresh) return;
+    this.marketsBusy ??= (async () => {
+      this.marketsAt = now;
+      const gram = (await this.deps.json('https://data-api.binance.vision/api/v3/ticker/price?symbol=GRAMUSDT').catch(() => null)) as { price?: string } | null;
+      const gramUsd = num(gram?.price) || null;
+      for (let i = 0; i < rows.length; i += DEX_BATCH) {
+        const part = rows.slice(i, i + DEX_BATCH).map((r) => r.address);
+        try {
+          const all = await this.deps.json(`https://api.dexscreener.com/tokens/v1/ton/${part.join(',')}`);
+          if (!Array.isArray(all)) throw new Error('unexpected answer');
+          for (const a of part) {
+            const best = pairsOf(all, a)[0];
+            this.marketOf.set(a, { at: now, market: best ? toMarket(best, gramUsd) : null });
+            this.failedAt.delete(`m:${a}`);
+          }
+        } catch (e) {
+          console.warn(`[tokens] markets: ${(e as Error).message}`);
+          for (const a of part) this.failedAt.set(`m:${a}`, now);
+        }
+      }
+    })().finally(() => { this.marketsBusy = null; });
+    await this.marketsBusy;
+  }
+  /** undefined = not known */
+  private market(address: string): Market | null | undefined {
+    const m = this.marketOf.get(address);
+    return m && this.deps.now() - m.at < MARKET_KEEP_MS ? m.market : undefined;
+  }
+
+  /** A number of holders that nobody could give is asked for again sooner. */
+  private isOld = (r: Row, age: number) => !r.facts || !r.factsAt || this.deps.now() - r.factsAt.getTime() >= (r.facts.holders === null ? age / 12 : age);
+
+  /** Reads the chain again and keeps the answer. One check at a time for each token. */
+  private check(r: Row): Promise<void> {
+    const running = this.checking.get(r.address);
+    if (running) return running;
+    const p = (async () => {
+      try {
+        await this.refreshMarkets([r, ...(await this.load()).filter((x) => x.address !== r.address)]);
+        const c = await checkOnChain(r.address, this.market(r.address)?.address ?? null, this.deps, r.facts);
+        if (!c) throw new Error('no jetton at this address');
+        const at = new Date(this.deps.now());
+        await this.pool().query(`UPDATE ton_tokens SET facts = $2, facts_at = $3, image_url = CASE WHEN $4 <> '' THEN $4 ELSE image_url END WHERE address = $1`, [r.address, JSON.stringify(c.facts), at, c.imageUrl]);
+        Object.assign(r, { facts: c.facts, factsAt: at, imageUrl: c.imageUrl || r.imageUrl });
+        this.failedAt.delete(r.address);
+      } catch (e) {
+        this.failedAt.set(r.address, this.deps.now());
+        console.warn(`[tokens] ${r.symbol}: ${(e as Error).message}`);
+        throw e;
+      }
+    })().finally(() => this.checking.delete(r.address));
+    this.checking.set(r.address, p);
+    return p;
+  }
+  private mayCheck = (r: Row) => this.deps.now() - (this.failedAt.get(r.address) ?? -Infinity) >= RETRY_MS;
+
+  private brief(r: Row) {
+    const market = this.market(r.address);
+    return {
+      address: r.address, symbol: r.symbol, name: r.name, decimals: r.decimals, imageUrl: r.imageUrl, spotMarket: r.spotMarket,
+      holders: r.facts?.holders ?? null, verified: r.facts?.verified ?? null,
+      market: market ?? null,
+      risk: riskOf(r.facts, market, this.deps.now()),
+    };
+  }
+
+  /** The list for everyone. */
+  async list() {
+    const rows = (await this.load()).filter((r) => r.visible);
+    if (rows.length) await this.refreshMarkets(rows);
+    // one old token at a time, and nobody waits for it
+    const old = rows.filter((r) => this.isOld(r, 4 * FACTS_MS) && this.mayCheck(r));
+    if (old.length && !this.checking.size) void this.check(old[0]).catch(() => {});
+    return { tokens: rows.map((r) => this.brief(r)), updatedAt: new Date(this.marketsAt || this.deps.now()).toISOString() };
+  }
+
+  /** One token's page. A first check is waited for; an older one is shown while it is being renewed. */
+  async one(value: unknown) {
+    const address = friendly(value);
+    const all = await this.load();
+    const r = all.find((x) => x.address === address && x.visible);
+    if (!r) throw new TokenError(404, 'This token is not on Sepex');
+    await this.refreshMarkets(all.filter((x) => x.visible));
+    if (this.isOld(r, FACTS_MS) && this.mayCheck(r)) {
+      const check = this.check(r).catch(() => {});
+      if (!r.facts) await check;
+    }
+    return {
+      ...this.brief(r),
+      about: { fa: r.aboutFa, en: r.aboutEn },
+      links: { website: r.website, telegram: r.telegram, twitter: r.twitter },
+      facts: r.facts,
+      checkedAt: r.factsAt?.toISOString() ?? null,
+      pools: await this.pools(r.address).catch(() => []),
+    };
+  }
+
+  private pools(address: string): Promise<Pool[]> {
+    const now = this.deps.now();
+    const hit = this.poolsOf.get(address);
+    if (hit && now - hit.at < 5 * MARKET_MS) return hit.value;
+    const value = this.deps.json(`https://api.dexscreener.com/token-pairs/v1/ton/${address}`).then((d) => pairsOf(d, address).slice(0, 10).map(toPool));
+    const mine = { at: now, value };
+    this.poolsOf.set(address, mine);
+    value.catch(() => { if (this.poolsOf.get(address) === mine) this.poolsOf.delete(address); });
+    return value;
+  }
+
+  /* ---------- admin ---------- */
+
+  async adminList() {
+    const rows = await this.load();
+    if (rows.length) await this.refreshMarkets(rows);
+    return {
+      tokens: rows.map((r) => ({
+        ...this.brief(r), visible: r.visible, aboutFa: r.aboutFa, aboutEn: r.aboutEn, website: r.website, telegram: r.telegram, twitter: r.twitter,
+        checkedAt: r.factsAt?.toISOString() ?? null,
+      })),
+    };
+  }
+  private async mustHave(db: Db, value: unknown): Promise<string> {
+    const address = friendly(value);
+    if (!address || !(await db.query('SELECT 1 FROM ton_tokens WHERE address = $1', [address])).rowCount) throw new TokenError(404, 'This token is not in the list');
+    return address;
+  }
+  /** After a change: the next reader gets the new list. */
+  private changed() {
+    this.rows = null;
+  }
+
+  async add(value: unknown, adminUid: string): Promise<void> {
+    const address = friendly(String(value ?? '').trim());
+    if (!address) throw new TokenError(400, 'This is not a TON address');
+    if (address === GRAM) throw new TokenError(400, 'GRAM is the coin of the network, not a token');
+    const n = await this.pool().query<{ n: number; here: boolean }>('SELECT count(*)::int AS n, coalesce(bool_or(address = $1), false) AS here FROM ton_tokens', [address]);
+    if (n.rows[0].here) throw new TokenError(409, 'This token is already in the list');
+    if (n.rows[0].n >= MAX_TOKENS) throw new TokenError(409, `At most ${MAX_TOKENS} tokens`);
+    let c: Checked | null;
+    try {
+      const pairs = pairsOf(await this.deps.json(`https://api.dexscreener.com/tokens/v1/ton/${address}`).catch(() => []), address);
+      c = await checkOnChain(address, pairs[0] ? friendly(pairs[0].pairAddress) : null, this.deps);
+    } catch {
+      throw new TokenError(503, 'The TON network did not answer. Try again in a minute.');
+    }
+    if (!c) throw new TokenError(404, 'There is no token (jetton) at this address');
+    if (!c.symbol || !c.name) throw new TokenError(422, 'This token has no name on the network');
+    await this.pool().query(
+      `INSERT INTO ton_tokens (address, symbol, name, decimals, image_url, about_en, facts, facts_at, position, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT coalesce(max(position), 0) + 1 FROM ton_tokens), $9) ON CONFLICT (address) DO NOTHING`,
+      [address, c.symbol, c.name, c.decimals, c.imageUrl, c.about, JSON.stringify(c.facts), new Date(this.deps.now()), adminUid],
+    );
+    this.changed();
+  }
+
+  async save(b: Record<string, unknown>, adminUid: string): Promise<void> {
+    const address = await this.mustHave(this.pool(), b.address);
+    await this.pool().query(
+      `UPDATE ton_tokens SET about_fa = $2, about_en = $3, website = $4, telegram = $5, twitter = $6, updated_by = $7, updated_at = now() WHERE address = $1`,
+      [address, textOf(b.aboutFa, 1000), textOf(b.aboutEn, 1000), linkOf('website', b.website), linkOf('telegram', b.telegram), linkOf('twitter', b.twitter), adminUid],
+    );
+    this.changed();
+  }
+  async setVisible(value: unknown, visible: unknown, adminUid: string): Promise<void> {
+    if (typeof visible !== 'boolean') throw new TokenError(400, 'visible must be true or false');
+    const address = await this.mustHave(this.pool(), value);
+    await this.pool().query('UPDATE ton_tokens SET visible = $2, updated_by = $3, updated_at = now() WHERE address = $1', [address, visible, adminUid]);
+    this.changed();
+  }
+  async remove(value: unknown): Promise<void> {
+    await this.pool().query('DELETE FROM ton_tokens WHERE address = $1', [await this.mustHave(this.pool(), value)]);
+    this.changed();
+  }
+  /** One place up or down in the list. */
+  async move(value: unknown, up: unknown, adminUid: string): Promise<void> {
+    const address = await this.mustHave(this.pool(), value);
+    const order = (await this.pool().query<{ address: string }>('SELECT address FROM ton_tokens ORDER BY position, created_at, address')).rows.map((r) => r.address);
+    const i = order.indexOf(address);
+    const j = up === true ? i - 1 : i + 1;
+    if (j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    await this.pool().query(
+      `UPDATE ton_tokens t SET position = o.n, updated_by = $2, updated_at = now() FROM unnest($1::text[]) WITH ORDINALITY AS o(address, n) WHERE o.address = t.address AND t.position <> o.n`,
+      [order, adminUid],
+    );
+    this.changed();
+  }
+  /** Reads the chain again now. */
+  async recheck(value: unknown): Promise<void> {
+    const address = await this.mustHave(this.pool(), value);
+    const r = (await this.load()).find((x) => x.address === address);
+    if (!r) throw new TokenError(404, 'This token is not in the list');
+    await this.check(r).catch(() => {
+      throw new TokenError(503, 'The TON network did not answer. Try again in a minute.');
+    });
+  }
+}
