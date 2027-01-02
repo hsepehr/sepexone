@@ -6,9 +6,11 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
 import { shareAd, startPath } from '../../src/lib/telegram.ts';
+import { cleanCode, createGift, saveGiftAsset, saveGiftSettings } from '../gifts/gifts.ts';
 import { postTransaction, SYSTEM, userAccount } from '../ledger/ledger.ts';
 import { runMigrations } from '../ledger/migrate.ts';
 import * as p2p from '../p2p/p2p.ts';
+import { withPin } from '../security/testPin.ts';
 import { setOracleFetch, setUsdPriceFn } from '../spot/oracle.ts';
 import { botStatus, type Tg } from './api.ts';
 import { answerInline, usdPrice } from './inline.ts';
@@ -27,7 +29,7 @@ process.env.TELEGRAM_BOT_TOKEN = '1:test';
 interface Card {
   id: string;
   title: string;
-  input_message_content: { message_text: string };
+  input_message_content: { message_text: string; entities?: Array<{ type: string; offset: number; length: number }> };
   reply_markup: { inline_keyboard: Array<Array<{ text: string; url: string }>> };
 }
 interface Answer {
@@ -100,6 +102,30 @@ test('an ad is offered to its owner only, and shows nothing private', async () =
     const other = await ask(2, q);
     assert.deepEqual([other.results.length, other.is_personal, other.button?.start_parameter], [0, true, 'p2p']);
   }
+});
+
+test('a gift is offered to its sender only, with its code and the link that opens it', async () => {
+  const dir = { getUser: async (uid: string) => ({ uid, displayName: 'Ahmad' }), getUserByEmail: async () => null };
+  const make = async (title: string) =>
+    createGift('tg_1', { requestId: `request-${title}`, title, asset: 'USDT', kind: 'fixed', people: 10, total: '5', hours: 24 }, dir, pool, await withPin('tg_1', pool));
+  await saveGiftSettings({ enabled: true, maxPeople: 100 }, 'boss', pool);
+  await saveGiftAsset({ asset: 'USDT' }, 'boss', pool);
+  const over = await make('Over');
+  await pool.query("UPDATE gifts SET expires_at = now() - interval '1 second' WHERE public_id = $1", [over.id]);
+  const g = await make('Eid');
+
+  const other = await ask(2, 'gift');
+  assert.deepEqual([other.results.length, other.is_personal, other.button?.start_parameter], [0, true, 'gift']);
+  const mine = await ask(1, 'Gift');
+  assert.equal(mine.is_personal, true);
+  assert.deepEqual(mine.results.map((r) => r.id), [`gift:${g.id}`], 'the one that is over is not offered');
+  const { message_text: text, entities } = mine.results[0].input_message_content;
+  assert.match(text, /^🎁 Eid\n5 USDT for 10 people in Leema Gift on Sepex\nEqual shares\nOpen until \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
+  const [e] = entities!;
+  assert.equal(cleanCode(text.slice(e.offset, e.offset + e.length)), g.code);
+  assert.equal(dApp(mine.results[0]), `https://t.me/Sepex_bot/Sepex?startapp=gift_${g.code}`);
+  // not by guessing, nor in the answers everyone shares
+  for (const q of ['', g.code, `gift ${g.id}`, g.title]) assert.ok(!JSON.stringify(await ask(2, q)).includes(g.code), q);
 });
 
 test('the link of an ad works only while the ad is open to everyone', async () => {

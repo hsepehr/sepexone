@@ -322,6 +322,13 @@ export async function myGifts(uid: string, pool: pg.Pool = getPool()): Promise<S
   return r.rows.map(senderView);
 }
 
+/** The sender's gifts that can be opened right now, newest first: the ones to share in Telegram. Only reads. */
+export async function openGifts(uid: string, pool: pg.Pool = getPool()): Promise<SenderGift[]> {
+  if (!(await giftSettings(pool)).enabled) return [];
+  const r = await pool.query<GiftRow>(`SELECT ${COLS} FROM gifts g WHERE uid = $1 AND status = 'open' AND expires_at > now() ORDER BY g.id DESC LIMIT ${MAX_OPEN}`, [uid]);
+  return r.rows.map(senderView);
+}
+
 /** Who took a share: names only in part, the sender does not know these people. */
 export async function giftReceivers(uid: string, giftId: string, pool: pg.Pool = getPool()) {
   const r = await pool.query<{ name: string; amount: string; at: Date }>(
